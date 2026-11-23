@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../../../lib/database';
 import '../../../../../lib/security';
 import { withSecurity, SecurityPresets } from '@/lib/api-security';
@@ -126,11 +125,11 @@ async function handleGET(request: NextRequest) {
       let userInfo = null;
       if (order.user_id) {
         try {
-          const user = await usersCollection.findOne({ _id: new ObjectId(order.user_id) });
+          const user = await usersCollection.findOne({ user_id: order.user_id }); // orders store the custom user_id (same as the list route)
           if (user) {
             userInfo = {
               name: user.name || user.full_name || 'Unknown User',
-              email: user.email || '',
+              email: user.email || user.email_address || '',
               phone: user.phone || user.phone_number || ''
             };
           }

@@ -14,6 +14,10 @@ export interface EmailData {
   text?: string;
 }
 
+// User-facing links point at the website; admin links use NEXTAUTH_URL (the admin panel)
+const SITE_URL = process.env.FRONTEND_URL || 'https://astromate.online';
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
 class EmailService {
   private logoUrl: string;
 
@@ -64,17 +68,17 @@ class EmailService {
       </body></html>`;
   }
 
-  // Active admins' addresses (fallback ADMIN_EMAIL) — there is no shared admin mailbox
+  // The shared admin mailbox (ADMIN_EMAIL, e.g. admin@astromate.online) plus every active admin's own address
   async adminEmails(): Promise<string[]> {
+    const shared = process.env.ADMIN_EMAIL ? [process.env.ADMIN_EMAIL] : [];
     try {
       const { default: DatabaseService } = await import('./database');
       const admins = await (await DatabaseService.getCollection('users'))
         .find({ user_type: { $in: ['administrator', 'admin'] }, account_status: 'active', email_address: { $nin: [null, ''] } }, { projection: { email_address: 1 } })
         .toArray();
-      const list = admins.map(a => a.email_address as string);
-      return list.length ? list : (process.env.ADMIN_EMAIL ? [process.env.ADMIN_EMAIL] : []);
+      return [...new Set([...shared, ...admins.map(a => String(a.email_address).toLowerCase())])];
     } catch {
-      return process.env.ADMIN_EMAIL ? [process.env.ADMIN_EMAIL] : [];
+      return shared;
     }
   }
 
@@ -125,17 +129,17 @@ class EmailService {
                 <p style="margin: 8px 0; color: #000000;"><strong>Phone:</strong> ${user.phone || 'N/A'}</p>
                 <p style="margin: 8px 0; color: #000000;"><strong>User Type:</strong> ${user.user_type}</p>
                 <p style="margin: 8px 0; color: #000000;"><strong>Registration Date:</strong> ${new Date(user.createdAt || Date.now()).toLocaleString()}</p>
-                ${user.user_type === 'astrologer' ? `
+                ${['astrologer', 'pandit'].includes(user.user_type) ? `
                 <p style="margin: 8px 0; color: #000000;"><strong>Experience:</strong> ${user.experience || 'N/A'} years</p>
                 <p style="margin: 8px 0; color: #000000;"><strong>Specialization:</strong> ${user.specialization || 'N/A'}</p>
                 ` : ''}
               </div>
 
-              ${user.user_type === 'astrologer' ? `
+              ${['astrologer', 'pandit', 'merch'].includes(user.user_type) ? `
               <div style="background: #fff8f8; border: 1px solid #DB0007; padding: 15px; border-radius: 8px; margin: 20px 0;">
                 <h4 style="margin: 0 0 10px 0; color: #000000;">Action Required</h4>
-                <p style="margin: 0 0 15px 0; color: #000000;">This astrologer registration requires your review and approval.</p>
-                <a href="${envConfig.NEXTAUTH_URL}/accounts/astrologers" style="display: inline-block; padding: 12px 24px; background: #DB0007; color: white; text-decoration: none; border-radius: 6px;">Review Application</a>
+                <p style="margin: 0 0 15px 0; color: #000000;">This ${user.user_type === 'merch' ? 'seller' : user.user_type} registration requires your review and approval.</p>
+                <a href="${envConfig.NEXTAUTH_URL}/${user.user_type === 'pandit' ? 'pandits' : user.user_type === 'merch' ? 'sellers' : 'accounts/astrologers'}" style="display: inline-block; padding: 12px 24px; background: #DB0007; color: white; text-decoration: none; border-radius: 6px;">Review Application</a>
               </div>
               ` : ''}
             </div>
@@ -156,7 +160,7 @@ class EmailService {
         User Type: ${user.user_type}
         Registration Date: ${new Date(user.createdAt || Date.now()).toLocaleString()}
 
-        ${user.user_type === 'astrologer' ? 'This astrologer registration requires your review and approval.' : ''}
+        ${['astrologer', 'pandit', 'merch'].includes(user.user_type) ? `This ${user.user_type === 'merch' ? 'seller' : user.user_type} registration requires your review and approval.` : ''}
 
         Admin Panel: ${envConfig.NEXTAUTH_URL}
       `
@@ -185,10 +189,10 @@ class EmailService {
                 <p style="color: #000000; margin: 10px 0 0 0;">Thank you for joining Astromate! We're excited to have you as part of our spiritual community.</p>
               </div>
 
-              ${user.user_type === 'astrologer' ? `
+              ${['astrologer', 'pandit', 'merch'].includes(user.user_type) ? `
               <div style="background: #fff8f8; border: 1px solid #DB0007; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
                 <h4 style="margin: 0 0 10px 0; color: #000000;">Application Under Review</h4>
-                <p style="margin: 0; color: #000000;">Your astrologer application is currently being reviewed by our admin team. You will receive an email notification once your account is verified and approved. This process typically takes 1-2 business days.</p>
+                <p style="margin: 0; color: #000000;">Your ${user.user_type === 'merch' ? 'seller' : user.user_type} application is currently being reviewed by our admin team. You will receive an email notification once your account is verified and approved. This process typically takes 1-2 business days.</p>
               </div>
               ` : ''}
 
@@ -204,9 +208,9 @@ class EmailService {
                 <div style="padding: 10px 0; border-left: 3px solid #DB0007; padding-left: 15px;">
                   <strong>Track Your Journey:</strong> Keep track of your consultations and spiritual growth.
                 </div>
-                ` : user.user_type === 'astrologer' ? `
+                ` : ['astrologer', 'pandit'].includes(user.user_type) ? `
                 <div style="padding: 10px 0; border-left: 3px solid #DB0007; padding-left: 15px; margin-bottom: 10px;">
-                  <strong>Complete Verification:</strong> Once approved, complete your profile with your expertise and availability.
+                  <strong>Complete Your Profile:</strong> Add your bio, expertise, languages and rates, then submit it for review.
                 </div>
                 <div style="padding: 10px 0; border-left: 3px solid #DB0007; padding-left: 15px; margin-bottom: 10px;">
                   <strong>Start Earning:</strong> Begin accepting consultations and building your client base.
@@ -218,7 +222,7 @@ class EmailService {
               </div>
 
               <div style="text-align: center; margin: 25px 0;">
-                <a href="${envConfig.NEXTAUTH_URL}" style="display: inline-block; padding: 12px 24px; background: #DB0007; color: white; text-decoration: none; border-radius: 6px;">Visit Platform</a>
+                <a href="${SITE_URL}" style="display: inline-block; padding: 12px 24px; background: #DB0007; color: white; text-decoration: none; border-radius: 6px;">Visit Astromate</a>
               </div>
             </div>
 
@@ -232,9 +236,9 @@ class EmailService {
 
         Thank you for joining Astromate! We're excited to have you as part of our spiritual community.
 
-        ${user.user_type === 'astrologer' ? 'Your astrologer application is currently being reviewed by our admin team. You will receive an email notification once your account is verified and approved.' : ''}
+        ${['astrologer', 'pandit', 'merch'].includes(user.user_type) ? `Your ${user.user_type === 'merch' ? 'seller' : user.user_type} application is currently being reviewed by our admin team. You will receive an email notification once your account is verified and approved.` : ''}
 
-        Visit our platform: ${envConfig.NEXTAUTH_URL}
+        Visit Astromate: ${SITE_URL}
 
         Need help? Contact our support team anytime.
         Thank you for choosing Astromate!
@@ -243,8 +247,9 @@ class EmailService {
   }
 
   // Template: Astrologer verification/rejection notification
-  getAstrologerStatusTemplate(astrologer: { name: string; email: string }, status: 'verified' | 'rejected', reason?: string): EmailTemplate {
+  getAstrologerStatusTemplate(astrologer: { name: string; email: string; user_type?: string }, status: 'verified' | 'rejected', reason?: string): EmailTemplate {
     const isVerified = status === 'verified';
+    const role = astrologer.user_type === 'pandit' ? 'pandit' : 'astrologer'; // pandits get the same mail, own wording
 
     return {
       subject: `Application ${isVerified ? 'Approved' : 'Update'} - Astromate`,
@@ -265,15 +270,15 @@ class EmailService {
                 <h2 style="margin: 0 0 10px 0; color: #000000;">${isVerified ? 'Application Approved' : 'Application Requires Attention'}</h2>
                 <p style="margin: 0; color: #000000;">Hello ${astrologer.name},</p>
                 <p style="margin: 10px 0 0 0; color: #000000;">${isVerified ?
-          'We are pleased to inform you that your astrologer application has been approved! Welcome to the Astromate family.' :
-          'After careful review, we regret to inform you that your astrologer application requires additional review or has been declined.'
+          `We are pleased to inform you that your ${role} application has been approved! Welcome to the Astromate family.` :
+          `After careful review, we regret to inform you that your ${role} application requires additional review or has been declined.`
         }</p>
               </div>
 
               ${!isVerified && reason ? `
               <div style="background: #fff8f8; border: 1px solid #DB0007; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
                 <h4 style="margin: 0 0 10px 0; color: #000000;">Feedback</h4>
-                <p style="margin: 0; color: #000000;">${reason}</p>
+                <p style="margin: 0; color: #000000;">${esc(reason)}</p>
               </div>
               ` : ''}
 
@@ -318,8 +323,8 @@ class EmailService {
         Hello ${astrologer.name},
 
         ${isVerified ?
-          'We are pleased to inform you that your astrologer application has been approved! Welcome to the Astromate family.' :
-          'After careful review, we regret to inform you that your astrologer application requires additional review or has been declined.'
+          `We are pleased to inform you that your ${role} application has been approved! Welcome to the Astromate family.` :
+          `After careful review, we regret to inform you that your ${role} application requires additional review or has been declined.`
         }
 
         ${!isVerified && reason ? `Feedback: ${reason}` : ''}
@@ -329,7 +334,7 @@ class EmailService {
           'If you have questions about this decision, please contact our support team.'
         }
 
-        Platform: ${envConfig.NEXTAUTH_URL}
+        Astromate: ${SITE_URL}
 
         Thank you,
         Astromate Team
@@ -464,8 +469,53 @@ class EmailService {
     });
   }
 
+  // FYI copy to the admins when an astrologer is approved or rejected
+  async sendAdminAstrologerDecision(astrologer: { name: string; email: string; user_type?: string }, status: 'verified' | 'rejected', reason?: string): Promise<boolean> {
+    const role = astrologer.user_type === 'pandit' ? 'Pandit' : astrologer.user_type === 'merch' ? 'Seller' : 'Astrologer';
+    const to = await this.adminEmails();
+    if (!to.length) return false;
+    const verdict = status === 'verified' ? 'approved and activated' : 'rejected';
+    return this.sendEmail({
+      to,
+      subject: `${role} ${status === 'verified' ? 'approved' : 'rejected'} - ${astrologer.name}`,
+      html: this.layout(`<h2 style="margin:0 0 12px">${role} ${verdict}</h2>
+        <p><strong>${esc(astrologer.name)}</strong> (${esc(astrologer.email)}) was ${verdict}.</p>
+        ${status === 'rejected' && reason ? `<p><strong>Reason given:</strong> ${esc(reason)}</p>` : ''}
+        <p><a href="${envConfig.NEXTAUTH_URL}/${role === 'Pandit' ? 'pandits' : role === 'Seller' ? 'sellers' : 'accounts/astrologers'}">Open the admin panel</a></p>`),
+      text: `${role} ${astrologer.name} (${astrologer.email}) was ${verdict}.${reason && status === 'rejected' ? ` Reason: ${reason}` : ''}`,
+    });
+  }
+
+  // Seller product approved / rejected
+  async sendProductReviewNotification(seller: { name: string; email: string }, product: { name: string }, status: 'approved' | 'rejected', reason?: string): Promise<boolean> {
+    const ok = status === 'approved';
+    return this.sendEmail({
+      to: seller.email,
+      subject: `Product ${ok ? 'approved' : 'not approved'}: ${product.name} - Astromate`,
+      html: this.layout(`<h2 style="margin:0 0 12px">${ok ? 'Your product is live' : 'Your product was not approved'}</h2>
+        <p>Hello ${esc(seller.name)},</p>
+        <p><strong>${esc(product.name)}</strong> ${ok ? 'has been approved and is now visible in the Astromate shop.' : 'was reviewed and not approved.'}</p>
+        ${!ok && reason ? `<p><strong>Reason:</strong> ${esc(reason)}</p><p>Edit the product in the app to submit it again.</p>` : ''}`),
+      text: `${product.name} ${ok ? 'has been approved and is now live in the Astromate shop.' : `was not approved.${reason ? ` Reason: ${reason}` : ''} Edit it in the app to submit it again.`}`,
+    });
+  }
+
   // Send astrologer status notification
-  async sendAstrologerStatusNotification(astrologer: { name: string; email: string }, status: 'verified' | 'rejected', reason?: string): Promise<boolean> {
+  async sendAstrologerStatusNotification(astrologer: { name: string; email: string; user_type?: string }, status: 'verified' | 'rejected', reason?: string): Promise<boolean> {
+    if (astrologer.user_type === 'merch') { // sellers: shop wording, no consultations
+      const ok = status === 'verified';
+      return this.sendEmail({
+        to: astrologer.email,
+        subject: `Seller application ${ok ? 'approved' : 'update'} - Astromate`,
+        html: this.layout(`<h2 style="margin:0 0 12px">${ok ? 'Your seller account is approved' : 'Your seller application needs attention'}</h2>
+          <p>Hello ${esc(astrologer.name)},</p>
+          <p>${ok ? 'You can now add products from the Astromate app. Each product is reviewed by our team before it appears in the shop.'
+            : 'After review, your seller application was not approved yet.'}</p>
+          ${!ok && reason ? `<p><strong>Reason:</strong> ${esc(reason)}</p><p>Update your details in the app and it will be reviewed again.</p>` : ''}`),
+        text: ok ? `Hello ${astrologer.name}, your Astromate seller account is approved. You can now add products from the app; each is reviewed before it goes live.`
+          : `Hello ${astrologer.name}, your Astromate seller application was not approved.${reason ? ` Reason: ${reason}` : ''} Update your details in the app to be reviewed again.`,
+      });
+    }
     const template = this.getAstrologerStatusTemplate(astrologer, status, reason);
 
     return await this.sendEmail({

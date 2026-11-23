@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import "./globals.css";
-import "../styles/sweetalert-custom.css";
+import "../styles/admin-theme.css"; // tokens (--am-*) + admin shell
+import "../styles/ds.css"; // design-system components
 
 export const metadata: Metadata = {
   title: "Astromate Admin",
@@ -22,29 +22,12 @@ export default function RootLayout({
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
         <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-        <meta name="theme-color" content="#DB0007" />
+        <meta name="theme-color" content="#312e81" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
       </head>
-      <body>
-        {children}
-        
-        {/* Essential Libraries */}
-        <Script src="/assets/libs/jquery/dist/jquery.min.js" strategy="beforeInteractive" />
-        <Script src="/assets/libs/bootstrap/dist/js/bootstrap.bundle.min.js" strategy="afterInteractive" />
-        
-        {/* Socket.IO Client */}
-        <Script src="https://cdn.socket.io/4.8.1/socket.io.min.js" strategy="afterInteractive" />
-        
-        
-        {/* Required jQuery Plugins for Theme */}
-        <Script src="/assets/libs/jquery-sparkline/jquery.sparkline.min.js" strategy="afterInteractive" />
-        <Script src="/assets/libs/jquery-slimscroll/jquery.slimscroll.min.js" strategy="afterInteractive" />
-        <Script src="/assets/libs/inputmask/dist/jquery.inputmask.min.js" strategy="afterInteractive" />
-        <Script src="/assets/libs/select2/dist/js/select2.min.js" strategy="afterInteractive" />
-        <Script src="/assets/libs/jvectormap-next/jquery-jvectormap.min.js" strategy="afterInteractive" />
-        
-        {/* Theme JS - Load after all dependencies */}
-        <Script src="/assets/js/theme.min.js" strategy="lazyOnload" />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

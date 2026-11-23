@@ -95,7 +95,7 @@ class AstrologerCallCard extends StatelessWidget {
                             child: GestureDetector(
                               onTap: onTap,
                               child: Text(
-                                astrologer.fullName,
+                                astrologer.displayName,
                                 style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w600,

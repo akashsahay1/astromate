@@ -1,0 +1,25 @@
+/* Login screen (client design: artwork left, sign-in panel right). Tokens come from admin-theme.css :root. */
+.page { display: grid; grid-template-columns: minmax(0, 1fr) 460px; min-height: 100vh; background: #fff; }
+.art { position: relative; overflow: hidden; background: var(--am-indigo-deep); }
+.art img.cover { object-fit: cover; }
+.shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(37, 34, 112, .75), rgba(37, 34, 112, .2)); }
+.brand { position: absolute; top: 48px; left: 54px; display: flex; align-items: center; gap: 10px; color: #fff; font-size: 26px; font-weight: 600; }
+.brand img { filter: brightness(0) invert(1); }
+.quote { position: absolute; left: 54px; right: 54px; bottom: 40px; margin: 0; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, .2); color: rgba(255, 255, 255, .85); font-style: italic; }
+.panel { display: flex; align-items: center; justify-content: center; padding: 40px 44px; }
+.inner { width: 100%; max-width: 372px; }
+.logo { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; margin-bottom: 26px; background: #F7F7FB; border: 1px solid var(--am-line); border-radius: 14px; }
+.roles button { border: 0; background: transparent; border-radius: 10px; padding: 9px; font-size: 13.5px; color: var(--am-mute); cursor: pointer; }
+.roles button.on { background: var(--am-indigo); color: #fff; font-weight: 600; box-shadow: 0 4px 12px rgba(49, 46, 129, .25); }
+.title { margin: 0 0 4px; font-size: 26px; font-weight: 800; color: var(--am-ink); }
+.sub { margin: 0 0 22px; color: var(--am-mute); }
+.error { margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: var(--am-danger-soft); color: #b91c1c; font-size: 13px; }
+.forgot { display: flex; justify-content: flex-end; margin: -4px 0 4px; font-size: 13px; }
+.forgot a { color: var(--am-indigo); font-weight: 600; }
+.foot { margin: 26px 0 0; text-align: center; color: var(--am-mute-2); font-size: 12px; }
+@media (max-width: 900px) {
+  .page { grid-template-columns: 1fr; }
+  .art { display: none; }
+  .panel { padding: 32px 16px; }
+}

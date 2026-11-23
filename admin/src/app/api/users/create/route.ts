@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { ensureUserIdentity, usernameUpdate } from '@/lib/user-identity';
 import DatabaseService from '@/lib/database';
 
 import { omit } from '@/utils/omit';
@@ -36,6 +37,8 @@ interface CreateUserRequest {
   qualifications?: string[];
   skills?: string[];
   pan_card_id?: string;
+  business_name?: string;
+  gst_number?: string;
   bank_details?: {
     account_holder_name: string;
     account_number: string;
@@ -90,15 +93,15 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
     }
 
     // Phone number and gender are required for customers and astrologers
-    if ((user_type === 'customer' || user_type === 'astrologer') && (!phone_number || !gender)) {
+    if (['customer', 'astrologer', 'pandit', 'merch'].includes(user_type) && (!phone_number || !gender)) {
       return NextResponse.json(
-        { error: 'Phone number and gender are required for customer and astrologer accounts' },
+        { error: 'Phone number and gender are required for customer, astrologer, pandit and seller accounts' },
         { status: 400 }
       );
     }
 
     // Validate user type
-    const validUserTypes = ['customer', 'astrologer', 'administrator', 'manager'];
+    const validUserTypes = ['customer', 'astrologer', 'pandit', 'merch', 'administrator', 'manager'];
     if (!validUserTypes.includes(user_type)) {
       return NextResponse.json(
         { error: 'Invalid user type' },
@@ -114,8 +117,8 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
       );
     }
 
-    // Additional validation for astrologers
-    if (user_type === 'astrologer') {
+    // Additional validation for astrologers and pandits (pandit rates are optional)
+    if (user_type === 'astrologer' || user_type === 'pandit') {
       const {
         address,
         city,
@@ -131,21 +134,22 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
 
       if (!address || !city || !state || !country || !zip) {
         return NextResponse.json(
-          { error: 'Address details are required for astrologer account' },
+          { error: `Address details are required for ${user_type} account` },
           { status: 400 }
         );
       }
 
-      if (!call_rate || call_rate <= 0 || !chat_rate || chat_rate <= 0 || !video_rate || video_rate <= 0) {
+      if (user_type === 'astrologer' && (!call_rate || call_rate <= 0 || !chat_rate || chat_rate <= 0 || !video_rate || video_rate <= 0)) {
         return NextResponse.json(
           { error: 'Valid rates (call, chat, video) are required for astrologer account' },
           { status: 400 }
         );
       }
 
-      if (!pan_card_id) {
+      // PAN is optional on the website/app; it only blocks creating an already-verified astrologer
+      if (!pan_card_id && body.verification_status === 'verified') {
         return NextResponse.json(
-          { error: 'PAN card is required for astrologer account' },
+          { error: `PAN card is required for ${user_type} account` },
           { status: 400 }
         );
       }
@@ -153,13 +157,23 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
       if (!bank_details || !bank_details.account_holder_name || !bank_details.account_number ||
           !bank_details.bank_name || !bank_details.ifsc_code) {
         return NextResponse.json(
-          { error: 'Bank details are required for astrologer account' },
+          { error: `Bank details are required for ${user_type} account` },
           { status: 400 }
         );
       }
     }
 
-        const usersCollection = await DatabaseService.getCollection('users');
+    // Merch sellers: a shop name and address; bank + PAN are required only to create one already verified
+    if (user_type === 'merch') {
+      if (!body.business_name?.trim()) return NextResponse.json({ error: 'Business / shop name is required for seller accounts' }, { status: 400 });
+      if (!body.address || !body.city || !body.state || !body.zip) return NextResponse.json({ error: 'Address details are required for seller accounts' }, { status: 400 });
+      const b = body.bank_details;
+      if (body.verification_status === 'verified' && (!body.pan_card_id || !b?.account_holder_name || !b.account_number || !b.bank_name || !b.ifsc_code)) {
+        return NextResponse.json({ error: 'PAN card and bank details are required to create a verified seller' }, { status: 400 });
+      }
+    }
+
+    const usersCollection = await DatabaseService.getCollection('users');
 
     // Check if user already exists
     const existingUser = await usersCollection.findOne({
@@ -179,9 +193,14 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
     const hashedPassword = password ? await PasswordSecurity.hashPassword(password) : null;
 
     // Prepare user data
+    const uname = await usernameUpdate((body as { username?: string }).username || undefined, { user_type });
+    if (uname.error) return NextResponse.json({ error: uname.error }, { status: 400 });
+
     const userData = {
+      ...uname.set,
       user_id: generateUserId(),
       profile_image: body.profile_image_id || body.profile_image || '',
+      profile_image_id: body.profile_image_id || '', // what Media.resolveProfileImage reads
       full_name,
       email_address,
       password: hashedPassword,
@@ -210,6 +229,7 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
       qualifications: body.qualifications || [],
       skills: body.skills || [],
       pan_card_id: body.pan_card_id || '',
+      ...(user_type === 'merch' && { business_name: body.business_name!.trim(), gst_number: (body.gst_number || '').trim().toUpperCase() }),
       bank_details: body.bank_details || {
         account_holder_name: '',
         account_number: '',
@@ -240,6 +260,7 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
     const result = await usersCollection.insertOne(userData);
 
     if (result.insertedId) {
+      Object.assign(userData, await ensureUserIdentity(result.insertedId));
       // Prepare user object for email templates
       const newUser = {
         ...userData,

@@ -42,26 +42,34 @@ export async function GET(request: NextRequest) {
     const usersCollection = await DatabaseService.getCollection('users'); // All users are here
     
     // Build query for filtering
-    const mongoQuery: Record<string, unknown> = {};
-    
+    const and: Record<string, unknown>[] = [];
+
     if (userId) {
-      mongoQuery.user_id = userId;
+      // Transactions store either the custom user_id (user_xxx) or the ObjectId string; match both.
+      const ids = [userId];
+      const u = await usersCollection.findOne(ObjectId.isValid(userId) ? { _id: new ObjectId(userId) } : { user_id: userId });
+      if (u) ids.push(u._id.toString(), ...(u.user_id ? [String(u.user_id)] : []));
+      and.push({ user_id: { $in: ids } });
     }
-    
+
     if (transactionType) {
-      mongoQuery.transaction_type = transactionType;
+      and.push({ transaction_type: transactionType });
     }
-    
+
     if (status) {
-      mongoQuery.status = status;
+      and.push({ status });
     }
-    
+
     if (dateFrom || dateTo) {
-      mongoQuery.created_at = {};
-      if (dateFrom) (mongoQuery.created_at as Record<string, unknown>).$gte = dateFrom;
-      if (dateTo) (mongoQuery.created_at as Record<string, unknown>).$lte = dateTo;
+      // created_at is stored as an ISO string by some writers and as a Date by others; match both.
+      const s: Record<string, string> = {};
+      const d: Record<string, Date> = {};
+      if (dateFrom) { s.$gte = dateFrom; d.$gte = new Date(dateFrom); }
+      if (dateTo) { s.$lte = `${dateTo}T23:59:59.999Z`; d.$lte = new Date(`${dateTo}T23:59:59.999Z`); }
+      and.push({ $or: [{ created_at: s }, { created_at: d }] });
     }
-    
+    const mongoQuery: Record<string, unknown> = and.length ? { $and: and } : {};
+
     // Get transactions
     const transactions = await transactionsCollection
       .find(mongoQuery)
@@ -113,7 +121,8 @@ export async function GET(request: NextRequest) {
         ...transaction,
         user_name: userData?.full_name || `User ${transaction.user_id?.slice(-4)}`,
         user_email: userData?.email_address || userData?.email || null,
-        user_phone: userData?.phone_number || null
+        user_phone: userData?.phone_number || null,
+        user_type: transaction.user_type || userData?.user_type || null
       });
     }
     
@@ -122,9 +131,23 @@ export async function GET(request: NextRequest) {
     const totalPages = Math.ceil(totalCount / limit);
     const hasNextPage = page < totalPages;
     const hasPrevPage = page > 1;
+
+    // Totals by status for the current filters (search is not applied here)
+    const byStatus = await transactionsCollection.aggregate([
+      { $match: mongoQuery },
+      { $group: { _id: '$status', count: { $sum: 1 }, amount: { $sum: { $ifNull: ['$amount', 0] } } } }
+    ]).toArray();
+    const summary = { totalAmount: 0, completedAmount: 0, pendingAmount: 0, pendingCount: 0 };
+    for (const g of byStatus) {
+      summary.totalAmount += g.amount;
+      if (g._id === 'completed') summary.completedAmount = g.amount;
+      if (g._id === 'pending') { summary.pendingAmount = g.amount; summary.pendingCount = g.count; }
+    }
+
     return NextResponse.json({
       success: true,
       data: {
+        summary,
         transactions: enrichedTransactions,
         pagination: {
           currentPage: page,

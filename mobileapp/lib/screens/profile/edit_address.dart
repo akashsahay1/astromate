@@ -28,6 +28,9 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
   bool _isLoading = true;
   bool _isUpdating = false;
   bool _isAstrologer = false;
+  bool _isMerch = false; // sellers: required, editable until approved
+  bool _expertLocked = false;
+  bool _merchLocked = false;
 
   @override
   void initState() {
@@ -55,7 +58,10 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
         _stateController.text = user.state ?? '';
         _countryController.text = user.country ?? '';
         _zipController.text = user.zip ?? '';
-        _isAstrologer = user.isAstrologer == true;
+        _isAstrologer = user.isAstrologer || user.isPandit; // pandits share the expert profile rules
+        _isMerch = user.isMerch;
+        _merchLocked = user.isMerch && user.isAdminVerified;
+        _expertLocked = _isAstrologer && user.isAdminVerified; // editable until approved, like sellers
       }
     } finally {
       setState(() {
@@ -208,8 +214,8 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
                       hint: 'Start typing your address...',
                       maxLines: 1,
                       validator: (value) {
-                        if (_isAstrologer && (value?.trim().isEmpty ?? true)) {
-                          return 'Address is required for astrologers';
+                        if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
+                          return 'Address is required';
                         }
                         return null;
                       },
@@ -227,7 +233,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
                             label: 'City',
                             icon: Icons.location_city_outlined,
                             validator: (value) {
-                              if (_isAstrologer && (value?.trim().isEmpty ?? true)) {
+                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
                                 return 'City is required';
                               }
                               return null;
@@ -241,7 +247,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
                             label: 'State',
                             icon: Icons.map_outlined,
                             validator: (value) {
-                              if (_isAstrologer && (value?.trim().isEmpty ?? true)) {
+                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
                                 return 'State is required';
                               }
                               return null;
@@ -261,7 +267,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
                             label: 'Country',
                             icon: Icons.public_outlined,
                             validator: (value) {
-                              if (_isAstrologer && (value?.trim().isEmpty ?? true)) {
+                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
                                 return 'Country is required';
                               }
                               return null;
@@ -276,7 +282,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
                             icon: Icons.pin_drop_outlined,
                             keyboardType: TextInputType.text,
                             validator: (value) {
-                              if (_isAstrologer && (value?.trim().isEmpty ?? true)) {
+                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
                                 return 'ZIP code is required';
                               }
                               return null;
@@ -288,7 +294,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
                     const SizedBox(height: 32),
 
                     // Update Button or Contact Support
-                    if (_isAstrologer)
+                    if (_expertLocked || _merchLocked)
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(

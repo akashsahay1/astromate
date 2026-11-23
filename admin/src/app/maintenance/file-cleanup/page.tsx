@@ -1,278 +1,113 @@
 'use client';
 
 import { useState } from 'react';
-import { getCSRFToken } from '@/lib/csrf';
+import AdminLayout from '@/components/admin/AdminLayout';
+import { SectionHeader, MiniStats, Card, Button, Empty, Tag, confirm, toast } from '@/components/ds';
+import { api } from '@/lib/admin-api';
 
-interface OrphanedFilesData {
-  totalFiles: number;
-  referencedFiles: number;
-  orphanedFiles: number;
-  orphanedFilesList: string[];
-  hasMore: boolean;
-}
-
-interface CleanupResult {
-  deletedCount: number;
-  failedCount: number;
-  totalSizeFreed: string;
-  errors: string[];
-  isDryRun: boolean;
-}
+type Analysis = { totalFiles: number; referencedFiles: number; orphanedFiles: number; orphanedFilesList: string[]; hasMore: boolean };
+type Result = { deletedCount: number; failedCount: number; totalSizeFreed: string; errors: string[] };
+const URL_ = '/api/admin/cleanup/orphaned-files';
 
 export default function FileCleanupPage() {
-  const [analysisData, setAnalysisData] = useState<OrphanedFilesData | null>(null);
-  const [cleanupResult, setCleanupResult] = useState<CleanupResult | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [result, setResult] = useState<(Result & { isDryRun: boolean }) | null>(null);
+  const [busy, setBusy] = useState<'' | 'analyze' | 'dry' | 'delete'>('');
 
-  const analyzeFiles = async () => {
-    setIsLoading(true);
-    setError(null);
-    setCleanupResult(null);
-
-    try {
-      const response = await fetch('/api/admin/cleanup/orphaned-files');
-      const result = await response.json();
-
-      if (result.success) {
-        setAnalysisData(result.data);
-      } else {
-        setError(result.message || 'Failed to analyze files');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Network error');
-    } finally {
-      setIsLoading(false);
-    }
+  const analyze = async () => {
+    setBusy('analyze'); setResult(null);
+    try { setAnalysis((await api<{ data: Analysis }>(URL_)).data); } catch (e) { toast.err((e as Error).message); } finally { setBusy(''); }
   };
 
-  const runCleanup = async (dryRun: boolean = true) => {
-    setIsLoading(true);
-    setError(null);
-
+  const cleanup = async (dryRun: boolean) => {
+    if (!dryRun && !await confirm({
+      title: `Delete ${analysis?.orphanedFiles} orphaned files?`,
+      text: 'Files on disk that nothing in the database points to are removed permanently. Run the preview first if unsure.',
+      confirmLabel: 'Delete files', danger: true, requireText: 'DELETE',
+    })) return;
+    setBusy(dryRun ? 'dry' : 'delete');
     try {
-      const url = dryRun
-        ? '/api/admin/cleanup/orphaned-files?dry-run=true'
-        : '/api/admin/cleanup/orphaned-files?confirm=true';
-
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {};
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const response = await fetch(url, { method: 'DELETE', headers });
-      const result = await response.json();
-
-      if (result.success) {
-        setCleanupResult(result.data);
-        // Refresh analysis after cleanup
-        if (!dryRun) {
-          setTimeout(analyzeFiles, 1000);
-        }
-      } else {
-        setError(result.message || 'Failed to cleanup files');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Network error');
-    } finally {
-      setIsLoading(false);
-    }
+      const r = await api<{ data: Result; isDryRun: boolean }>(`${URL_}?${dryRun ? 'dry-run=true' : 'confirm=true'}`, { method: 'DELETE' });
+      setResult({ ...r.data, isDryRun: r.isDryRun });
+      toast.ok(dryRun ? 'Preview ready — nothing was deleted' : `${r.data.deletedCount} files deleted`);
+      if (!dryRun) setAnalysis((await api<{ data: Analysis }>(URL_)).data);
+    } catch (e) { toast.err((e as Error).message); } finally { setBusy(''); }
   };
 
   return (
-    <div className="container-fluid">
-      <div className="page-titles">
-        <ol className="breadcrumb">
-          <li className="breadcrumb-item"><a href="/dashboard">Dashboard</a></li>
-          <li className="breadcrumb-item active">File Cleanup</li>
-        </ol>
-      </div>
+    <AdminLayout pageTitle="File Cleanup">
+      <div className="ds-stack">
+        <SectionHeader icon="🧹" title="Orphaned Files Cleanup" subtitle="Find and remove uploads that are no longer referenced in the database."
+          actions={<Button variant="gold" icon="🔍" loading={busy === 'analyze'} disabled={!!busy} onClick={analyze}>{analysis ? 'Re-analyze' : 'Analyze files'}</Button>} />
 
-      <div className="row">
-        <div className="col-lg-12">
-          <div className="card">
-            <div className="card-header">
-              <h4 className="card-title">Orphaned Files Cleanup</h4>
-              <p className="card-subtitle mb-0">
-                Find and remove files that are no longer referenced in the database
-              </p>
-            </div>
-            <div className="card-body">
-              {error && (
-                <div className="alert alert-danger" role="alert">
-                  <strong>Error:</strong> {error}
-                </div>
-              )}
+        {analysis && (
+          <MiniStats items={[
+            { label: 'Total files', value: analysis.totalFiles.toLocaleString('en-IN'), icon: '📁' },
+            { label: 'Referenced', value: analysis.referencedFiles.toLocaleString('en-IN'), icon: '🔗' },
+            { label: 'Orphaned', value: analysis.orphanedFiles.toLocaleString('en-IN'), icon: '🧹', note: analysis.orphanedFiles ? 'Safe to remove' : 'All clean' },
+          ]} />
+        )}
 
-              {/* Analysis Section */}
-              <div className="row">
-                <div className="col-md-6">
-                  <div className="card border-info">
-                    <div className="card-header bg-info text-white">
-                      <h5 className="mb-0">📊 File Analysis</h5>
-                    </div>
-                    <div className="card-body">
-                      {!analysisData ? (
-                        <p>Click &quot;Analyze Files&quot; to scan for orphaned files.</p>
-                      ) : (
-                        <div>
-                          <div className="row text-center">
-                            <div className="col-4">
-                              <h3 className="text-primary">{analysisData.totalFiles}</h3>
-                              <small>Total Files</small>
-                            </div>
-                            <div className="col-4">
-                              <h3 className="text-success">{analysisData.referencedFiles}</h3>
-                              <small>Referenced</small>
-                            </div>
-                            <div className="col-4">
-                              <h3 className="text-warning">{analysisData.orphanedFiles}</h3>
-                              <small>Orphaned</small>
-                            </div>
-                          </div>
-                          
-                          {analysisData.orphanedFiles > 0 && (
-                            <div className="mt-4">
-                              <h6>Sample Orphaned Files:</h6>
-                              <div className="list-group" style={{ maxHeight: '200px', overflowY: 'auto' }}>
-                                {analysisData.orphanedFilesList.map((file, index) => (
-                                  <div key={index} className="list-group-item list-group-item-action py-2">
-                                    <small className="text-muted">{file}</small>
-                                  </div>
-                                ))}
-                              </div>
-                              {analysisData.hasMore && (
-                                <small className="text-muted">... and more files</small>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      
-                      <button 
-                        className="btn btn-info btn-sm mt-3" 
-                        onClick={analyzeFiles}
-                        disabled={isLoading}
-                      >
-                        {isLoading ? 'Analyzing...' : 'Analyze Files'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+        <div className="ds-grid-2">
+          <Card title="📊 File analysis" subtitle={analysis ? undefined : 'Scan the uploads folder to find orphaned files.'}>
+            {!analysis ? (
+              <Empty icon="📊" title="Not analyzed yet" text="Click “Analyze files” to scan for orphaned files." />
+            ) : analysis.orphanedFiles === 0 ? (
+              <Empty icon="✅" title="No orphaned files" text="Your uploads directory is clean." />
+            ) : (
+              <>
+                <div className="ds-label" style={{ marginBottom: 8 }}>Orphaned files{analysis.hasMore ? ' (first 50)' : ''}</div>
+                <ul style={{ margin: 0, padding: 0, listStyle: 'none', maxHeight: 240, overflowY: 'auto', border: '1px solid var(--am-line)', borderRadius: 11 }}>
+                  {analysis.orphanedFilesList.map(f => (
+                    <li key={f} className="ds-mono" style={{ padding: '7px 12px', borderBottom: '1px solid var(--am-line)', wordBreak: 'break-all' }}>{f}</li>
+                  ))}
+                </ul>
+                {analysis.hasMore && <p className="ds-hint" style={{ marginTop: 8 }}>…and {analysis.orphanedFiles - analysis.orphanedFilesList.length} more.</p>}
+              </>
+            )}
+          </Card>
 
-                {/* Cleanup Section */}
-                <div className="col-md-6">
-                  <div className="card border-warning">
-                    <div className="card-header bg-warning text-dark">
-                      <h5 className="mb-0">🧹 Cleanup Actions</h5>
-                    </div>
-                    <div className="card-body">
-                      {!analysisData ? (
-                        <p>Run analysis first to see cleanup options.</p>
-                      ) : analysisData.orphanedFiles === 0 ? (
-                        <div className="alert alert-success">
-                          <strong>✅ No orphaned files found!</strong><br/>
-                          Your uploads directory is clean.
-                        </div>
-                      ) : (
-                        <div>
-                          <p>Found <strong>{analysisData.orphanedFiles} orphaned files</strong> that can be safely deleted.</p>
-                          
-                          <div className="btn-group-vertical d-grid gap-2">
-                            <button 
-                              className="btn btn-outline-warning btn-sm" 
-                              onClick={() => runCleanup(true)}
-                              disabled={isLoading}
-                            >
-                              {isLoading ? 'Processing...' : '📝 Preview Deletion (Dry Run)'}
-                            </button>
-                            
-                            <button 
-                              className="btn btn-danger btn-sm" 
-                              onClick={() => {
-                                if (confirm(`Are you sure you want to delete ${analysisData.orphanedFiles} orphaned files? This action cannot be undone.`)) {
-                                  runCleanup(false);
-                                }
-                              }}
-                              disabled={isLoading}
-                            >
-                              {isLoading ? 'Deleting...' : '🗑️ Delete All Orphaned Files'}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+          <Card title="🧹 Cleanup actions">
+            {!analysis ? (
+              <Empty icon="🧹" title="Run the analysis first" text="Cleanup options appear once the scan is done." />
+            ) : analysis.orphanedFiles === 0 ? (
+              <Empty icon="✨" title="Nothing to clean up" />
+            ) : (
+              <div className="ds-stack" style={{ gap: 12 }}>
+                <p style={{ margin: 0, fontSize: 14 }}>Found <strong>{analysis.orphanedFiles} orphaned files</strong> that can be safely deleted.</p>
+                <Button variant="soft" block icon="📝" loading={busy === 'dry'} disabled={!!busy} onClick={() => cleanup(true)}>Preview deletion (dry run)</Button>
+                <Button variant="danger" block icon="🗑" loading={busy === 'delete'} disabled={!!busy} onClick={() => cleanup(false)}>Delete all orphaned files</Button>
               </div>
-
-              {/* Results Section */}
-              {cleanupResult && (
-                <div className="row mt-4">
-                  <div className="col-12">
-                    <div className={`card border-${cleanupResult.isDryRun ? 'info' : 'success'}`}>
-                      <div className={`card-header bg-${cleanupResult.isDryRun ? 'info' : 'success'} text-white`}>
-                        <h5 className="mb-0">
-                          {cleanupResult.isDryRun ? '📝 Cleanup Preview' : '✅ Cleanup Results'}
-                        </h5>
-                      </div>
-                      <div className="card-body">
-                        <div className="row text-center">
-                          <div className="col-md-3">
-                            <h4 className="text-success">{cleanupResult.deletedCount}</h4>
-                            <small>{cleanupResult.isDryRun ? 'Would Delete' : 'Deleted'}</small>
-                          </div>
-                          <div className="col-md-3">
-                            <h4 className="text-danger">{cleanupResult.failedCount}</h4>
-                            <small>Failed</small>
-                          </div>
-                          <div className="col-md-3">
-                            <h4 className="text-info">{cleanupResult.totalSizeFreed}</h4>
-                            <small>Space {cleanupResult.isDryRun ? 'Would Be' : ''} Freed</small>
-                          </div>
-                          <div className="col-md-3">
-                            <h4 className="text-warning">{cleanupResult.errors.length}</h4>
-                            <small>Errors</small>
-                          </div>
-                        </div>
-
-                        {cleanupResult.errors.length > 0 && (
-                          <div className="mt-3">
-                            <h6>Errors:</h6>
-                            <div className="alert alert-warning">
-                              {cleanupResult.errors.map((error, index) => (
-                                <div key={index}><small>{error}</small></div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Information Section */}
-              <div className="row mt-4">
-                <div className="col-12">
-                  <div className="alert alert-info">
-                    <h6><strong>ℹ️ How it works:</strong></h6>
-                    <ul className="mb-0">
-                      <li>Scans all files in the <code>/uploads</code> directory</li>
-                      <li>Checks database references in users (profile images), media_files, and products collections</li>
-                      <li>Identifies files that exist on disk but are not referenced in the database</li>
-                      <li>Safely removes orphaned files to free up disk space</li>
-                      <li>Always run a dry-run preview before actual deletion</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+            )}
+          </Card>
         </div>
+
+        {result && (
+          <Card title={result.isDryRun ? '📝 Cleanup preview' : '✅ Cleanup results'} actions={<Tag tone={result.isDryRun ? 'info' : 'success'}>{result.isDryRun ? 'Dry run — nothing deleted' : 'Done'}</Tag>}>
+            <MiniStats items={[
+              { label: result.isDryRun ? 'Would delete' : 'Deleted', value: result.deletedCount, icon: '🗑' },
+              { label: 'Failed', value: result.failedCount, icon: '⛔' },
+              { label: result.isDryRun ? 'Space that would be freed' : 'Space freed', value: result.totalSizeFreed, icon: '💾' },
+              { label: 'Errors', value: result.errors.length, icon: '⚠️' },
+            ]} />
+            {result.errors.length > 0 && (
+              <ul className="ds-mono" style={{ margin: '14px 0 0', padding: 12, listStyle: 'none', background: 'var(--am-danger-soft)', borderRadius: 11, color: '#b91c1c' }}>
+                {result.errors.map((err, i) => <li key={i}>{err}</li>)}
+              </ul>
+            )}
+          </Card>
+        )}
+
+        <Card title="ℹ️ How it works">
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, color: 'var(--am-ink-2)', display: 'grid', gap: 6 }}>
+            <li>Scans all files in the <code>/uploads</code> directory.</li>
+            <li>Checks database references in users (profile images), media_files and products.</li>
+            <li>Lists files that exist on disk but are not referenced anywhere.</li>
+            <li>Removes those orphaned files to free disk space.</li>
+            <li>Always run the dry-run preview before deleting.</li>
+          </ul>
+        </Card>
       </div>
-    </div>
+    </AdminLayout>
   );
 }

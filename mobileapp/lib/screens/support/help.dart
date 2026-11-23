@@ -415,7 +415,7 @@ class _HelpScreenState extends State<HelpScreen> {
         uri = Uri.parse('mailto:${option.subtitle}?subject=Support%20Request');
       } else if (option.title == 'Phone Support') {
         // Open phone app with pre-filled phone number
-        uri = Uri.parse('tel:${option.subtitle}');
+        uri = Uri.parse('tel:${option.subtitle.replaceAll(' ', '')}');
       }
 
       if (uri != null) {

@@ -38,6 +38,17 @@ export type SettleResult =
  * Callers must have proven the payment belongs to `razorpayOrderId` (checkout signature, webhook
  * signature, or Razorpay API lookup) before calling.
  */
+/** Checkout opened but never paid: after 30 min mark the order cancelled so it leaves the user's history. */
+export async function expireAbandonedRazorpayOrders(userId: string, olderThanMinutes = 30) {
+  const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
+  const txns = await DatabaseService.getCollection('transactions');
+  await txns.updateMany(
+    // created_at is stored as an ISO string by create-order (some older rows may be Dates)
+    { user_id: userId, payment_method: 'razorpay', status: 'pending', $or: [{ created_at: { $lt: cutoff.toISOString() } }, { created_at: { $lt: cutoff } }] },
+    { $set: { status: 'cancelled', failure_reason: 'Checkout not completed', updated_at: new Date() } },
+  );
+}
+
 export async function settleRazorpayPayment(opts: {
   razorpayOrderId: string;
   paymentId: string;
@@ -59,7 +70,7 @@ export async function settleRazorpayPayment(opts: {
 
   // atomic claim — only one caller gets past this line
   const claimed = await txns.findOneAndUpdate(
-    { _id: pending._id, status: { $in: ['pending', 'failed'] } },
+    { _id: pending._id, status: { $in: ['pending', 'failed', 'cancelled'] } }, // cancelled = abandoned checkout that got paid late
     { $set: { status: 'completed', payment_id: opts.paymentId, verified_at: new Date(), updated_at: new Date(), ...(opts.details && { razorpay_payment_details: opts.details }) } },
     { returnDocument: 'after' },
   );

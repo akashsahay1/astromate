@@ -139,7 +139,7 @@ async function handlePOST(request: AuthenticatedNextRequest) {
 
     // Parse request body
     const body = await getRequestBody<{
-      razorpay?: { keyId?: string; keySecret?: string; environment?: string };
+      razorpay?: { keyId?: string; keySecret?: string; webhookSecret?: string; environment?: string };
       app?: { name?: string; version?: string; minSupportedVersion?: string };
       commission?: { defaultRate?: number; gstRate?: number; minimumPayout?: number };
     }>(request);
@@ -170,6 +170,7 @@ async function handlePOST(request: AuthenticatedNextRequest) {
         razorpay: {
           keyId: body.razorpay.keyId,
           keySecret: body.razorpay.keySecret,
+          webhookSecret: (body.razorpay.webhookSecret || '').trim(), // verifies /api/payments/razorpay/webhook
           environment: body.razorpay.environment || 'test'
         },
         app: {
@@ -178,9 +179,9 @@ async function handlePOST(request: AuthenticatedNextRequest) {
           minSupportedVersion: body.app?.minSupportedVersion || '1.0.0'
         },
         commission: {
-          defaultRate: body.commission?.defaultRate || 25,
-          gstRate: body.commission?.gstRate || 18,
-          minimumPayout: body.commission?.minimumPayout || 1000
+          defaultRate: body.commission?.defaultRate ?? 25,
+          gstRate: body.commission?.gstRate ?? 18,
+          minimumPayout: body.commission?.minimumPayout ?? 1000
         },
         updated_at: new Date().toISOString()
       };

@@ -79,6 +79,8 @@ dependencies:
 
   # Splash Screen Generator
   flutter_native_splash: ^2.4.8
+  firebase_auth: ^6.7.1
+  sign_in_with_apple: ^8.2.0
 
 dev_dependencies:
   flutter_test:
@@ -102,11 +104,23 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/images/design/
     - assets/animations/
     - assets/config/
     - assets/audio/
 
   fonts:
+    - family: NunitoSans
+      fonts:
+        - asset: assets/fonts/NunitoSans-400.ttf
+        - asset: assets/fonts/NunitoSans-600.ttf
+          weight: 600
+        - asset: assets/fonts/NunitoSans-700.ttf
+          weight: 700
+        - asset: assets/fonts/NunitoSans-800.ttf
+          weight: 800
+        - asset: assets/fonts/NunitoSans-900.ttf
+          weight: 900
     - family: Ergonomique
       fonts:
         - asset: assets/fonts/ergonomique-regular.otf

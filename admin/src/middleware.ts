@@ -25,7 +25,7 @@ const isAdminOnly = (pathname: string, method: string) =>
 const publicRoutes = ['/', '/login'];
 
 // Admin routes that require authentication - all routes except public ones
-const adminRoutes = ['/dashboard', '/accounts', '/sessions', '/products', '/orders', '/finance', '/notifications', '/reports', '/settings', '/maintenance'];
+const adminRoutes = ['/dashboard', '/accounts', '/sessions', '/products', '/orders', '/finance', '/notifications', '/reports', '/settings', '/maintenance', '/bookings', '/help', '/content', '/pandits', '/sellers'];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

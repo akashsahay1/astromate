@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ensureUserIdentity } from '@/lib/user-identity';
 import { ObjectId } from 'mongodb';
 import { writeFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -11,6 +12,7 @@ import {
   InputSanitizer
 } from '../../../../lib/security';
 import { generateUserId } from '../../../../lib/custom-id';
+import { emailService } from '../../../../lib/email-service';
 import { validateAllRates, getDefaultRates } from '../../../../lib/rate-validation';
 
 /**
@@ -157,6 +159,10 @@ async function validateGoogleRegistration(googleToken: string): Promise<{ email:
     const tokenInfo = await response.json();
     
     if (!tokenInfo.email || !tokenInfo.email_verified) return null;
+
+    // Only tokens issued to our own apps (iOS client + web client used by Android)
+    const allowed = (process.env.GOOGLE_CLIENT_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (allowed.length && !allowed.includes(tokenInfo.aud)) return null;
     
     // Verify token is not expired
     const now = Math.floor(Date.now() / 1000);
@@ -273,7 +279,10 @@ export async function POST(request: NextRequest) {
       commission_percentage,
       // Customer-specific fields
       birth_time,
-      birth_place
+      birth_place,
+      // Merch seller fields
+      business_name,
+      gst_number
     } = sanitizedBody;
 
     // Validate required fields based on auth type
@@ -303,13 +312,17 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate user type
-    if (!['customer', 'astrologer'].includes(user_type as string)) {
+    if (!['customer', 'astrologer', 'pandit', 'merch'].includes(user_type as string)) {
       return NextResponse.json({
         success: false,
         error: 'INVALID_USER_TYPE',
-        message: 'User type must be either customer or astrologer'
+        message: 'User type must be customer, astrologer, pandit or merch'
       }, { status: 400 });
     }
+    // merch sellers also wait for approval, but have a shop instead of a practice
+    const isMerch = user_type === 'merch';
+    // pandits register exactly like astrologers (pending approval, practice fields, KYC)
+    const isExpert = user_type === 'astrologer' || user_type === 'pandit';
 
     // Sanitize email if provided
     const cleanEmail = email_address ? InputSanitizer.sanitizeEmail(email_address as string) : '';
@@ -433,7 +446,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate astrologer-specific fields (relaxed for minimal signup)
-    if (user_type === 'astrologer') {
+    if (isExpert) {
       // Experience, bio, and languages are now optional at signup
       // They will be required before admin approval (profile completion)
 
@@ -541,7 +554,7 @@ export async function POST(request: NextRequest) {
       phone_number: phone_number ? InputSanitizer.sanitizePhoneNumber(phone_number as string) : '',
       user_type,
       auth_type,
-      account_status: user_type === 'astrologer' ? 'pending_verification' : 'active',
+      account_status: isExpert || isMerch ? 'pending_verification' : 'active',
       verification_status: 'unverified',
       is_online: false,
       wallet_balance: 0,
@@ -593,7 +606,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Add astrologer-specific fields (with defaults for minimal signup)
-    if (user_type === 'astrologer') {
+    if (isExpert) {
       userData.experience_years = experience_years ? parseInt(experience_years as string) : 0;
       userData.bio = bio ? (bio as string).trim() : '';
 
@@ -638,6 +651,15 @@ export async function POST(request: NextRequest) {
       userData.approval_status = 'pending';
     }
 
+    if (isMerch) {
+      userData.business_name = typeof business_name === 'string' ? business_name.trim() : '';
+      userData.gst_number = typeof gst_number === 'string' ? gst_number.trim().toUpperCase() : '';
+      if (bank_details && typeof bank_details === 'object') {
+        const b = bank_details as Record<string, string>;
+        userData.bank_details = { account_holder_name: b.account_holder_name || '', account_number: b.account_number || '', bank_name: b.bank_name || '', ifsc_code: b.ifsc_code || '' };
+      }
+    }
+
     // Handle profile image upload if provided
     if (profileImageFile) {
       console.log('📸 [REGISTER] Starting profile image upload...');
@@ -660,7 +682,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle PAN card image upload for astrologers
-    if (user_type === 'astrologer' && panCardImageFile) {
+    if ((isExpert || isMerch) && panCardImageFile) {
       const uploadResult = await handleFileUpload(
         panCardImageFile, 
         'pan_card', 
@@ -700,6 +722,8 @@ export async function POST(request: NextRequest) {
         }, { status: 500 });
       }
     }
+    const identity = await ensureUserIdentity(userData._id as ObjectId);
+    if (identity) Object.assign(userData, identity);
 
 
     // Generate JWT tokens for immediate login
@@ -718,13 +742,18 @@ export async function POST(request: NextRequest) {
       session_id: tokenPayload.session_id
     });
 
-    // Send welcome email (implement later)
-    // await sendWelcomeEmail(cleanEmail, userData.full_name, user_type);
+    // Fire-and-forget: a mail failure must not fail the signup
+    if (cleanEmail) {
+      const mailUser = { name: String(userData.full_name), email: cleanEmail, phone: userData.phone_number as string | undefined, user_type: String(user_type), createdAt: new Date() };
+      emailService.sendWelcomeEmail(mailUser).catch(e => console.error('welcome email failed:', e));
+      if (isExpert || isMerch) emailService.sendAdminSignupNotification(mailUser).catch(e => console.error('admin signup email failed:', e));
+    }
 
     // Prepare response
     const responseUser = {
       id: userData.user_id as string, // Use custom user_id instead of MongoDB ObjectId
       full_name: userData.full_name,
+      username: userData.username || '', display_id: userData.display_id || '',
       email_address: userData.email_address,
       phone_number: userData.phone_number,
       user_type: userData.user_type,
@@ -740,7 +769,8 @@ export async function POST(request: NextRequest) {
     };
 
     // Add type-specific data to response
-    if (user_type === 'astrologer') {
+    if (isMerch) Object.assign(responseUser, { business_name: userData.business_name, gst_number: userData.gst_number, bank_details: userData.bank_details });
+    if (isExpert) {
       Object.assign(responseUser, {
         experience_years: userData.experience_years,
         bio: userData.bio,
@@ -760,13 +790,15 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `${user_type === 'astrologer' ? 'Astrologer' : 'Customer'} account created successfully`,
+      message: `${user_type === 'pandit' ? 'Pandit' : user_type === 'astrologer' ? 'Astrologer' : isMerch ? 'Seller' : 'Customer'} account created successfully`,
       data: {
         user: responseUser,
         access_token: accessToken,
         refresh_token: refreshToken,
         expires_in: 7776000, // 90 days in seconds
-        next_steps: user_type === 'astrologer' 
+        next_steps: isMerch
+          ? ['Add your shop name, address, bank details and PAN', 'Wait for admin approval', 'Add products (each is reviewed before it goes live)']
+          : isExpert
           ? ['Complete profile verification', 'Upload required documents', 'Wait for admin approval']
           : ['Verify your email address', 'Complete your profile', 'Start exploring astrologers']
       }

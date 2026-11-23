@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
   }
 
   const users = await DatabaseService.getCollection('users');
-  const user = await users.findOne({ email_address: email, user_type: { $in: ['customer', 'astrologer'] } });
+  const user = await users.findOne({ email_address: email, user_type: { $in: ['customer', 'astrologer', 'pandit', 'merch'] } });
   if (!user) return generic;
 
   // ponytail: one reset email per 2 minutes per account; the global auth rate limit covers the rest

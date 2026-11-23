@@ -336,7 +336,7 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
         elevation: 0,
         automaticallyImplyLeading: false, // This screen is a tab, no back button
         actions: [
-          IconButton(
+          IconButton(tooltip: 'Refresh', 
             icon: const Icon(Icons.refresh),
             onPressed: _loadConsultations,
           ),

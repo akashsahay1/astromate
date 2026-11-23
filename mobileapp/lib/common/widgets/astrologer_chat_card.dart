@@ -68,7 +68,7 @@ class AstrologerChatCard extends StatelessWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                astrologer.fullName,
+                                astrologer.displayName,
                                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Colors.black),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

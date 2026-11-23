@@ -30,6 +30,9 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(url.searchParams.get('limit') || '30');
     const search = url.searchParams.get('search') || '';
     const userType = url.searchParams.get('type') || '';
+    const status = url.searchParams.get('status') || '';
+    const minBalance = url.searchParams.get('min_balance') || '';
+    const maxBalance = url.searchParams.get('max_balance') || '';
     
     const skip = (page - 1) * limit;
 
@@ -52,8 +55,14 @@ export async function GET(request: NextRequest) {
     }
     
     // Build user type filter for unified users collection
-    if (userType) {
-      mongoQuery.user_type = userType;
+    // Only customer and astrologer wallets (admins/managers have none)
+    mongoQuery.user_type = ['customer', 'astrologer'].includes(userType) ? userType : { $in: ['customer', 'astrologer'] };
+    if (status) mongoQuery.account_status = status;
+    if (minBalance || maxBalance) {
+      const range: Record<string, number> = {};
+      if (minBalance) range.$gte = Number(minBalance);
+      if (maxBalance) range.$lte = Number(maxBalance);
+      mongoQuery.wallet_balance = range;
     }
     
     // Get users with wallet data
@@ -65,28 +74,30 @@ export async function GET(request: NextRequest) {
     
     for (const user of users) {
       const userId = user._id.toString();
-      
+      // Transactions/sessions reference either the custom user_id (user_xxx) or the ObjectId string
+      const ids = user.user_id ? [userId, String(user.user_id)] : [userId];
+
       // Get user transactions from transactions collection
       const userTransactions = await transactionsCollection
-        .find({ user_id: userId })
+        .find({ user_id: { $in: ids } })
         .sort({ created_at: -1 })
         .toArray();
       
       // Calculate transaction totals
       const totalCredit = userTransactions
-        .filter(t => t.transaction_type === 'credit')
+        .filter(t => ['credit', 'recharge'].includes(t.transaction_type))
         .reduce((sum, t) => sum + (t.amount || 0), 0);
         
       const totalDebit = userTransactions
-        .filter(t => t.transaction_type === 'debit')
+        .filter(t => ['debit', 'withdrawal'].includes(t.transaction_type))
         .reduce((sum, t) => sum + (t.amount || 0), 0);
       
       // Get sessions for session count
       const userSessions = await sessionsCollection
         .find({ 
           $or: [
-            { customer_id: userId },
-            { astrologer_id: userId }
+            { customer_id: { $in: ids } },
+            { astrologer_id: { $in: ids } }
           ]
         })
         .toArray();
@@ -97,7 +108,7 @@ export async function GET(request: NextRequest) {
       
       wallets.push({
         _id: user._id,
-        user_id: user._id,
+        user_id: user.user_id || userId,
         user_name: user.full_name || 'Unknown User',
         user_type: user.user_type || 'customer',
         email: user.email_address,
@@ -127,9 +138,23 @@ export async function GET(request: NextRequest) {
     const totalPages = Math.ceil(totalCount / limit);
     const hasNextPage = page < totalPages;
     const hasPrevPage = page > 1;
+
+    // Totals across all matching wallets (not just this page)
+    const [agg] = await usersCollection.aggregate([
+      { $match: mongoQuery },
+      { $group: {
+        _id: null,
+        totalBalance: { $sum: { $ifNull: ['$wallet_balance', 0] } },
+        customers: { $sum: { $cond: [{ $eq: ['$user_type', 'customer'] }, 1, 0] } },
+        astrologers: { $sum: { $cond: [{ $eq: ['$user_type', 'astrologer'] }, 1, 0] } }
+      } }
+    ]).toArray();
+    const summary = { totalBalance: agg?.totalBalance || 0, customers: agg?.customers || 0, astrologers: agg?.astrologers || 0 };
+
     return NextResponse.json({
       success: true,
       data: {
+        summary,
         wallets,
         pagination: {
           currentPage: page,

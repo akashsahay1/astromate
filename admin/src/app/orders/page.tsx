@@ -1,30 +1,6 @@
-'use client';
+import { redirect } from 'next/navigation';
 
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-
+// /orders has no page of its own: open the paid orders list.
 export default function OrdersPage() {
-  const router = useRouter();
-
-  useEffect(() => {
-    // Redirect to complete orders by default
-    router.replace('/orders/complete');
-  }, [router]);
-
-  return (
-    <div className="dashboard-main-wrapper">
-      <div className="dashboard-wrapper">
-        <div className="container-fluid dashboard-content">
-          <div className="row">
-            <div className="col-xl-12">
-              <div className="page-header">
-                <h2 className="pageheader-title">Orders Management</h2>
-                <p className="pageheader-text">Redirecting to complete orders...</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  redirect('/orders/complete');
 }

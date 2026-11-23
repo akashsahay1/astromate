@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ensureUserIdentity } from '@/lib/user-identity';
 import DatabaseService from '@/lib/database';
 import { emailService } from '@/lib/email-service';
 import { InputSanitizer } from '@/lib/security';
@@ -248,7 +249,7 @@ export async function POST(request: NextRequest) {
         const randomStr = Math.random().toString(36).substring(2, 10);
         const userId = `user_${timestamp}_${randomStr}`;
 
-        await usersCollection.insertOne({
+        const inserted = await usersCollection.insertOne({
           user_id: userId,
           country_code: countryCode,
           phone_number: cleanPhone,
@@ -266,6 +267,7 @@ export async function POST(request: NextRequest) {
           created_at: now,
           updated_at: now,
         });
+        await ensureUserIdentity(inserted.insertedId);
 
         return NextResponse.json({
           success: true,

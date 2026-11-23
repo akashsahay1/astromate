@@ -1,5 +1,6 @@
 import type { Document, WithId } from 'mongodb';
 import DatabaseService from '@/lib/database';
+import NotificationService from '@/lib/notifications';
 
 /**
  * Mark a shop order paid exactly once, then take the stock and clear the cart.
@@ -19,6 +20,8 @@ export async function markOrderPaid(order: WithId<Document>, paymentId: string):
     await products.updateOne({ product_id: item.product_id }, { $inc: { stock_quantity: -Number(item.quantity) }, $set: { updated_at: new Date() } });
   }
   await (await DatabaseService.getCollection('cart_items')).deleteMany({ user_id: order.user_id });
+  // sellers hear about their items right away (not awaited: never delays or fails the payment)
+  NotificationService.sendSellerNewOrderNotifications(order as Parameters<typeof NotificationService.sendSellerNewOrderNotifications>[0]).catch(e => console.error('seller notify', e));
   return true;
 }
 
@@ -30,7 +33,8 @@ export async function cancelOrderByCustomer(order: WithId<Document>, reason?: st
   Promise<{ ok: true; refundedToWallet: number } | { ok: false; message: string }> {
   const orders = await DatabaseService.getCollection('orders');
   const res = await orders.updateOne(
-    { _id: order._id, status: { $nin: ['shipped', 'out_for_delivery', 'delivered', 'cancelled', 'refunded'] } },
+    // also blocked once a seller has shipped any of their items
+    { _id: order._id, status: { $nin: ['shipped', 'out_for_delivery', 'delivered', 'cancelled', 'refunded'] }, 'items.fulfilment_status': { $nin: ['shipped', 'delivered'] } },
     { $set: {
       status: 'cancelled', cancelled_at: new Date(), updated_at: new Date(),
       ...(reason && { cancellation_reason: reason }),

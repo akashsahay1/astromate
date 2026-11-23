@@ -22,16 +22,16 @@ class SignupCompletionScreen extends StatefulWidget {
 class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final _placeOfBirthController = TextEditingController(text: 'New Delhi, India');
+  final _placeOfBirthController = TextEditingController();
   late final AuthService _authService;
 
-  DateTime? _selectedDate = DateTime(2000, 1, 1);
-  TimeOfDay? _selectedTime = const TimeOfDay(hour: 19, minute: 30);
+  DateTime? _selectedDate; // no fake defaults: birth details drive the user's chart
+  TimeOfDay? _selectedTime;
   String _selectedGender = 'male';
 
   // Time picker values
-  int? _selectedHour = 7;
-  int? _selectedMinute = 30;
+  int? _selectedHour;
+  int? _selectedMinute;
   String _selectedPeriod = 'PM';
 
   bool _isLoading = false;
@@ -39,6 +39,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
   String? _dateError;
   String? _timeError;
   String? _placeError;
+  Map<String, dynamic>? _args;
 
   @override
   void initState() {
@@ -51,6 +52,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
     super.didChangeDependencies();
 
     final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+    _args = args;
     if (args != null) {
       // Pre-fill name if provided (e.g., from Google sign-in)
       if (args['name'] != null) {
@@ -199,7 +201,24 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
             '${_selectedTime!.hour.toString().padLeft(2, '0')}:${_selectedTime!.minute.toString().padLeft(2, '0')}';
       }
 
-      // Update user profile (user is already logged in after OTP verification)
+      // New Google user: not registered yet, so create the account first (this also logs in)
+      final googleIdToken = _args?['google_id_token'] as String?;
+      if (googleIdToken != null && !_authService.isLoggedIn) {
+        await _authService.registerWithEmailPassword(
+          name: _nameController.text.trim(),
+          email: _args!['identifier'] as String,
+          password: '',
+          phone: '',
+          role: 'customer',
+          authType: 'google',
+          googleIdToken: googleIdToken,
+          googleAccessToken: _args!['google_access_token'] as String? ?? googleIdToken,
+          gender: _selectedGender,
+          dateOfBirth: _selectedDate,
+        );
+      }
+
+      // Update user profile (user is logged in after OTP verification or the Google registration above)
       await _authService.updateUserProfile(profileData);
 
       // Set flag for home screen to show success popup
@@ -234,7 +253,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           onPressed: () {
             _triggerHaptic();
             Navigator.pop(context);
@@ -901,7 +920,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
                         fontSize: 18,
                       ),
                     ),
-                    IconButton(
+                    IconButton(tooltip: 'Close', 
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(
                         Icons.close,

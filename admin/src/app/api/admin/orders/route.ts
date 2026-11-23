@@ -12,6 +12,8 @@ interface OrderItem {
   product_image?: string | null;
   price: number;
   quantity: number;
+  seller_id?: string | null;
+  seller_name?: string;
 }
 
 // Helper function to resolve media URL from media collection
@@ -179,10 +181,14 @@ async function handleGET(request: NextRequest) {
       }
     }
 
-    // Customer name/email filtering
+    // Customer name/email/phone filtering: resolve matching users first so pagination stays correct
     if (customerFilter) {
-      // This will be applied later during user lookup since we need to search user info
-      // For now, we'll store it to filter after getting user info
+      const rx = { $regex: customerFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+      const users = await usersCollection.find(
+        { $or: [{ name: rx }, { full_name: rx }, { email: rx }, { email_address: rx }, { phone: rx }, { phone_number: rx }] },
+        { projection: { user_id: 1 } }
+      ).toArray();
+      query.user_id = { $in: users.map(u => u.user_id).filter(Boolean) };
     }
 
     // Get orders with pagination
@@ -194,6 +200,11 @@ async function handleGET(request: NextRequest) {
       .toArray();
 
     const totalOrders = await ordersCollection.countDocuments(query);
+
+    // Seller business names for seller-fulfilled items (one query for the page)
+    const sellerIds = [...new Set(orders.flatMap(o => (o.items || []).map((i: OrderItem) => i.seller_id).filter(Boolean)))];
+    const sellerNames = new Map((sellerIds.length ? await usersCollection.find({ user_id: { $in: sellerIds } }, { projection: { user_id: 1, business_name: 1, full_name: 1 } }).toArray() : [])
+      .map(u => [u.user_id, u.business_name || u.full_name]));
 
     // Format orders for admin response
     const formattedOrders = await Promise.all(orders.map(async order => {
@@ -216,7 +227,7 @@ async function handleGET(request: NextRequest) {
 
       // Resolve product names and images for each item
       const itemsWithDetails = await Promise.all((order.items || []).map(async (item: OrderItem) => {
-        const updatedItem = { ...item };
+        const updatedItem = { ...item, ...(item.seller_id && { seller_name: sellerNames.get(item.seller_id) || item.seller_id }) };
         
         if (item.product_id) {
           try {

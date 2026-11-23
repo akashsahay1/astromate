@@ -1,249 +1,115 @@
 'use client';
 
-import Header from '@/components/admin/Header';
-import Sidebar from '@/components/admin/Sidebar';
-import Link from 'next/link';
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import AdminLayout from '@/components/admin/AdminLayout';
+import {
+  SectionHeader, MiniStats, Card, Toolbar, SearchBox, DataTable, Pager, Button, Tag, StatusTag, Drawer, Select, KV,
+  toast, fmtDate, downloadCsv, type Column,
+} from '@/components/ds';
+import { api, qs } from '@/lib/admin-api';
 
-interface NotificationHistory {
-  _id: string;
-  type: string;
-  title: string;
-  body: string;
-  user_id: string;
-  delivery_status: string;
-  created_at: string;
-  is_read: boolean;
-}
+type Note = { _id: string; type: string; title: string; body: string; user_id: string; delivery_status: string; created_at: string; is_read: boolean };
+type ListRes = { data: { notifications: Note[]; pagination: { totalPages: number; totalCount: number } } };
+type Status = '' | 'delivered' | 'pending' | 'failed';
+
+// Values of NotificationType (src/lib/notifications.ts)
+const TYPES = ['promotional', 'system_maintenance', 'chat_message', 'call_request', 'call_accepted', 'call_rejected', 'payment_success', 'payment_failed',
+  'order_placed', 'order_shipped', 'order_delivered', 'astrologer_approved', 'astrologer_rejected', 'wallet_recharged', 'withdrawal_processed',
+  'session_started', 'session_ended'];
+const label = (t: string) => (t || 'general').replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase());
 
 export default function NotificationHistoryPage() {
-  const [notifications, setNotifications] = useState<NotificationHistory[]>([]);
+  const [rows, setRows] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({
-    type: '',
-    status: '',
-    search: ''
-  });
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+  const [meta, setMeta] = useState({ totalPages: 1, totalCount: 0 });
+  const [search, setSearch] = useState('');
+  const [type, setType] = useState('');
+  const [status, setStatus] = useState<Status>('');
+  const [counts, setCounts] = useState({ all: 0, delivered: 0, pending: 0, failed: 0 });
+  const [view, setView] = useState<Note | null>(null);
 
-  const fetchNotifications = useCallback(async () => {
+  const params = useCallback((p: number, l: number) => qs({ page: p, limit: l, search: search.trim(), type, status }), [search, type, status]);
+
+  const load = useCallback(async (p = page, l = limit) => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        limit: '50',
-        page: '1'
-      });
-
-      if (filters.type) params.append('type', filters.type);
-      if (filters.status) params.append('status', filters.status);
-      if (filters.search) params.append('search', filters.search);
-
-      const response = await fetch(`/api/notifications/admin/history?${params}`);
-      const data = await response.json();
-
-      if (response.ok) {
-        setNotifications(data.data.notifications || []);
-      }
-    } catch (error) {
-      console.error('Error fetching notification history:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters.type, filters.status, filters.search]);
+      const r = await api<ListRes>(`/api/notifications/admin/history?${params(p, l)}`);
+      setRows(r.data.notifications || []);
+      setMeta({ totalPages: r.data.pagination.totalPages || 1, totalCount: r.data.pagination.totalCount });
+    } catch (e) { toast.err((e as Error).message); } finally { setLoading(false); }
+  }, [page, limit, params]);
 
   useEffect(() => {
-    document.body.className = '';
-    fetchNotifications();
-  }, [fetchNotifications]);
+    const count = async (s: string) => (await api<ListRes>(`/api/notifications/admin/history?${qs({ limit: 1, status: s })}`)).data.pagination.totalCount;
+    Promise.all([count(''), count('delivered'), count('pending'), count('failed')])
+      .then(([all, delivered, pending, failed]) => setCounts({ all, delivered, pending, failed })).catch(() => {});
+  }, []);
+  useEffect(() => { const t = setTimeout(() => { setPage(1); load(1); }, search ? 350 : 0); return () => clearTimeout(t); }, [search, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'delivered':
-        return 'badge-success';
-      case 'failed':
-        return 'badge-danger';
-      case 'pending':
-        return 'badge-warning';
-      default:
-        return 'badge-secondary';
-    }
+  const go = (p: number) => { setPage(p); load(p); };
+
+  const exportCsv = async () => {
+    try {
+      const r = await api<ListRes>(`/api/notifications/admin/history?${params(1, 1000)}`);
+      downloadCsv(`notifications-${new Date().toISOString().slice(0, 10)}.csv`, ['Date', 'Type', 'Title', 'Message', 'User', 'Status', 'Read'],
+        r.data.notifications.map(n => [fmtDate(n.created_at, true), n.type, n.title, n.body, n.user_id, n.delivery_status, n.is_read ? 'yes' : 'no']));
+    } catch (e) { toast.err((e as Error).message); }
   };
 
-  const getTypeBadge = (type: string) => {
-    switch (type) {
-      case 'PROMOTIONAL':
-        return 'badge-info';
-      case 'SYSTEM_MAINTENANCE':
-        return 'badge-warning';
-      case 'URGENT':
-        return 'badge-danger';
-      default:
-        return 'badge-primary';
-    }
-  };
+  const columns: Column<Note>[] = [
+    { key: 'date', header: 'Date', render: n => fmtDate(n.created_at, true) },
+    { key: 'type', header: 'Type', render: n => <Tag tone={n.type === 'promotional' ? 'gold' : n.type === 'system_maintenance' ? 'warning' : 'indigo'}>{label(n.type)}</Tag> },
+    { key: 'title', header: 'Title', render: n => <strong style={{ color: 'var(--am-ink)' }}>{n.title || '—'}</strong> },
+    { key: 'body', header: 'Message', render: n => <span className="ds-muted">{n.body.length > 100 ? `${n.body.slice(0, 100)}…` : n.body}</span> },
+    { key: 'status', header: 'Delivery', render: n => <StatusTag status={n.delivery_status} /> },
+    { key: 'read', header: 'Read', render: n => <Tag tone={n.is_read ? 'success' : 'neutral'}>{n.is_read ? 'Read' : 'Unread'}</Tag> },
+  ];
 
   return (
-    <div className="dashboard-main-wrapper">
-      <Header />
-      <Sidebar />
-      
-      <div className="dashboard-wrapper">
-        <div className="dashboard-ecommerce">
-          <div className="container-fluid dashboard-content">
-            {/* Page Header */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="page-header">
-                  <h2 className="pageheader-title">Notification History</h2>
-                  <p className="pageheader-text">View all sent notifications and their delivery status</p>
-                  <div className="page-breadcrumb">
-                    <nav aria-label="breadcrumb">
-                      <ol className="breadcrumb">
-                        <li className="breadcrumb-item">
-                          <Link href="/dashboard" className="breadcrumb-link">Dashboard</Link>
-                        </li>
-                        <li className="breadcrumb-item">
-                          <span className="breadcrumb-link">Notifications</span>
-                        </li>
-                        <li className="breadcrumb-item active" aria-current="page">History</li>
-                      </ol>
-                    </nav>
-                  </div>
-                </div>
-              </div>
-            </div>
+    <AdminLayout pageTitle="Notification History">
+      <div className="ds-stack">
+        <SectionHeader icon="🕘" title="Notification History" subtitle={`${meta.totalCount} shown with the current filters`}
+          actions={<>
+            <Button variant="ghost" icon="⬇" onClick={exportCsv}>Excel</Button>
+            <Button variant="gold" icon="📣" href="/notifications/send">Send notification</Button>
+          </>} />
 
-            {/* Filters */}
-            <div className="row mb-4">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="card">
-                  <div className="card-body">
-                    <div className="row">
-                      <div className="col-md-3">
-                        <div className="form-group">
-                          <label>Type</label>
-                          <select 
-                            className="form-control form-control-sm"
-                            value={filters.type}
-                            onChange={(e) => setFilters(prev => ({ ...prev, type: e.target.value }))}
-                          >
-                            <option value="">All Types</option>
-                            <option value="PROMOTIONAL">Promotional</option>
-                            <option value="SYSTEM_MAINTENANCE">System Maintenance</option>
-                            <option value="URGENT">Urgent</option>
-                            <option value="GENERAL">General</option>
-                          </select>
-                        </div>
-                      </div>
-                      <div className="col-md-3">
-                        <div className="form-group">
-                          <label>Status</label>
-                          <select 
-                            className="form-control form-control-sm"
-                            value={filters.status}
-                            onChange={(e) => setFilters(prev => ({ ...prev, status: e.target.value }))}
-                          >
-                            <option value="">All Status</option>
-                            <option value="delivered">Delivered</option>
-                            <option value="failed">Failed</option>
-                            <option value="pending">Pending</option>
-                          </select>
-                        </div>
-                      </div>
-                      <div className="col-md-4">
-                        <div className="form-group">
-                          <label>Search</label>
-                          <input 
-                            type="text" 
-                            className="form-control form-control-sm"
-                            placeholder="Search by title or content"
-                            value={filters.search}
-                            onChange={(e) => setFilters(prev => ({ ...prev, search: e.target.value }))}
-                          />
-                        </div>
-                      </div>
-                      <div className="col-md-2">
-                        <div className="form-group">
-                          <label>&nbsp;</label>
-                          <div>
-                            <button 
-                              className="btn btn-primary btn-sm btn-block"
-                              onClick={fetchNotifications}
-                            >
-                              <i className="fas fa-search mr-1"></i>
-                              Filter
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <MiniStats active={status || 'all'} onSelect={k => setStatus(k === 'all' ? '' : k as Status)} items={[
+          { key: 'all', label: 'All', value: counts.all.toLocaleString('en-IN'), icon: '🔔' },
+          { key: 'delivered', label: 'Delivered', value: counts.delivered.toLocaleString('en-IN'), icon: '✅' },
+          { key: 'pending', label: 'Pending', value: counts.pending.toLocaleString('en-IN'), icon: '⏳' },
+          { key: 'failed', label: 'Failed', value: counts.failed.toLocaleString('en-IN'), icon: '⛔' },
+        ]} />
 
-            {/* Notifications Table */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="card">
-                  <h5 className="card-header">Notification History</h5>
-                  <div className="card-body">
-                    <div className="table-responsive">
-                      <table className="table table-striped m-0">
-                        <thead>
-                          <tr>
-                            <th>Date</th>
-                            <th>Type</th>
-                            <th>Title</th>
-                            <th>Message</th>
-                            <th>Status</th>
-                            <th>Read</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {loading ? (
-                            <tr>
-                              <td colSpan={6} className="text-center">
-                                <i className="fa fa-circle-notch fa-spin mr-2"></i>Loading...
-                              </td>
-                            </tr>
-                          ) : notifications.length > 0 ? (
-                            notifications.map((notification) => (
-                              <tr key={notification._id}>
-                                <td>{new Date(notification.created_at).toLocaleString()}</td>
-                                <td>
-                                  <span className={`badge ${getTypeBadge(notification.type)}`}>
-                                    {notification.type}
-                                  </span>
-                                </td>
-                                <td className="font-weight-bold">{notification.title}</td>
-                                <td>{notification.body.substring(0, 100)}{notification.body.length > 100 ? '...' : ''}</td>
-                                <td>
-                                  <span className={`badge ${getStatusBadge(notification.delivery_status)}`}>
-                                    {notification.delivery_status || 'pending'}
-                                  </span>
-                                </td>
-                                <td>
-                                  <span className={`badge ${notification.is_read ? 'badge-success' : 'badge-secondary'}`}>
-                                    {notification.is_read ? 'Read' : 'Unread'}
-                                  </span>
-                                </td>
-                              </tr>
-                            ))
-                          ) : (
-                            <tr>
-                              <td colSpan={6} className="text-center">No notifications found</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <Card flush>
+          <Toolbar>
+            <SearchBox value={search} onChange={setSearch} placeholder="Search title or message" />
+            <Select aria-label="Notification type" value={type} onChange={e => setType(e.target.value)} style={{ width: 'auto', minWidth: 180 }}>
+              <option value="">All types</option>
+              {TYPES.map(t => <option key={t} value={t}>{label(t)}</option>)}
+            </Select>
+          </Toolbar>
+          <DataTable columns={columns} rows={rows} rowKey={n => String(n._id)} loading={loading} onRowClick={setView}
+            empty={{ icon: '🔔', title: 'No notifications found', text: search || type || status ? 'Try a different search or filter.' : 'Sent notifications appear here.' }} />
+          <Pager page={page} totalPages={meta.totalPages} total={meta.totalCount} pageSize={limit} onPage={go}
+            onPageSize={n => { setLimit(n); setPage(1); load(1, n); }} />
+        </Card>
       </div>
-    </div>
+
+      {view && (
+        <Drawer title={view.title || 'Notification'} subtitle={fmtDate(view.created_at, true)} onClose={() => setView(null)}
+          headerExtra={<StatusTag status={view.delivery_status} />}>
+          <div className="ds-stack">
+            <Card title="Message"><p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 14, color: 'var(--am-ink-2)' }}>{view.body || '—'}</p></Card>
+            <Card title="Details">
+              <KV rows={[['Type', label(view.type)], ['Recipient', <span key="u" className="ds-mono">{view.user_id || '—'}</span>],
+                ['Delivery', view.delivery_status || 'pending'], ['Read', view.is_read ? 'Yes' : 'No'], ['Sent', fmtDate(view.created_at, true)]]} />
+            </Card>
+          </div>
+        </Drawer>
+      )}
+    </AdminLayout>
   );
 }

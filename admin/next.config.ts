@@ -11,19 +11,14 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   images: {
-    // Allow images from all domains - like WordPress media library
+    // Only hosts we actually serve images from: an open list turns /_next/image into a proxy anyone can aim at any URL
     unoptimized: false,
     remotePatterns: [
-      // Allow all HTTPS domains
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-      // Allow all HTTP domains for development
-      {
-        protocol: 'http', 
-        hostname: '**',
-      },
+      { protocol: 'https', hostname: 'astromate.online' },
+      { protocol: 'https', hostname: '*.astromate.online' },
+      { protocol: 'https', hostname: 'images.unsplash.com' },
+      { protocol: 'https', hostname: '*.googleusercontent.com' }, // Google sign-in profile photos
+      ...(process.env.NODE_ENV === 'production' ? [] : [{ protocol: 'http' as const, hostname: 'localhost' }]),
     ],
     // Image optimization settings
     minimumCacheTTL: 60 * 60 * 24 * 7, // Cache images for 1 week

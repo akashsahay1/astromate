@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'add_fund.dart';
 import '../../common/themes/app_colors.dart';
 import '../../common/themes/text_styles.dart';
 import '../../models/transaction.dart';
@@ -12,7 +13,9 @@ import '../../config/payment_config.dart';
 import 'transaction_history.dart';
 
 class WalletScreen extends StatefulWidget {
-  const WalletScreen({super.key});
+  /// Opens Add Fund straight away with this amount prefilled (e.g. a booking short of balance).
+  final double? topUpAmount;
+  const WalletScreen({super.key, this.topUpAmount});
 
   @override
   State<WalletScreen> createState() => _WalletScreenState();
@@ -47,6 +50,7 @@ class _WalletScreenState extends State<WalletScreen> {
     _currentUser = _authService.currentUser;
     _loadData();
     _refreshUserProfile();
+    if (widget.topUpAmount != null) WidgetsBinding.instance.addPostFrameCallback((_) => _showRechargeDialog());
   }
 
   Future<void> _refreshUserProfile() async {
@@ -68,10 +72,7 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _loadData() async {
-    final futures = <Future>[
-      _loadWalletBalance(),
-      _loadTransactions(),
-    ];
+    final futures = <Future>[_loadWalletBalance(), _loadTransactions()];
 
     if (_currentUser?.isAstrologer == true) {
       futures.add(_loadEarningsData());
@@ -112,7 +113,9 @@ class _WalletScreenState extends State<WalletScreen> {
       try {
         final walletData = await _userApiService.getWalletBalance(token);
         setState(() {
-          _walletBalance = (walletData['wallet_balance'] ?? walletData['balance'] ?? 0).toDouble();
+          _walletBalance =
+              (walletData['wallet_balance'] ?? walletData['balance'] ?? 0)
+                  .toDouble();
           _isLoadingBalance = false;
         });
         return;
@@ -144,10 +147,15 @@ class _WalletScreenState extends State<WalletScreen> {
         throw Exception('No access token available');
       }
 
-      final transactionsData = await _userApiService.getWalletTransactions(token, limit: 10);
-      final transactions = (transactionsData['transactions'] as List<dynamic>?)
-          ?.map((json) => Transaction.fromJson(json))
-          .toList() ?? [];
+      final transactionsData = await _userApiService.getWalletTransactions(
+        token,
+        limit: 10,
+      );
+      final transactions =
+          (transactionsData['transactions'] as List<dynamic>?)
+              ?.map((json) => Transaction.fromJson(json))
+              .toList() ??
+          [];
 
       setState(() {
         _recentTransactions = transactions;
@@ -177,11 +185,19 @@ class _WalletScreenState extends State<WalletScreen> {
       if (dashboardResponse['success'] == true) {
         // Use ONLY real data from the response (fields are at top level, not nested under 'data')
         setState(() {
-          _todaysEarnings = (dashboardResponse['today_earnings'] ?? 0).toDouble();
-          _totalEarnings = (dashboardResponse['total_earnings'] ?? user?.totalEarnings ?? 0).toDouble();
+          _todaysEarnings = (dashboardResponse['today_earnings'] ?? 0)
+              .toDouble();
+          _totalEarnings =
+              (dashboardResponse['total_earnings'] ?? user?.totalEarnings ?? 0)
+                  .toDouble();
           _todaysConsultations = dashboardResponse['today_consultations'] ?? 0;
-          _totalConsultations = dashboardResponse['total_consultations'] ?? user?.totalConsultations ?? 0;
-          _averageRating = (dashboardResponse['average_rating'] ?? user?.rating ?? 0).toDouble();
+          _totalConsultations =
+              dashboardResponse['total_consultations'] ??
+              user?.totalConsultations ??
+              0;
+          _averageRating =
+              (dashboardResponse['average_rating'] ?? user?.rating ?? 0)
+                  .toDouble();
           _isLoadingEarnings = false;
         });
       } else {
@@ -215,7 +231,10 @@ class _WalletScreenState extends State<WalletScreen> {
     return Scaffold(
       backgroundColor: const Color.fromARGB(255, 243, 245, 249),
       appBar: AppBar(
-        title: Text('My Wallet', style: AppTextStyles.heading4.copyWith(color: AppColors.white)),
+        title: Text(
+          'My Wallet',
+          style: AppTextStyles.heading4.copyWith(color: AppColors.white),
+        ),
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.white,
         elevation: 0,
@@ -268,7 +287,11 @@ class _WalletScreenState extends State<WalletScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.account_balance_wallet, color: AppColors.white, size: 28),
+              const Icon(
+                Icons.account_balance_wallet,
+                color: AppColors.white,
+                size: 28,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -281,9 +304,13 @@ class _WalletScreenState extends State<WalletScreen> {
               // Payout button for astrologers
               if (isAstrologer && !_isLoadingBalance)
                 ElevatedButton.icon(
-                  onPressed: _pendingPayout != null ? null : _showPayoutRequestDialog,
+                  onPressed: _pendingPayout != null
+                      ? null
+                      : _showPayoutRequestDialog,
                   icon: Icon(
-                    _pendingPayout != null ? Icons.pending : Icons.account_balance,
+                    _pendingPayout != null
+                        ? Icons.pending
+                        : Icons.account_balance,
                     size: 16,
                   ),
                   label: Text(
@@ -291,9 +318,16 @@ class _WalletScreenState extends State<WalletScreen> {
                     style: const TextStyle(fontSize: 12),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _pendingPayout != null ? Colors.orange : AppColors.white,
-                    foregroundColor: _pendingPayout != null ? AppColors.white : AppColors.primary,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    backgroundColor: _pendingPayout != null
+                        ? Colors.orange
+                        : AppColors.white,
+                    foregroundColor: _pendingPayout != null
+                        ? AppColors.white
+                        : AppColors.primary,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20),
                     ),
@@ -417,13 +451,17 @@ class _WalletScreenState extends State<WalletScreen> {
             children: [
               Text(
                 'Recent Transactions',
-                style: AppTextStyles.heading5.copyWith(color: AppColors.textPrimary),
+                style: AppTextStyles.heading5.copyWith(
+                  color: AppColors.textPrimary,
+                ),
               ),
               TextButton(
                 onPressed: _showFullHistory,
                 child: Text(
                   'View All',
-                  style: AppTextStyles.bodyMedium.copyWith(color: AppColors.primary),
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.primary,
+                  ),
                 ),
               ),
             ],
@@ -447,12 +485,16 @@ class _WalletScreenState extends State<WalletScreen> {
                   const SizedBox(height: 16),
                   Text(
                     'No transactions yet',
-                    style: AppTextStyles.heading5.copyWith(color: AppColors.textPrimary),
+                    style: AppTextStyles.heading5.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     'Your transaction history will appear here',
-                    style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -507,81 +549,85 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
         ],
       ),
-      child: ListTile(
-        onTap: () => _showTransactionDetails(transaction),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isCredit
-                ? AppColors.success.withValues(alpha: 0.1)
-                : AppColors.error.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          onTap: () => _showTransactionDetails(transaction),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 8,
           ),
-          child: Icon(
-            isCredit ? Icons.add : Icons.remove,
-            color: isCredit ? AppColors.success : AppColors.error,
-            size: 18,
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: isCredit
+                  ? AppColors.success.withValues(alpha: 0.1)
+                  : AppColors.error.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              isCredit ? Icons.add : Icons.remove,
+              color: isCredit ? AppColors.success : AppColors.error,
+              size: 18,
+            ),
           ),
-        ),
-        title: Text(
-          transaction.description,
-          style: AppTextStyles.bodyMedium.copyWith(
-            fontWeight: FontWeight.w500,
+          title: Text(
+            transaction.description,
+            style: AppTextStyles.bodyMedium.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          _formatDate(transaction.createdAt),
-          style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: statusColor.withValues(alpha: 0.3),
-                  width: 1,
+          subtitle: Text(
+            _formatDate(transaction.createdAt),
+            style: AppTextStyles.bodySmall.copyWith(
+              color: AppColors.textSecondary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: 0.3),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, color: statusColor, size: 12),
+                    const SizedBox(width: 4),
+                    Text(
+                      transaction.status.name.toUpperCase(),
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: statusColor,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    statusIcon,
-                    color: statusColor,
-                    size: 12,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    transaction.status.name.toUpperCase(),
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: statusColor,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 4),
+              Text(
+                '₹${transaction.amount.toStringAsFixed(2)}',
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: isCredit ? AppColors.success : AppColors.error,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '₹${transaction.amount.toStringAsFixed(2)}',
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: isCredit ? AppColors.success : AppColors.error,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -593,9 +639,10 @@ class _WalletScreenState extends State<WalletScreen> {
     final now = DateTime.now();
 
     // Check if same day by comparing year, month, and day
-    final isToday = localDate.year == now.year &&
-                    localDate.month == now.month &&
-                    localDate.day == now.day;
+    final isToday =
+        localDate.year == now.year &&
+        localDate.month == now.month &&
+        localDate.day == now.day;
 
     if (isToday) {
       return 'Today ${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
@@ -603,9 +650,10 @@ class _WalletScreenState extends State<WalletScreen> {
 
     // Check if yesterday
     final yesterday = now.subtract(const Duration(days: 1));
-    final isYesterday = localDate.year == yesterday.year &&
-                        localDate.month == yesterday.month &&
-                        localDate.day == yesterday.day;
+    final isYesterday =
+        localDate.year == yesterday.year &&
+        localDate.month == yesterday.month &&
+        localDate.day == yesterday.day;
 
     if (isYesterday) {
       return 'Yesterday';
@@ -642,9 +690,7 @@ class _WalletScreenState extends State<WalletScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
             Container(
@@ -703,10 +749,7 @@ class _WalletScreenState extends State<WalletScreen> {
               const SizedBox(height: 16),
 
               // Description
-              _buildDetailRow(
-                'Description',
-                transaction.description,
-              ),
+              _buildDetailRow('Description', transaction.description),
 
               const SizedBox(height: 16),
 
@@ -726,8 +769,8 @@ class _WalletScreenState extends State<WalletScreen> {
                 valueColor: transaction.status == TransactionStatus.completed
                     ? AppColors.success
                     : transaction.status == TransactionStatus.pending
-                        ? Colors.orange
-                        : AppColors.error,
+                    ? Colors.orange
+                    : AppColors.error,
               ),
 
               const SizedBox(height: 16),
@@ -771,9 +814,7 @@ class _WalletScreenState extends State<WalletScreen> {
             onPressed: () => Navigator.pop(context),
             child: Text(
               'Close',
-              style: AppTextStyles.button.copyWith(
-                color: AppColors.primary,
-              ),
+              style: AppTextStyles.button.copyWith(color: AppColors.primary),
             ),
           ),
         ],
@@ -817,92 +858,18 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  void _showRechargeDialog() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => _buildRechargeBottomSheet(),
-    );
-  }
-
-  Widget _buildRechargeBottomSheet() {
-    final rechargeAmounts = [100, 250, 500, 1000, 2000, 5000];
-    
-    return Container(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Add Money to Wallet',
-            style: AppTextStyles.heading5.copyWith(color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: 20),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 2.5,
-            ),
-            itemCount: rechargeAmounts.length,
-            itemBuilder: (context, index) {
-              final amount = rechargeAmounts[index];
-              return InkWell(
-                onTap: () => _processRecharge(amount.toDouble()),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: AppColors.primary),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(
-                    child: Text(
-                      '₹$amount',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () => Navigator.pop(context),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: Text(
-                'Custom Amount',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-        ],
+  // Client design Add Fund screen; returns the amount, then the existing Razorpay flow runs
+  Future<void> _showRechargeDialog() async {
+    final amount = await Navigator.push<double>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddFundScreen(currentBalance: _walletBalance, initialAmount: widget.topUpAmount),
       ),
     );
+    if (amount != null && mounted) _processRecharge(amount);
   }
 
   void _processRecharge(double amount) async {
-    Navigator.pop(context);
-    
     try {
       final token = _authService.authToken;
       if (token == null) {
@@ -922,7 +889,9 @@ class _WalletScreenState extends State<WalletScreen> {
               const SizedBox(width: 16),
               Text(
                 'Processing payment...',
-                style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textPrimaryLight),
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.textPrimaryLight,
+                ),
               ),
             ],
           ),
@@ -934,7 +903,7 @@ class _WalletScreenState extends State<WalletScreen> {
     } catch (e) {
       if (mounted) {
         Navigator.pop(context); // Close loading dialog
-        
+
         // Handle payment errors gracefully
         final appError = ErrorHandler.handleError(e, context: 'payment');
         ErrorHandler.logError(appError);
@@ -947,9 +916,7 @@ class _WalletScreenState extends State<WalletScreen> {
     // Navigate to full transaction history page
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => const TransactionHistoryScreen(),
-      ),
+      MaterialPageRoute(builder: (context) => const TransactionHistoryScreen()),
     );
   }
 
@@ -969,7 +936,9 @@ class _WalletScreenState extends State<WalletScreen> {
         await PaymentConfig.instance.initialize().timeout(
           const Duration(seconds: 10),
           onTimeout: () {
-            throw Exception('Payment configuration timeout. Please check your internet connection.');
+            throw Exception(
+              'Payment configuration timeout. Please check your internet connection.',
+            );
           },
         );
         debugPrint('✅ Payment config initialized successfully');
@@ -1001,7 +970,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
       // Process payment with Razorpay
       if (!mounted) return;
-      
+
       await RazorpayService.instance.processWalletRecharge(
         context: context,
         amount: amount,
@@ -1028,7 +997,9 @@ class _WalletScreenState extends State<WalletScreen> {
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('₹${amount.toStringAsFixed(0)} added successfully!'),
+                    content: Text(
+                      '₹${amount.toStringAsFixed(0)} added successfully!',
+                    ),
                     backgroundColor: AppColors.success,
                   ),
                 );
@@ -1041,7 +1012,9 @@ class _WalletScreenState extends State<WalletScreen> {
 
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text('Payment successful but wallet update failed: $e'),
+                  content: Text(
+                    'Payment successful but wallet update failed: $e',
+                  ),
                   backgroundColor: AppColors.error,
                 ),
               );
@@ -1055,8 +1028,12 @@ class _WalletScreenState extends State<WalletScreen> {
 
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Payment failed: ${response.message ?? 'Unknown error'}'),
-                backgroundColor: AppColors.error,
+                content: Text(
+                  (response.message ?? '').toLowerCase().contains('cancel')
+                      ? 'Payment cancelled. No money was taken.'
+                      : 'Payment failed: ${response.message ?? 'Unknown error'}',
+                ),
+                backgroundColor: (response.message ?? '').toLowerCase().contains('cancel') ? AppColors.textSecondary : AppColors.error,
               ),
             );
           }
@@ -1209,7 +1186,12 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  Widget _buildEarningsItem(String title, String amount, IconData icon, Color color) {
+  Widget _buildEarningsItem(
+    String title,
+    String amount,
+    IconData icon,
+    Color color,
+  ) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1256,7 +1238,13 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  Widget _buildAnalyticsItem(String title, String value, IconData icon, Color color, {bool isFullWidth = false}) {
+  Widget _buildAnalyticsItem(
+    String title,
+    String value,
+    IconData icon,
+    Color color, {
+    bool isFullWidth = false,
+  }) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1305,13 +1293,18 @@ class _WalletScreenState extends State<WalletScreen> {
 
   void _showPayoutRequestDialog() {
     // Check for saved payment method
-    final hasUpi = _currentUser?.upiId != null && _currentUser!.upiId!.isNotEmpty;
-    final hasBank = _currentUser?.accountNumber != null && _currentUser!.accountNumber!.isNotEmpty;
+    final hasUpi =
+        _currentUser?.upiId != null && _currentUser!.upiId!.isNotEmpty;
+    final hasBank =
+        _currentUser?.accountNumber != null &&
+        _currentUser!.accountNumber!.isNotEmpty;
 
     if (!hasUpi && !hasBank) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please add UPI ID or bank account details in your profile before requesting payout'),
+          content: Text(
+            'Please add UPI ID or bank account details in your profile before requesting payout',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -1326,7 +1319,8 @@ class _WalletScreenState extends State<WalletScreen> {
       final maskedAccount = _currentUser!.accountNumber!.length > 4
           ? '***${_currentUser!.accountNumber!.substring(_currentUser!.accountNumber!.length - 4)}'
           : _currentUser!.accountNumber!;
-      paymentMethodDisplay = 'Bank - $maskedAccount (${_currentUser!.bankName ?? 'Bank'})';
+      paymentMethodDisplay =
+          'Bank - $maskedAccount (${_currentUser!.bankName ?? 'Bank'})';
     }
 
     final TextEditingController amountController = TextEditingController();
@@ -1356,7 +1350,8 @@ class _WalletScreenState extends State<WalletScreen> {
                   hintText: 'Minimum ₹1000',
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.currency_rupee),
-                  helperText: 'Enter amount between ₹1000 and ₹${_walletBalance.toStringAsFixed(0)}',
+                  helperText:
+                      'Enter amount between ₹1000 and ₹${_walletBalance.toStringAsFixed(0)}',
                 ),
               ),
               const SizedBox(height: 16),
@@ -1365,12 +1360,16 @@ class _WalletScreenState extends State<WalletScreen> {
                 decoration: BoxDecoration(
                   color: AppColors.background,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: Row(
                   children: [
                     Icon(
-                      hasUpi ? Icons.account_balance_wallet : Icons.account_balance,
+                      hasUpi
+                          ? Icons.account_balance_wallet
+                          : Icons.account_balance,
                       color: AppColors.primary,
                       size: 20,
                     ),
@@ -1456,9 +1455,7 @@ class _WalletScreenState extends State<WalletScreen> {
       showDialog(
         context: context,
         barrierDismissible: false,
-        builder: (context) => const Center(
-          child: CircularProgressIndicator(),
-        ),
+        builder: (context) => const Center(child: CircularProgressIndicator()),
       );
 
       final response = await _userApiService.requestAstrologerPayout(
@@ -1473,7 +1470,9 @@ class _WalletScreenState extends State<WalletScreen> {
         if (response['success'] == true) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(response['message'] ?? 'Payout request submitted successfully'),
+              content: Text(
+                response['message'] ?? 'Payout request submitted successfully',
+              ),
               backgroundColor: AppColors.success,
             ),
           );
@@ -1497,4 +1496,3 @@ class _WalletScreenState extends State<WalletScreen> {
     }
   }
 }
-

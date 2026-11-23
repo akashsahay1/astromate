@@ -3,6 +3,10 @@ import 'enums.dart';
 class Astrologer {
   final String id;
   final String fullName;
+  /// Short unique handle (3–15 chars) shown instead of the full name, which can be long.
+  final String? username;
+  /// Public ID like AST001.
+  final String? displayId;
   final String emailAddress;
   final String? phoneNumber;
   final String? profileImage; // Resolved image URL from API
@@ -27,6 +31,8 @@ class Astrologer {
   const Astrologer({
     required this.id,
     required this.fullName,
+    this.username,
+    this.displayId,
     required this.emailAddress,
     this.phoneNumber,
     this.profileImage,
@@ -53,6 +59,8 @@ class Astrologer {
     return Astrologer(
       id: (json['id'] ?? json['user_id'] ?? json['_id'] ?? '').toString(),
       fullName: (json['full_name'] ?? json['name'] ?? 'Unknown').toString(),
+      username: json['username']?.toString(),
+      displayId: json['display_id']?.toString(),
       emailAddress: (json['email_address'] ?? json['email'] ?? '').toString(),
       phoneNumber: json['phone_number']?.toString(),
       profileImage: json['profile_image']?.toString(),
@@ -90,6 +98,8 @@ class Astrologer {
     return {
       'id': id,
       'full_name': fullName,
+      'username': username,
+      'display_id': displayId,
       'email_address': emailAddress,
       'phone_number': phoneNumber,
       'profile_image': profileImage,
@@ -173,7 +183,7 @@ class Astrologer {
   }
 
   // Helper getters
-  String get displayName => fullName;
+  String get displayName => (username != null && username!.isNotEmpty) ? username! : fullName;
   String get qualificationsText => qualifications.join(', ');
   String get languagesText => languages.join(', ');
   String get skillsText => skills.join(', ');

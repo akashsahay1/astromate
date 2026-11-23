@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ensureUserIdentity, usernameUpdate } from '@/lib/user-identity';
 import DatabaseService from '@/lib/database';
 import { ObjectId } from 'mongodb';
 import { omit } from '@/utils/omit';
@@ -136,11 +137,12 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
+    const { id: rawId } = await params;
     const body = await request.json();
-    
-    
-    // Validate ObjectId
+
+    // Links in admin emails use the user_xxx id; the rest of this handler works on the Mongo _id
+    const id = ObjectId.isValid(rawId) ? rawId
+      : String((await (await DatabaseService.getCollection('users')).findOne({ user_id: rawId }, { projection: { _id: 1 } }))?._id ?? rawId);
     if (!ObjectId.isValid(id)) {
       return NextResponse.json(
         { error: 'Invalid user ID' },
@@ -186,7 +188,7 @@ export async function PUT(
     }
 
     // Validate user type
-    const validUserTypes = ['customer', 'astrologer', 'administrator', 'manager'];
+    const validUserTypes = ['customer', 'astrologer', 'pandit', 'merch', 'administrator', 'manager'];
     if (!validUserTypes.includes(user_type)) {
       return NextResponse.json(
         { error: 'Invalid user type' },
@@ -194,8 +196,9 @@ export async function PUT(
       );
     }
 
-    // Additional validation for astrologers
-    if (user_type === 'astrologer') {
+    // Additional validation for astrologers and pandits (pandits: rates and qualifications optional, 1+ puja specialty)
+    const isPandit = user_type === 'pandit';
+    if (user_type === 'astrologer' || isPandit) {
       const {
         address,
         city,
@@ -216,25 +219,26 @@ export async function PUT(
       if (!state) missingFields.push('State');
       if (!country) missingFields.push('Country');
       if (!zip) missingFields.push('ZIP/Postal Code');
-      if (!qualifications || qualifications.length === 0) missingFields.push('Qualifications (at least one)');
-      if (!skills || skills.length === 0) missingFields.push('Skills (at least one)');
-      if (!call_rate) missingFields.push('Call Rate');
-      if (!chat_rate) missingFields.push('Chat Rate');
-      if (!video_rate) missingFields.push('Video Rate');
+      if (!isPandit && (!qualifications || qualifications.length === 0)) missingFields.push('Qualifications (at least one)');
+      if (!skills || skills.length === 0) missingFields.push(isPandit ? 'Puja specialties (at least one)' : 'Skills (at least one)');
+      if (!isPandit) {
+        if (!call_rate) missingFields.push('Call Rate');
+        if (!chat_rate) missingFields.push('Chat Rate');
+        if (!video_rate) missingFields.push('Video Rate');
+      }
 
       if (missingFields.length > 0) {
         return NextResponse.json(
-          { error: `Missing required fields for astrologer account: ${missingFields.join(', ')}` },
+          { error: `Missing required fields for ${user_type} account: ${missingFields.join(', ')}` },
           { status: 400 }
         );
       }
 
       // Use centralized rate validation
-      const rateValidation = validateAllRates({
-        chat_rate,
-        call_rate,
-        video_rate,
-      });
+      // pandits may leave rates at 0 (= not offered); only validate the ones they set
+      const rateValidation = validateAllRates(isPandit
+        ? { chat_rate: chat_rate || undefined, call_rate: call_rate || undefined, video_rate: video_rate || undefined }
+        : { chat_rate, call_rate, video_rate });
 
       if (!rateValidation.isValid) {
         return NextResponse.json(
@@ -248,7 +252,7 @@ export async function PUT(
         const rejectionMessage = body.verification_status_message;
         if (!rejectionMessage || (typeof rejectionMessage === 'string' && rejectionMessage.trim() === '')) {
           return NextResponse.json(
-            { error: 'Rejection reason is required when rejecting an astrologer account' },
+            { error: `Rejection reason is required when rejecting this ${user_type} account` },
             { status: 400 }
           );
         }
@@ -268,10 +272,10 @@ export async function PUT(
           missingForApproval.push('Bio/Description');
         }
 
-        // Check skills (minimum 2 required)
+        // Check skills (minimum 2; pandits need at least 1 puja specialty)
         const skillsArray = Array.isArray(body.skills) ? body.skills : [];
-        if (skillsArray.length < 2) {
-          missingForApproval.push('Skills (minimum 2 required)');
+        if (skillsArray.length < (isPandit ? 1 : 2)) {
+          missingForApproval.push(isPandit ? 'Puja specialties (minimum 1 required)' : 'Skills (minimum 2 required)');
         }
 
         // Check languages (minimum 1 required)
@@ -284,7 +288,7 @@ export async function PUT(
         }
 
         // Check rates using centralized validation
-        if (!hasAtLeastOneRate({
+        if (!isPandit && !hasAtLeastOneRate({
           chat_rate: parseFloat(chat_rate) || 0,
           call_rate: parseFloat(call_rate) || 0,
           video_rate: parseFloat(video_rate) || 0,
@@ -310,7 +314,7 @@ export async function PUT(
         if (missingForApproval.length > 0) {
           return NextResponse.json(
             {
-              error: 'Cannot approve astrologer with incomplete profile',
+              error: `Cannot approve ${user_type} with incomplete profile`,
               missing_fields: missingForApproval,
               message: `The following fields are required before approval: ${missingForApproval.join(', ')}`
             },
@@ -320,7 +324,29 @@ export async function PUT(
       }
     }
 
-        const usersCollection = await DatabaseService.getCollection('users');
+    // Merch sellers: shop details; approval needs business name, phone, email, address, bank details and PAN (GST optional)
+    if (user_type === 'merch') {
+      if (body.verification_status === 'rejected' && !String(body.verification_status_message || '').trim()) {
+        return NextResponse.json({ error: 'Rejection reason is required when rejecting this seller' }, { status: 400 });
+      }
+      if (body.verification_status === 'verified') {
+        const b = body.bank_details || {};
+        const need: [string, unknown][] = [
+          ['Business / shop name', body.business_name], ['Phone number', phone_number], ['Email address', email_address], ['Address', body.address],
+          ['Bank account holder name', b.account_holder_name], ['Bank account number', b.account_number], ['Bank name', b.bank_name], ['IFSC code', b.ifsc_code],
+          ['PAN card', body.pan_card_id],
+        ];
+        const missing = need.filter(([, v]) => !String(v ?? '').trim()).map(([k]) => k);
+        if (missing.length) {
+          return NextResponse.json({
+            error: 'Cannot approve seller with incomplete profile', missing_fields: missing,
+            message: `The following fields are required before approval: ${missing.join(', ')}`,
+          }, { status: 400 });
+        }
+      }
+    }
+
+    const usersCollection = await DatabaseService.getCollection('users');
 
     // Check if user exists
     const existingUser = await usersCollection.findOne({ _id: new ObjectId(id) });
@@ -411,6 +437,7 @@ export async function PUT(
       // approving an astrologer activates a still-pending account (one click instead of two dropdowns)
       account_status: body.verification_status === 'verified' && (body.account_status || 'pending_verification') === 'pending_verification' ? 'active' : (body.account_status || 'active'),
       is_online: body.is_online !== undefined ? body.is_online : existingUser.is_online,
+      is_featured: body.is_featured !== undefined ? !!body.is_featured : (existingUser.is_featured || false),
       verification_status: body.verification_status || existingUser.verification_status || 'pending',
       verification_status_message: body.verification_status_message !== undefined ? body.verification_status_message : (existingUser.verification_status_message || ''),
       verified_at: body.verification_status === 'verified' ? (body.verified_at || new Date()) : (body.verification_status === 'pending' || body.verification_status === 'rejected' ? null : existingUser.verified_at),
@@ -421,16 +448,26 @@ export async function PUT(
       skills: body.skills || [],
       languages: body.languages || [],
       // Service rates charged to customers (use centralized defaults)
-      call_rate: body.call_rate || getDefaultRates().call_rate,
-      chat_rate: body.chat_rate || getDefaultRates().chat_rate,
-      video_rate: body.video_rate || getDefaultRates().video_rate,
+      // pandit rates are optional: 0 means not offered, so no defaults are filled in
+      call_rate: isPandit ? Number(body.call_rate) || 0 : body.call_rate || getDefaultRates().call_rate,
+      chat_rate: isPandit ? Number(body.chat_rate) || 0 : body.chat_rate || getDefaultRates().chat_rate,
+      video_rate: isPandit ? Number(body.video_rate) || 0 : body.video_rate || getDefaultRates().video_rate,
       experience_years: body.experience_years || 0,
       // Commission percentages
       commission_percentage: body.commission_percentage || existingUser.commission_percentage || { call: 25, chat: 25, video: 25 },
       // Bank details for astrologer payouts
       bank_details: body.bank_details || existingUser.bank_details || { account_holder_name: '', account_number: '', bank_name: '', ifsc_code: '' },
+      ...(user_type === 'merch' && {
+        business_name: String(body.business_name ?? existingUser.business_name ?? '').trim(),
+        gst_number: String(body.gst_number ?? existingUser.gst_number ?? '').trim().toUpperCase(),
+      }),
       updated_at: new Date()
     };
+
+    // display_id is system-assigned (never taken from the body); username is editable but unique
+    const uname = await usernameUpdate(body.username, { ...existingUser, user_type });
+    if (uname.error) return NextResponse.json({ error: uname.error }, { status: 400 });
+    Object.assign(updateData, uname.set);
 
     // Only update password if provided
     if (body.password && body.password.trim() !== '') {
@@ -439,7 +476,7 @@ export async function PUT(
 
     // Check if verification status changed for astrologers
     const verificationStatusChanged = existingUser.verification_status !== body.verification_status;
-    const isAstrologer = existingUser.user_type === 'astrologer';
+    const isAstrologer = ['astrologer', 'pandit', 'merch'].includes(existingUser.user_type); // same approval emails for pandits and sellers
     
     // Update the user
     const result = await usersCollection.updateOne(
@@ -453,6 +490,7 @@ export async function PUT(
         { status: 404 }
       );
     }
+    await ensureUserIdentity(new ObjectId(id)); // new role -> new prefix / username
 
     // Get updated user data and resolve profile image
     const updatedUser = await usersCollection.findOne({ _id: new ObjectId(id) });
@@ -540,6 +578,8 @@ export async function PUT(
         ).catch(error => {
           console.error('Error sending astrologer status email:', error);
         });
+        emailService.sendAdminAstrologerDecision(astrologerData, body.verification_status, body.verification_status_message)
+          .catch(error => console.error('Error sending admin decision email:', error));
       }
     }
 

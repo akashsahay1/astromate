@@ -7,7 +7,7 @@ import { ObjectId } from 'mongodb';
  * Get Firebase App - initializes from environment variables if not already done
  * Handles Next.js RSC context where module state may not persist
  */
-function getFirebaseApp(): admin.app.App | null {
+export function getFirebaseApp(): admin.app.App | null {
   try {
     // Check for required environment variables first
     const projectId = process.env.FIREBASE_PROJECT_ID;
@@ -75,6 +75,7 @@ export enum NotificationType {
   ORDER_PLACED = 'order_placed',
   ORDER_SHIPPED = 'order_shipped',
   ORDER_DELIVERED = 'order_delivered',
+  SELLER_NEW_ORDER = 'seller_new_order',
   ASTROLOGER_APPROVED = 'astrologer_approved',
   ASTROLOGER_REJECTED = 'astrologer_rejected',
   WALLET_RECHARGED = 'wallet_recharged',
@@ -230,7 +231,8 @@ export class NotificationService {
         apns: {
           headers: {
             'apns-priority': isCallNotification ? '10' : '5', // 10 = immediate, 5 = normal
-            'apns-push-type': isCallNotification ? 'voip' : 'alert'
+            // Always 'alert': FCM can't deliver 'voip' pushes (those need a PushKit token sent straight to APNs)
+            'apns-push-type': 'alert'
           },
           payload: {
             aps: {
@@ -239,11 +241,12 @@ export class NotificationService {
                 body: notification.body
               },
               badge: 1,
-              sound: isCallNotification ? 'ringtone.caf' : 'default',
+              sound: 'default', // ponytail: no custom ringtone bundled in the app yet
               category: notification.type,
               'content-available': 1, // Wake up app in background
               'mutable-content': 1, // Allow notification service extension to modify
-              ...(isCallNotification && { 'interruption-level': 'critical' })
+              // 'critical' needs a special Apple entitlement we don't have; time-sensitive breaks through Focus
+              ...(isCallNotification && { 'interruption-level': 'time-sensitive' })
             }
           }
         }
@@ -441,6 +444,7 @@ export class NotificationService {
       case NotificationType.ORDER_PLACED:
       case NotificationType.ORDER_SHIPPED:
       case NotificationType.ORDER_DELIVERED:
+      case NotificationType.SELLER_NEW_ORDER:
         return preferences.order_notifications;
       
       case NotificationType.PROMOTIONAL:
@@ -638,6 +642,44 @@ export class NotificationService {
           priority: NotificationPriority.HIGH
         }
       );
+    }
+  }
+
+  /**
+   * Tell each seller (merch) that a paid order contains their products: push + email + in-app.
+   * Called once per order from markOrderPaid; failures are logged, never thrown.
+   */
+  static async sendSellerNewOrderNotifications(order: { order_number?: string; items?: { seller_id?: string | null; product_name?: string; name?: string; quantity?: number; total_price?: number; price?: number }[]; shipping_address?: { city?: string; state?: string } }): Promise<void> {
+    const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const bySeller = new Map<string, NonNullable<typeof order.items>>();
+    for (const it of order.items || []) if (it.seller_id) bySeller.set(it.seller_id, [...(bySeller.get(it.seller_id) || []), it]);
+    if (!bySeller.size) return;
+    const users = await DatabaseService.getCollection('users');
+    const where = [order.shipping_address?.city, order.shipping_address?.state].filter(Boolean).join(', ');
+    for (const [sellerId, items] of bySeller) {
+      try {
+        const seller = await users.findOne({ user_id: sellerId, user_type: 'merch' });
+        if (!seller) continue;
+        const units = items.reduce((n, i) => n + Number(i.quantity || 1), 0);
+        const total = items.reduce((n, i) => n + Number(i.total_price ?? Number(i.price || 0) * Number(i.quantity || 1)), 0);
+        const lines = items.map(i => `<li>${esc(i.product_name || i.name)} × ${Number(i.quantity || 1)} — ₹${Number(i.total_price ?? Number(i.price || 0) * Number(i.quantity || 1)).toLocaleString('en-IN')}</li>`).join('');
+        await this.sendToUser(
+          { userId: sellerId, userType: seller.user_type, fcmToken: seller.fcm_token, email: seller.email_address },
+          {
+            type: NotificationType.SELLER_NEW_ORDER,
+            title: `New order ${esc(order.order_number)}: ${units} item${units === 1 ? '' : 's'} to pack`,
+            body: `You have a new paid order${where ? ` for ${where}` : ''}. Open the Astromate app → Orders to pack and ship it.`,
+            // the default email template renders title + message; message carries the item list
+            data: {
+              orderNumber: order.order_number || '', screen: 'seller_orders',
+              message: `<p>A customer has paid for an order with your products${where ? ` (delivery to ${esc(where)})` : ''}:</p><ul>${lines}</ul><p><strong>Your total: ₹${total.toLocaleString('en-IN')}</strong></p><p>Open the Astromate app → <strong>Orders</strong> to mark it packed and add tracking when shipped.</p>`,
+            },
+            priority: NotificationPriority.HIGH,
+          },
+        );
+      } catch (e) {
+        console.error('Seller new-order notification failed:', sellerId, e);
+      }
     }
   }
 

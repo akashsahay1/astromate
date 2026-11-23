@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:convert';
 import '../../models/user.dart' as app_user;
 import '../../models/enums.dart';
@@ -639,6 +643,82 @@ class AuthService {
     }
   }
 
+  // ---- Firebase phone login (Firebase sends/checks the SMS; our API verifies the Firebase ID token) ----
+
+  /// Sends the SMS code. Returns the verificationId to pass to [confirmFirebasePhone].
+  /// [onAutoVerified] fires on Android when the code is read automatically (no typing needed).
+  Future<String> startFirebasePhone(String e164,
+      {int? resendToken, void Function(int? token)? onResendToken, void Function(fb.PhoneAuthCredential)? onAutoVerified}) {
+    final done = Completer<String>();
+    fb.FirebaseAuth.instance.verifyPhoneNumber(
+      phoneNumber: e164,
+      forceResendingToken: resendToken,
+      timeout: const Duration(seconds: 60),
+      verificationCompleted: (cred) => onAutoVerified?.call(cred),
+      verificationFailed: (e) {
+        if (!done.isCompleted) done.completeError(Exception(_phoneError(e)));
+      },
+      codeSent: (id, token) {
+        onResendToken?.call(token);
+        if (!done.isCompleted) done.complete(id);
+      },
+      codeAutoRetrievalTimeout: (_) {},
+    );
+    return done.future;
+  }
+
+  static String _phoneError(fb.FirebaseAuthException e) => switch (e.code) {
+        'invalid-phone-number' => 'That mobile number doesn\'t look right. Please check it.',
+        'too-many-requests' => 'Too many attempts. Please wait a few minutes and try again.',
+        'quota-exceeded' => 'We couldn\'t send the code right now. Please try again later.',
+        'operation-not-allowed' => 'Phone login isn\'t available right now. Please continue with Google or Apple.',
+        _ => e.message ?? 'Could not send the code. Please try again.',
+      };
+
+  /// Checks the code (or an auto-retrieved credential) and logs in / signs up on our API.
+  /// Returns the user and whether the account was just created.
+  Future<({app_user.User user, bool isNew})> confirmFirebasePhone(
+      {String? verificationId, String? code, fb.PhoneAuthCredential? credential, String userType = 'customer', String? fullName}) async {
+    final cred = credential ?? fb.PhoneAuthProvider.credential(verificationId: verificationId!, smsCode: code!);
+    try {
+      final result = await fb.FirebaseAuth.instance.signInWithCredential(cred);
+      final idToken = await result.user!.getIdToken();
+      return await _externalLogin('/auth/firebase-phone', {'id_token': idToken, 'user_type': userType, if (fullName != null) 'full_name': fullName});
+    } on fb.FirebaseAuthException catch (e) {
+      throw Exception(e.code == 'invalid-verification-code' ? 'That code is incorrect. Please check the SMS and try again.'
+          : e.code == 'session-expired' ? 'The code has expired. Please request a new one.' : (e.message ?? 'Verification failed'));
+    } finally {
+      await fb.FirebaseAuth.instance.signOut(); // our own tokens are the session; no Firebase session kept
+    }
+  }
+
+  // ---- Sign in with Apple ----
+  Future<({app_user.User user, bool isNew})> signInWithApple({String userType = 'customer'}) async {
+    final c = await SignInWithApple.getAppleIDCredential(scopes: [AppleIDAuthorizationScopes.email, AppleIDAuthorizationScopes.fullName]);
+    final name = [c.givenName, c.familyName].whereType<String>().join(' ').trim();
+    return _externalLogin('/auth/apple', {'identity_token': c.identityToken, 'user_type': userType, if (name.isNotEmpty) 'full_name': name});
+  }
+
+  Future<({app_user.User user, bool isNew})> _externalLogin(String path, Map<String, dynamic> body) async {
+    final Map<String, dynamic> data;
+    try {
+      final res = await DioClient.instance.post(path, data: body);
+      data = res.data['data'] as Map<String, dynamic>;
+    } on DioException catch (e) {
+      final msg = e.response?.data is Map ? (e.response!.data['message'] as String?) : null;
+      throw Exception(msg ?? 'Could not sign in. Please check your connection and try again.');
+    }
+    final user = app_user.User.fromJson(data['user'] as Map<String, dynamic>);
+    await _saveAuthData(user, data['access_token'] as String, data['refresh_token'] as String?);
+    return (user: user, isNew: data['is_new_user'] == true);
+  }
+
+  /// Permanently delete the signed-in account (server anonymises it), then sign out locally.
+  Future<void> deleteAccount() async {
+    await DioClient.instance.delete('/users/account');
+    await signOut();
+  }
+
   Future<void> signOut() async {
     try {
       // IMPORTANT: Cleanup active calls before disconnecting socket
@@ -1131,6 +1211,29 @@ class AuthService {
 
   /// Register astrologer with minimal info (name + phone only)
   /// Used for simplified astrologer signup flow
+  /// "Join as Astrologer" with Google (no SMS needed): signs in an existing account, or creates a new
+  /// astrologer account from the Google token and logs in. The profile is completed afterwards, as with phone signup.
+  Future<app_user.User> signUpAstrologerWithGoogle({UserRole role = UserRole.astrologer}) async {
+    try {
+      return await signInWithGoogle();
+    } on GoogleSignUpRequiredException catch (g) {
+      await _userApiService.registerUser(
+        name: g.name,
+        email: g.email,
+        password: '',
+        phone: '',
+        role: role, // astrologer or pandit
+        authType: 'google',
+        googleIdToken: g.idToken,
+        googleAccessToken: g.accessToken,
+      );
+      final r = await _userApiService.loginUser(email: g.email, authType: 'google', googleAccessToken: g.idToken);
+      final user = r['user'] as app_user.User;
+      await _saveAuthData(user, r['token'] as String, r['refresh_token'] as String? ?? '');
+      return user;
+    }
+  }
+
   Future<Map<String, dynamic>> registerAstrologerMinimal({
     required String fullName,
     required String phoneNumber,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../common/design/astro_design.dart';
 import '../../common/themes/app_colors.dart';
 import '../../common/themes/text_styles.dart';
 import '../../common/constants/dimensions.dart';
@@ -29,7 +30,8 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
   String _sortBy = 'default';
   
   final TextEditingController _searchController = TextEditingController();
-  final List<String> _categories = ['All', 'Gemstones', 'Jewelry', 'Books', 'Spiritual Items', 'Puja Items'];
+  // Built from the loaded products so no chip leads to an empty list
+  List<String> _categories = ['All'];
   final Map<String, String> _sortOptions = {
     'default': 'Relevance',
     'name_asc': 'Name (A-Z)',
@@ -77,6 +79,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
       setState(() {
         _products = products;
         _filteredProducts = products;
+        _categories = ['All', ...{for (final p in products) if (p.category.trim().isNotEmpty) p.category.trim()}];
         _isLoading = false;
       });
     } catch (e) {
@@ -153,18 +156,20 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 243, 245, 249),
+      backgroundColor: AD.white,
       appBar: AppBar(
-        title: Text('Products', style: AppTextStyles.heading4.copyWith(color: AppColors.white)),
-        backgroundColor: AppColors.primary,
+        title: const Text('Astromate Store', style: TextStyle(color: AD.astro, fontSize: 18, fontWeight: FontWeight.w700)),
+        centerTitle: false,
+        backgroundColor: AD.gold,
+        foregroundColor: AD.astro,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
+        leading: IconButton(tooltip: 'Back', 
+          icon: const Icon(Icons.chevron_left, color: AD.astro, size: 28),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
-          IconButton(
-            icon: Icon(_isGridView ? Icons.view_list : Icons.grid_view, color: AppColors.white),
+          IconButton(tooltip: 'Change view', 
+            icon: Icon(_isGridView ? Icons.view_list : Icons.grid_view, color: AD.astro),
             onPressed: () {
               setState(() {
                 _isGridView = !_isGridView;
@@ -183,8 +188,8 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                IconButton(
-                  icon: const Icon(Icons.shopping_cart_outlined, color: AppColors.white),
+                IconButton(tooltip: 'Cart', 
+                  icon: const Icon(Icons.shopping_cart_outlined, color: AD.astro),
                   onPressed: () {
                     debugPrint('🛒 Cart icon button tapped - navigating to cart');
                     Navigator.push(
@@ -239,7 +244,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
                 hintText: 'Search products...',
                 prefixIcon: const Icon(Icons.search, color: AppColors.grey400),
                 suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
+                    ? IconButton(tooltip: 'Clear', 
                         icon: const Icon(Icons.clear, color: AppColors.grey400),
                         onPressed: () {
                           _searchController.clear();
@@ -381,7 +386,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
         crossAxisCount: 2,
         crossAxisSpacing: Dimensions.spacingMd,
         mainAxisSpacing: Dimensions.spacingMd,
-        childAspectRatio: 0.65,
+        childAspectRatio: 0.56,
       ),
       itemCount: _filteredProducts.length,
       itemBuilder: (context, index) => ProductCard(

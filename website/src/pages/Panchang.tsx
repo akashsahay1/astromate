@@ -67,8 +67,8 @@ function getPanchang(year: number, month: number, day: number) {
   const ssMin = Math.round(720 - 4 * (77.2 - HA) - ET);
   const fmt = (m: number) => { const h = Math.floor(m / 60) % 24, mn = ((m % 60) + 60) % 60; return `${String(h).padStart(2, "0")}:${String(mn).padStart(2, "0")}`; };
 
-  const rahuKaal = ["12:00","07:30","15:00","12:00","13:30","10:30","09:00"];
-  const rahuEnd = ["13:30","09:00","16:30","13:30","15:00","12:00","10:30"];
+  const rahuKaal = ["16:30","07:30","15:00","12:00","13:30","10:30","09:00"];
+  const rahuEnd = ["18:00","09:00","16:30","13:30","15:00","12:00","10:30"];
 
   const fests: string[] = [];
   const fk = `${month}-${day}`;

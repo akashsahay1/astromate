@@ -20,12 +20,15 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _nameController = TextEditingController();
+  final _usernameController = TextEditingController();
+  String _originalUsername = '';
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
 
   bool _isLoading = true;
   bool _isUpdating = false;
   bool _isAstrologer = false;
+  bool _isMerch = false; // sellers must give a phone number
   bool _isAdminVerified = false;  // Admin has approved the profile
   String _originalEmail = '';  // Track original email to detect changes
   bool _isEmailVerified = false;
@@ -41,6 +44,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _usernameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     super.dispose();
@@ -51,11 +55,14 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       final user = _authService.currentUser;
       if (user != null) {
         _nameController.text = user.name;
+        _originalUsername = user.username ?? '';
+        _usernameController.text = _originalUsername;
         _emailController.text = user.email ?? '';
         _originalEmail = user.email ?? '';  // Store original for comparison
         // Strip +91 prefix for display (field expects 10 digits only)
         _phoneController.text = (user.phone ?? '').replaceAll(RegExp(r'^\+?91'), '');
-        _isAstrologer = user.isAstrologer == true;
+        _isAstrologer = user.isAstrologer || user.isPandit; // pandits share the expert profile rules
+        _isMerch = user.isMerch;
         _isAdminVerified = user.isAdminVerified;  // Admin has approved
         _isEmailVerified = user.isEmailOtpVerified;
         _isPhoneVerified = user.isPhoneOtpVerified;
@@ -143,6 +150,9 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
 
       if (_phoneController.text.trim().isNotEmpty) {
         updateData['phone_number'] = _phoneController.text.trim();
+      }
+      if (_isAstrologer && _usernameController.text.trim() != _originalUsername) {
+        updateData['username'] = _usernameController.text.trim();
       }
 
       await _authService.updateUserProfile(updateData);
@@ -361,7 +371,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
         backgroundColor: AppColors.white,
         foregroundColor: AppColors.textPrimaryLight,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back_ios),
           onPressed: () => Navigator.pop(context),
         ),
@@ -403,6 +413,23 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                     ),
                     const SizedBox(height: 16),
 
+                    // Username: the short public name customers see; editable even after approval
+                    if (_isAstrologer) ...[
+                      _buildTextField(
+                        controller: _usernameController,
+                        label: 'Username (shown to customers)',
+                        icon: Icons.alternate_email,
+                        validator: (value) {
+                          final v = value?.trim() ?? '';
+                          if (!RegExp(r'^[A-Za-z][A-Za-z0-9._]{2,14}$').hasMatch(v) || RegExp(r'[._]{2}|[._]$').hasMatch(v)) {
+                            return '3–15 letters, numbers, dot or underscore; start with a letter';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
                     // Email Address (editable while pending admin approval)
                     _buildTextField(
                       controller: _emailController,
@@ -441,6 +468,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                         LengthLimitingTextInputFormatter(10),
                       ],
                       validator: (value) {
+                        if (_isMerch && (value ?? '').trim().isEmpty) return 'Please enter your phone number';
                         if (value != null && value.trim().isNotEmpty) {
                           if (value.trim().length != 10) {
                             return 'Phone number must be 10 digits';

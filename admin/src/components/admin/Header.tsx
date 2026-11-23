@@ -1,95 +1,61 @@
 'use client';
 
-import Image from 'next/image';
-import { useRouter } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { navTitle } from './nav';
+import { useEffect, useRef, useState } from 'react';
 
-interface UserInfo {
-  full_name: string;
-  user_type: string;
-  profile_image?: string;
-}
-
-export default function Header() {
+// Client design top bar: page title left; search, notifications and profile chip right.
+export default function Header({ title, onMenu }: { title?: string; onMenu?: () => void } = {}) {
+  const pathname = usePathname() || '';
+  const heading = title ?? navTitle(pathname);
+  const openMenu = onMenu ?? (() => window.dispatchEvent(new Event('am-menu-open')));
   const router = useRouter();
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [userInfo, setUserInfo] = useState<UserInfo>({
-    full_name: 'Loading...',
-    user_type: ''
-  });
+  const [me, setMe] = useState<{ fullName?: string; userType?: string; profileImage?: string }>({});
+  const [menu, setMenu] = useState(false);
+  const [q, setQ] = useState('');
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const fetchUserInfo = async () => {
-      try {
-        const response = await fetch('/api/auth/check');
-        if (response.ok) {
-          const data = await response.json();
-          setUserInfo({
-            full_name: data.fullName || 'User',
-            user_type: data.userType || '',
-            profile_image: data.profileImage
-          });
-        }
-      } catch (error) {
-        console.error('Failed to fetch user info:', error);
-      }
-    };
-    fetchUserInfo();
+    fetch('/api/auth/check').then(r => (r.ok ? r.json() : {})).then(setMe).catch(() => {});
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setMenu(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
   }, []);
 
-
-  const handleLogout = async () => {
-    setLoggingOut(true);
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-      });
-      router.push('/login');
-    } catch (error) {
-      console.error('Logout error:', error);
-    } finally {
-      setLoggingOut(false);
-    }
+  const logout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    router.push('/login');
   };
+  // Search users by name/email/phone (customers list supports ?search=)
+  const search = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (q.trim()) router.push(`/accounts/customers?search=${encodeURIComponent(q.trim())}`);
+  };
+  const role = me.userType === 'manager' ? 'Manager' : 'Super Admin';
 
   return (
-    <div className="dashboard-header">
-      <nav className="navbar navbar-expand-lg navbar-light bg-white fixed-top">
-        <a className="navbar-brand" href="/dashboard">
-          <Image src="/logo.png" alt="Astromate" width={40} height={40} />
-          <span className="ml-3"><strong>Astromate</strong></span>
-        </a>
-        <div className="ml-auto" id="navbarSupportedContent">
-          <ul className="navbar-nav ml-auto navbar-right-top flex-row">
-            <li className="nav-item dropdown nav-user">
-              <a className="nav-link nav-user-img" href="#" id="navbarDropdownMenuLink2" data-toggle="dropdown"
-                aria-haspopup="true" aria-expanded="false">
-                {userInfo.profile_image ? (
-                  <Image src={userInfo.profile_image} alt={userInfo.full_name} className="avatar-xs rounded-circle" width={32} height={32} />
-                ) : (
-                  <div className="avatar-xs rounded-circle bg-danger text-white d-flex align-items-center justify-content-center">
-                    {userInfo.full_name.charAt(0).toUpperCase()}
-                  </div>
-                )}
-              </a>
-              <div className="dropdown-menu dropdown-menu-right nav-user-dropdown" aria-labelledby="navbarDropdownMenuLink2">
-                <div className="nav-user-info">
-                  <h5 className="mb-0 text-white nav-user-name">{userInfo.full_name}</h5>
-                  <span className="status"></span><span className="text-capitalize">{userInfo.user_type}</span>
-                </div>
-                <button
-                  className="dropdown-item"
-                  onClick={handleLogout}
-                  disabled={loggingOut}
-                >
-                  <i className="fas fa-power-off mr-2"></i>
-                  {loggingOut ? 'Logging out...' : 'Logout'}
-                </button>
-              </div>
-            </li>
-          </ul>
-        </div>
-      </nav>
-    </div>
+    <header className="am-topbar">
+      <button type="button" className="am-burger" onClick={openMenu} aria-label="Open menu">☰</button>
+      <h1 className="am-title">{heading}</h1>
+      <form className="am-search" onSubmit={search} role="search">
+        <span aria-hidden>🔍</span>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search users by name, email, phone" aria-label="Search users" />
+      </form>
+      <Link href="/notifications/history" className="am-iconbtn" title="Notifications" aria-label="Notifications">🔔</Link>
+      <div className="am-profile" ref={box}>
+        <button type="button" className="am-chip" onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu}>
+          <span className="am-avatar">{(me.fullName || 'A').charAt(0).toUpperCase()}</span>
+          <span className="am-chip-text"><strong>{me.fullName || '…'}</strong><small>{role}</small></span>
+          <span aria-hidden>▾</span>
+        </button>
+        {menu && (
+          <div className="am-menu" role="menu">
+            {me.userType !== 'manager' && <Link role="menuitem" href="/settings/general" onClick={() => setMenu(false)}>⚙ Settings</Link>}
+            <button role="menuitem" type="button" onClick={logout}>↪ Log out</button>
+          </div>
+        )}
+      </div>
+    </header>
   );
 }

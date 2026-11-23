@@ -26,6 +26,7 @@ class AppTheme {
   }) {
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'NunitoSans', // client design font
       brightness: Brightness.light,
       
       // Color Scheme

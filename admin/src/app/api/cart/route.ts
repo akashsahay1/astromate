@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
 import { getAuthUser, unauthorized } from '@/lib/security';
+import { PUBLIC_PRODUCT_FILTER } from '@/lib/products';
 
 // GET - Get user's cart
 export async function GET(request: NextRequest) {
@@ -102,7 +103,8 @@ export async function POST(request: NextRequest) {
     // Check if product exists and is active (query by product_id, not _id)
     const product = await productsCollection.findOne({
       product_id: product_id,
-      is_active: true
+      is_active: true,
+      approval_status: PUBLIC_PRODUCT_FILTER.approval_status
     });
 
     if (!product) {
@@ -232,7 +234,8 @@ export async function PUT(request: NextRequest) {
     // Check product stock (query by product_id, not _id)
     const product = await productsCollection.findOne({
       product_id: product_id,
-      is_active: true
+      is_active: true,
+      approval_status: PUBLIC_PRODUCT_FILTER.approval_status
     });
 
     if (!product) {

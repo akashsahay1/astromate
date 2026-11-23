@@ -122,9 +122,9 @@ class Config {
   );
 
   // Google Maps/Places API configuration
-  // Using Firebase API key - make sure Places API is enabled in Google Cloud Console
-  static const String googleMapsApiKey =
-      'AIzaSyDIyKdtH6FeOaI3I3XZ8vtwECLATnwy7Sw';
+  // Restricted to Places API (New) in Google Cloud (key 'Astromate app - Places')
+  // Not in git (public repo): build with --dart-define-from-file=dart_defines.json (git-ignored).
+  static const String googleMapsApiKey = String.fromEnvironment('GOOGLE_PLACES_API_KEY');
 
   // Google Places configuration
   static const bool enableGooglePlaces = true;

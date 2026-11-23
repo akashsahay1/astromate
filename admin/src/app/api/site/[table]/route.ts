@@ -11,6 +11,7 @@ const TABLES: Record<string, { filter: Record<string, unknown>; sort: Record<str
   homepage_steps: { filter: { status: 'active' }, sort: { sort_order: 1 } },
   testimonials: { filter: { status: 'active' }, sort: { sort_order: 1 } },
   site_content: { filter: {}, sort: { key: 1 } },
+  mool_yojana: { filter: { status: 'active' }, sort: { created_at: 1 } },
   mano_beliefs: { filter: { is_active: true }, sort: { sort_order: 1 } },
   astrology_articles: { filter: { is_active: true }, sort: { sort_order: 1 } },
   horoscopes: { filter: { is_active: true }, sort: { sort_order: 1 } },

@@ -143,7 +143,7 @@ class _AstrologerRateManagementScreenState extends State<AstrologerRateManagemen
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.white,
         elevation: 0,
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _loadCurrentRates)],
+        actions: [IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _loadCurrentRates)],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())

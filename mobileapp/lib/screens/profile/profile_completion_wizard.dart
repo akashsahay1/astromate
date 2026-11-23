@@ -9,6 +9,8 @@ import 'edit_personal_info.dart';
 import 'edit_professional_info.dart';
 import 'edit_session_rates.dart';
 import 'edit_bank_details.dart';
+import 'edit_address.dart';
+import 'edit_business_info.dart';
 
 /// Step-by-step wizard to guide astrologers through profile completion after signup.
 ///
@@ -42,7 +44,20 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
   bool _isLoading = true;
   User? _currentUser;
 
-  final List<_WizardStep> _steps = [
+  late final bool _isPandit = getIt<AuthService>().currentUser?.isPandit ?? false;
+  late final bool _isMerch = getIt<AuthService>().currentUser?.isMerch ?? false;
+  // Pandits: no consultation rates; their address is needed for home pujas instead.
+  // Sellers: contact details, business, pickup address, bank + PAN.
+  late final List<_WizardStep> _steps = _isMerch
+      ? const [
+          _WizardStep(id: 'email', title: 'Contact Details', description: 'Your email and phone number, so we and your customers can reach you', icon: Icons.contact_phone_outlined),
+          _WizardStep(id: 'business', title: 'Business Info', description: 'Your shop or business name and GST number (optional)', icon: Icons.storefront_outlined),
+          _WizardStep(id: 'address', title: 'Business Address', description: 'Where you ship orders from', icon: Icons.location_on_outlined),
+          _WizardStep(id: 'bank', title: 'Bank & PAN', description: 'Add your bank account and PAN card to receive payouts', icon: Icons.account_balance_outlined),
+        ]
+      : _allSteps.where((s) => _isPandit ? s.id != 'rates' : s.id != 'address').toList();
+
+  static const List<_WizardStep> _allSteps = [
     _WizardStep(
       id: 'email',
       title: 'Verify Email',
@@ -56,6 +71,12 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
       icon: Icons.work_outline,
     ),
     _WizardStep(
+      id: 'address',
+      title: 'Your Address',
+      description: 'Where you are based, so we can assign pujas near you',
+      icon: Icons.location_on_outlined,
+    ),
+    _WizardStep(
       id: 'rates',
       title: 'Set Your Rates',
       description: 'Configure your consultation rates for chat, call, and video',
@@ -64,7 +85,7 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
     _WizardStep(
       id: 'bank',
       title: 'Bank Details',
-      description: 'Add your bank account details to receive payouts',
+      description: 'Add your bank account and PAN card to receive payouts',
       icon: Icons.account_balance_outlined,
     ),
   ];
@@ -90,24 +111,8 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
   }
 
   void _determineCurrentStep() {
-    if (_profileCompletionService.isEmailVerified) {
-      if (_profileCompletionService.isProfessionalInfoComplete) {
-        if (_profileCompletionService.isRatesComplete) {
-          if (_profileCompletionService.isBankDetailsComplete) {
-            // All complete - wizard done
-            _currentStep = _steps.length;
-          } else {
-            _currentStep = 3; // Bank details
-          }
-        } else {
-          _currentStep = 2; // Rates
-        }
-      } else {
-        _currentStep = 1; // Professional info
-      }
-    } else {
-      _currentStep = 0; // Email
-    }
+    final i = _steps.indexWhere((st) => !_isStepComplete(st.id));
+    _currentStep = i < 0 ? _steps.length : i; // all complete → wizard done
   }
 
   void _navigateToStep(int stepIndex) {
@@ -132,6 +137,12 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
         break;
       case 'bank':
         screen = const EditBankDetailsScreen();
+        break;
+      case 'address':
+        screen = const EditAddressScreen();
+        break;
+      case 'business':
+        screen = const EditBusinessInfoScreen();
         break;
     }
 
@@ -170,7 +181,7 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.white,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Close', 
           icon: const Icon(Icons.close),
           onPressed: () => _showExitConfirmation(),
         ),
@@ -583,6 +594,10 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
         return _profileCompletionService.isRatesComplete;
       case 'bank':
         return _profileCompletionService.isBankDetailsComplete;
+      case 'address':
+        return _profileCompletionService.isAddressComplete;
+      case 'business':
+        return _profileCompletionService.isBusinessInfoComplete;
       default:
         return false;
     }
@@ -593,9 +608,9 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Exit Profile Setup?'),
-        content: const Text(
+        content: Text(
           'You can complete your profile later from your dashboard. '
-          'However, you won\'t be able to accept consultations until your profile is complete and verified.',
+          'However, you won\'t be able to ${_isMerch ? 'sell products' : 'accept ${_isPandit ? 'puja bookings' : 'consultations'}'} until your profile is complete and verified.',
         ),
         actions: [
           TextButton(

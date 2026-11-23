@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { expireAbandonedRazorpayOrders } from '@/lib/razorpay';
 import DatabaseService from '@/lib/database';
 
 import { jwtVerify } from 'jose';
@@ -62,6 +63,10 @@ export async function GET(request: NextRequest) {
     if (type) {
       query.transaction_type = type;
     }
+
+    // Abandoned Razorpay checkouts: cancel after 30 min and keep them out of the user's history
+    await expireAbandonedRazorpayOrders(payload.userId as string);
+    query.status = { $ne: 'cancelled' };
 
     // Get transactions
     const transactions = await transactionsCollection

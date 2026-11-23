@@ -64,7 +64,7 @@ class _EditBankDetailsScreenState extends State<EditBankDetailsScreen> {
         _bankNameController.text = user.bankName ?? '';
         _ifscController.text = user.ifscCode ?? '';
         _currentPanCardUrl = user.panCardUrl;
-        _isAstrologer = user.isAstrologer == true;
+        _isAstrologer = user.isAstrologer || user.isPandit || user.isMerch; // pandits + sellers share the expert payout rules
         _isAdminVerified = user.isAdminVerified;
       }
     } finally {

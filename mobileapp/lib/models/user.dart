@@ -8,6 +8,10 @@ class User {
   final String? phone;
   final String? email;
   final String name;
+  /// Short unique handle shown instead of [name] for astrologers/pandits (names get cut off).
+  final String? username;
+  /// Public ID like AST001 (system-assigned, read-only).
+  final String? displayId;
   final UserRole role;
   final AccountStatus accountStatus;
   final VerificationStatus verificationStatus;
@@ -66,6 +70,10 @@ class User {
   final String? ifscCode;
   final String? panCardUrl;
 
+  // Merch seller
+  final String? businessName;
+  final String? gstNumber;
+
   // Rating and reviews
   final double? rating;
   final int? totalReviews;
@@ -78,6 +86,8 @@ class User {
     this.phone,
     this.email,
     required this.name,
+    this.username,
+    this.displayId,
     required this.role,
     required this.accountStatus,
     required this.verificationStatus,
@@ -135,6 +145,8 @@ class User {
     this.bankName,
     this.ifscCode,
     this.panCardUrl,
+    this.businessName,
+    this.gstNumber,
 
     // Rating and reviews
     this.rating,
@@ -240,6 +252,8 @@ class User {
         phone: testPhone,
         email: testEmail,
         name: testName,
+        username: json['username']?.toString(),
+        displayId: json['display_id']?.toString(),
         role: testRole,
         accountStatus: testAccountStatus,
         verificationStatus: testVerificationStatus,
@@ -297,6 +311,8 @@ class User {
         bankName: json['bank_name']?.toString(),
         ifscCode: json['ifsc_code']?.toString(),
         panCardUrl: json['pan_card_url']?.toString(),
+        businessName: json['business_name']?.toString(),
+        gstNumber: json['gst_number']?.toString(),
 
         // Rating and reviews
         rating: _parseDouble(json['rating']),
@@ -311,6 +327,9 @@ class User {
     }
   }
 
+  /// Name to show in the app: the username for astrologers/pandits when set, else the full name.
+  String get publicName => (username != null && username!.isNotEmpty) ? username! : name;
+
   Map<String, dynamic> toJson() {
     return {
       // Basic user fields
@@ -319,6 +338,8 @@ class User {
       'phone': phone,
       'email': email,
       'name': name,
+      'username': username,
+      'display_id': displayId,
       'role': role.value,
       'account_status': accountStatus.value,
       'verification_status': verificationStatus.value,
@@ -376,6 +397,8 @@ class User {
       'bank_name': bankName,
       'ifsc_code': ifscCode,
       'pan_card_url': panCardUrl,
+      'business_name': businessName,
+      'gst_number': gstNumber,
 
       // Rating and reviews
       'rating': rating,
@@ -390,6 +413,7 @@ class User {
     String? phone,
     String? email,
     String? name,
+    String? username,
     UserRole? role,
     AccountStatus? accountStatus,
     VerificationStatus? verificationStatus,
@@ -450,6 +474,8 @@ class User {
     String? bankName,
     String? ifscCode,
     String? panCardUrl,
+    String? businessName,
+    String? gstNumber,
 
     // Rating and reviews
     double? rating,
@@ -463,6 +489,8 @@ class User {
       phone: phone ?? this.phone,
       email: email ?? this.email,
       name: name ?? this.name,
+      username: username ?? this.username,
+      displayId: displayId,
       role: role ?? this.role,
       accountStatus: accountStatus ?? this.accountStatus,
       verificationStatus: verificationStatus ?? this.verificationStatus,
@@ -520,6 +548,8 @@ class User {
       bankName: bankName ?? this.bankName,
       ifscCode: ifscCode ?? this.ifscCode,
       panCardUrl: panCardUrl ?? this.panCardUrl,
+      businessName: businessName ?? this.businessName,
+      gstNumber: gstNumber ?? this.gstNumber,
 
       // Rating and reviews
       rating: rating ?? this.rating,
@@ -550,6 +580,8 @@ class User {
   bool get isAstrologer => role == UserRole.astrologer;
   bool get isAdmin => role == UserRole.administrator;
   bool get isManager => role == UserRole.manager;
+  bool get isPandit => role == UserRole.pandit;
+  bool get isMerch => role == UserRole.merch;
 
   // Email/phone OTP verification status
   bool get isEmailOtpVerified => emailVerified == true;
@@ -577,7 +609,7 @@ class User {
     if (isCustomer) {
       // For customers, profile is complete if basic details exist
       return name.isNotEmpty && (phone != null || email != null);
-    } else if (isAstrologer) {
+    } else if (isAstrologer || isPandit) {
       // If astrologer is already verified by admin, consider profile complete
       // This allows verified astrologers to log in without re-entering details
       if (verificationStatus == VerificationStatus.verified) {
@@ -592,9 +624,15 @@ class User {
           (experienceYears != null && experienceYears! > 0) &&
           languages != null && languages!.isNotEmpty &&
           skills != null && skills!.isNotEmpty &&
-          ((chatRate != null && chatRate! > 0) ||
+          (isPandit || // pandits have no consultation rates (matches the API's check)
+          (chatRate != null && chatRate! > 0) ||
            (callRate != null && callRate! > 0) ||
            (videoRate != null && videoRate! > 0));
+    } else if (isMerch) {
+      // mirrors the API's isMerchProfileComplete (GST optional)
+      if (verificationStatus == VerificationStatus.verified) return true;
+      return [businessName, phone, email, address, panCardUrl, accountHolderName, accountNumber, bankName, ifscCode]
+          .every((v) => (v ?? '').trim().isNotEmpty);
     }
     // For other roles (admin, manager)
     return name.isNotEmpty && (phone != null || email != null);
@@ -610,6 +648,10 @@ class User {
         return 'Administrator';
       case UserRole.manager:
         return 'Manager';
+      case UserRole.pandit:
+        return 'Pandit';
+      case UserRole.merch:
+        return 'Seller';
     }
   }
 

@@ -15,6 +15,7 @@ import 'edit_professional_info.dart';
 import 'edit_session_rates.dart';
 import 'edit_bank_details.dart';
 import 'edit_address.dart';
+import 'edit_business_info.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -312,7 +313,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
 
-    final isAstrologer = _currentUser?.isAstrologer == true;
+    final isAstrologer = _currentUser?.isAstrologer == true || _currentUser?.isPandit == true; // expert profile (pandits too)
+    final isMerch = _currentUser?.isMerch == true;
 
     return Scaffold(
       backgroundColor: AppColors.grey50,
@@ -323,7 +325,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         backgroundColor: AppColors.primary,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back, color: AppColors.white),
           onPressed: () => Navigator.pop(context),
         ),
@@ -439,7 +441,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        isAstrologer ? 'Astrologer' : 'Customer',
+                        _currentUser?.displayRole ?? 'Customer',
                         style: AppTextStyles.bodySmall.copyWith(
                           color: AppColors.white,
                           fontWeight: FontWeight.w500,
@@ -463,7 +465,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
 
             // Birth Information - for customers only
-            if (!isAstrologer)
+            if (!isAstrologer && !isMerch)
               ProfileSectionCard(
                 icon: Icons.cake_outlined,
                 title: 'Birth Information',
@@ -480,8 +482,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onTap: () => _navigateToEditScreen(const EditProfessionalInfoScreen()),
               ),
 
-            // Session Rates - for astrologers only
-            if (isAstrologer)
+            // Session Rates - for astrologers only (pandits have no consultation rates)
+            if (_currentUser?.isAstrologer == true)
               ProfileSectionCard(
                 icon: Icons.attach_money,
                 title: 'Session Rates',
@@ -489,8 +491,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onTap: () => _navigateToEditScreen(const EditSessionRatesScreen()),
               ),
 
-            // Bank Details - for astrologers only
-            if (isAstrologer)
+            // Business info - sellers only
+            if (isMerch)
+              ProfileSectionCard(
+                icon: Icons.storefront_outlined,
+                title: 'Business Information',
+                subtitle: 'Business name, GST number',
+                onTap: () => _navigateToEditScreen(const EditBusinessInfoScreen()),
+              ),
+
+            // Bank Details - for astrologers, pandits and sellers
+            if (isAstrologer || isMerch)
               ProfileSectionCard(
                 icon: Icons.account_balance_outlined,
                 title: 'Bank Details',

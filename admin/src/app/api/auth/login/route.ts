@@ -53,9 +53,9 @@ async function validateGoogleToken(idToken: string): Promise<{ email: string; na
       return null;
     }
 
-    // Optional: Verify audience (add your Google Client ID)
-    const expectedAudience = process.env.GOOGLE_CLIENT_ID;
-    if (expectedAudience && tokenInfo.aud !== expectedAudience) {
+    // Only tokens issued to our own apps (iOS client + web client used by Android)
+    const allowed = (process.env.GOOGLE_CLIENT_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (allowed.length && !allowed.includes(tokenInfo.aud)) {
       console.error('Google token audience mismatch');
       return null;
     }
@@ -438,6 +438,7 @@ async function handleLogin(request: NextRequest): Promise<NextResponse> {
         user: {
           id: user.user_id,
           full_name: user.full_name,
+          username: user.username || '', display_id: user.display_id || '',
           email: user.email_address,
           user_type: user.user_type,
           last_login: new Date()
@@ -480,6 +481,7 @@ async function handleLogin(request: NextRequest): Promise<NextResponse> {
           user: {
             id: user.user_id,
             full_name: user.full_name,
+            username: user.username || '', display_id: user.display_id || '',
             email_address: user.email_address,
             phone_number: user.phone_number || '',
             user_type: user.user_type,

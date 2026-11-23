@@ -1,559 +1,217 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
-import Header from '@/components/admin/Header';
-import Sidebar from '@/components/admin/Sidebar';
-import Image from 'next/image';
-import { confirmDialogs, errorMessages } from '@/lib/sweetalert';
-import { Pagination } from '@/components/admin/ui/Pagination';
-import { getCSRFToken } from '@/lib/csrf';
+import { useCallback, useEffect, useState } from 'react';
+import AdminLayout from '@/components/admin/AdminLayout';
+import {
+  Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, Tile, Spinner, Empty,
+  confirm, toast, fmtDate, downloadCsv, type Column,
+} from '@/components/ds';
+import { api, qs } from '@/lib/admin-api';
+import { useProductReview, SellerTag, ApprovalTag, type Seller } from './_ProductReview';
 
-interface Product {
-  _id: string;
-  name: string;
-  description: string;
-  price: number;
-  category: string;
-  featured_image?: string;
-  stock_quantity: number;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-}
+type Product = {
+  _id: string; name: string; description?: string; price: number; compare_price?: number; category: string; brand?: string; sku?: string;
+  featured_image?: string | null; stock_quantity: number; is_active: boolean; is_featured?: boolean; is_bestseller?: boolean; total_sales?: number; created_at: string;
+  approval_status?: string; approval_note?: string; seller?: Seller;
+};
+type ListRes = { products: Product[]; pagination: { total: number; page: number; totalPages: number } };
+type Quick = 'all' | 'true' | 'false';
+type Approval = '' | 'pending' | 'rejected';
 
-interface Category {
-  _id: string;
-  name: string;
-}
-
-interface Pagination {
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
+const rs = (n?: number) => `₹${Number(n ?? 0).toLocaleString('en-IN')}`;
+const off = (p: Product) => (p.compare_price && p.compare_price > p.price ? Math.round((1 - p.price / p.compare_price) * 100) : 0);
+const stockTone = (n: number) => (n > 10 ? 'success' : n > 0 ? 'warning' : 'danger');
 
 export default function ProductsPage() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [pagination, setPagination] = useState<Pagination>({ total: 0, page: 1, limit: 30, totalPages: 0 });
+  const [rows, setRows] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(30);
-  // Applied filters (active filters)
-  const [appliedSearchTerm, setAppliedSearchTerm] = useState('');
-  const [appliedCategory, setAppliedCategory] = useState('');
-  // Temporary filters (in modal)
-  const [tempSearchTerm, setTempSearchTerm] = useState('');
-  const [tempCategory, setTempCategory] = useState('');
-  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
-  const [bulkLoading, setBulkLoading] = useState(false);
-  const [showFilterModal, setShowFilterModal] = useState(false);
-  const [modalAnimating, setModalAnimating] = useState(false);
+  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [quick, setQuick] = useState<Quick>('all');
+  const [approval, setApproval] = useState<Approval>('');
+  const [view, setView] = useState<'grid' | 'table'>('grid');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [busy, setBusy] = useState('');
+  const [categories, setCategories] = useState<string[]>([]);
+  const [counts, setCounts] = useState({ total: 0, active: 0, hidden: 0, pending: 0, rejected: 0 });
 
-  const fetchProducts = useCallback(async (pageLimit?: number) => {
+  const params = useCallback((p: number, l: number) => qs({ page: p, limit: l, search: search.trim(), category, approval, active: quick === 'all' ? '' : quick }), [search, category, quick, approval]);
+
+  const load = useCallback(async (p = page, l = limit) => {
+    setLoading(true);
     try {
-      setLoading(true);
-      const params = new URLSearchParams({
-        page: pagination.page.toString(),
-        limit: (pageLimit || limit).toString(),
-        ...(appliedSearchTerm && { search: appliedSearchTerm }),
-        ...(appliedCategory && { category: appliedCategory })
-      });
-      
-      const response = await fetch(`/api/admin/products?${params}`);
-      if (response.ok) {
-        const data = await response.json();
-        setProducts(data.products || []);
-        setPagination({
-          total: data.pagination?.total || 0,
-          page: data.pagination?.page || 1,
-          limit: data.pagination?.limit || (pageLimit || limit),
-          totalPages: data.pagination?.totalPages || 0
-        });
-      }
-    } catch (error) {
-      console.error('Error fetching products:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [pagination.page, limit, appliedSearchTerm, appliedCategory]);
+      const r = await api<ListRes>(`/api/admin/products?${params(p, l)}`);
+      setRows(r.products);
+      setMeta({ total: r.pagination.total, totalPages: r.pagination.totalPages || 1 });
+    } catch (e) { toast.err((e as Error).message); } finally { setLoading(false); }
+  }, [page, limit, params]);
 
-  useEffect(() => {
-    document.body.className = '';
-    fetchProducts();
-  }, [pagination.page, appliedSearchTerm, appliedCategory, fetchProducts]);
-
-  useEffect(() => {
-    fetchCategories();
+  const loadCounts = useCallback(async () => {
+    const count = async (active: string, appr = '') => (await api<ListRes>(`/api/admin/products?${qs({ limit: 1, active, approval: appr })}`)).pagination.total;
+    try {
+      const [total, active, hidden, pending, rejected] = await Promise.all([count(''), count('true'), count('false'), count('', 'pending'), count('', 'rejected')]);
+      setCounts({ total, active, hidden, pending, rejected });
+    } catch { /* hero keeps zeros */ }
   }, []);
 
-  const fetchCategories = async () => {
+  useEffect(() => {
+    loadCounts();
+    api<{ categories: { name: string }[] }>('/api/admin/products/categories').then(d => setCategories(d.categories.map(c => c.name))).catch(() => {});
+  }, [loadCounts]);
+  useEffect(() => { const t = setTimeout(() => { setPage(1); setSelected([]); load(1); }, search ? 350 : 0); return () => clearTimeout(t); }, [search, category, quick, approval]); // eslint-disable-line react-hooks/exhaustive-deps
+  const review = useProductReview(() => { load(); loadCounts(); });
+
+  const go = (p: number) => { setPage(p); setSelected([]); load(p); };
+
+  const remove = async (ids: string[]) => {
+    if (!await confirm({ title: ids.length > 1 ? `Delete ${ids.length} products?` : 'Delete this product?', text: 'Removed from the shop in the app and website. This cannot be undone.', confirmLabel: 'Delete', danger: true })) return;
+    setBusy('delete');
+    const res = await Promise.allSettled(ids.map(id => api(`/api/admin/products/${id}`, { method: 'DELETE' })));
+    const failed = res.filter(r => r.status === 'rejected').length;
+    if (failed) toast.err(`${ids.length - failed} deleted, ${failed} failed`); else toast.ok(ids.length > 1 ? `${ids.length} products deleted` : 'Product deleted');
+    setSelected([]); setBusy(''); load(); loadCounts();
+  };
+
+  const toggleActive = async (p: Product) => {
+    setBusy(p._id);
     try {
-      const response = await fetch('/api/admin/products/categories');
-      if (response.ok) {
-        const data = await response.json();
-        setCategories(data.categories ? data.categories.map((cat: Category) => cat.name) : []);
-      }
-    } catch (error) {
-      console.error('Error fetching categories:', error);
-    }
+      await api(`/api/admin/products/${p._id}`, { method: 'PUT', body: { is_active: !p.is_active } });
+      toast.ok(p.is_active ? `${p.name} hidden from the shop` : `${p.name} is live`);
+      load(); loadCounts();
+    } catch (e) { toast.err((e as Error).message); } finally { setBusy(''); }
   };
 
-  const handleDelete = async (id: string) => {
-    const confirmed = await confirmDialogs.deleteItem('product');
-    if (!confirmed) return;
-
+  const exportCsv = async () => {
     try {
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {};
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const response = await fetch(`/api/admin/products/${id}`, {
-        method: 'DELETE',
-        headers,
-      });
-
-      if (response.ok) {
-        fetchProducts();
-      } else {
-        errorMessages.deleteFailed('product');
-      }
-    } catch (error) {
-      console.error('Error deleting product:', error);
-      errorMessages.deleteFailed('product');
-    }
+      const r = await api<ListRes>(`/api/admin/products?${params(1, 1000)}`);
+      downloadCsv(`products-${new Date().toISOString().slice(0, 10)}.csv`, ['Name', 'Category', 'Brand', 'SKU', 'Price', 'Compare price', 'Stock', 'Active', 'Seller', 'Approval', 'Created'],
+        r.products.map(p => [p.name, p.category, p.brand, p.sku, p.price, p.compare_price, p.stock_quantity, p.is_active ? 'yes' : 'no', p.seller ? p.seller.business_name || p.seller.user_id : 'Platform', p.approval_status || 'approved', fmtDate(p.created_at)]));
+    } catch (e) { toast.err((e as Error).message); }
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedProducts.length === 0) return;
-
-    const confirmed = await confirmDialogs.deleteItem(`${selectedProducts.length} products`);
-    if (!confirmed) return;
-
-    setBulkLoading(true);
-    try {
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {};
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const deletePromises = selectedProducts.map(id =>
-        fetch(`/api/admin/products/${id}`, {
-          method: 'DELETE',
-          headers,
-        })
-      );
-
-      await Promise.all(deletePromises);
-      setSelectedProducts([]);
-      fetchProducts();
-    } catch (error) {
-      console.error('Error deleting products:', error);
-      errorMessages.deleteFailed('products');
-    } finally {
-      setBulkLoading(false);
-    }
-  };
-
-  const handleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedProducts(products.map(p => p._id));
-    } else {
-      setSelectedProducts([]);
-    }
-  };
-
-  const openModal = () => {
-    // Copy current applied filters to temporary filters when opening modal
-    setTempSearchTerm(appliedSearchTerm);
-    setTempCategory(appliedCategory);
-    setShowFilterModal(true);
-    setTimeout(() => setModalAnimating(true), 10);
-  };
-
-  const closeModal = () => {
-    setModalAnimating(false);
-    setTimeout(() => setShowFilterModal(false), 300);
-  };
-
-  const clearFilters = () => {
-    // Clear both temporary and applied filters
-    setTempSearchTerm('');
-    setTempCategory('');
-    setAppliedSearchTerm('');
-    setAppliedCategory('');
-    setPagination(prev => ({ ...prev, page: 1 }));
-    closeModal();
-  };
-
-  const applyFilters = () => {
-    // Apply temporary filters to applied filters
-    setAppliedSearchTerm(tempSearchTerm);
-    setAppliedCategory(tempCategory);
-    setPagination(prev => ({ ...prev, page: 1 }));
-    closeModal();
-  };
-
-  const handleSelectProduct = (productId: string, checked: boolean) => {
-    if (checked) {
-      setSelectedProducts([...selectedProducts, productId]);
-    } else {
-      setSelectedProducts(selectedProducts.filter(id => id !== productId));
-    }
-  };
-
-  // const handleSearch = () => {
-  //   setPagination(prev => ({ ...prev, page: 1 }));
-  //   fetchProducts();
-  // };
-
-  const handlePageChange = (newPage: number) => {
-    setPagination(prev => ({ ...prev, page: newPage }));
-  };
-
-  const handleLimitChange = (newLimit: number) => {
-    setLimit(newLimit);
-    setSelectedProducts([]); // Clear selections when changing page size
-    // Reset to page 1 when changing limit
-    setPagination(prev => ({ ...prev, page: 1 }));
-    fetchProducts(newLimit);
-  };
-
-  if (loading) {
-    return (
-      <div className="dashboard-main-wrapper">
-        <Header />
-        <Sidebar />
-        <div className="dashboard-wrapper">
-          <div className="dashboard-ecommerce">
-            <div className="container-fluid dashboard-content">
-              <div className="row">
-                <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                  <div className="page-header">
-                    <h2 className="pageheader-title">Products</h2>
-                  </div>
-                  <div className="text-center">
-                    <i className="fa fa-circle-notch fa-spin fa-2x text-primary"></i>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const columns: Column<Product>[] = [
+    { key: 'name', header: 'Product', render: p => (
+      <span className="ds-row" style={{ flexWrap: 'nowrap', minWidth: 220 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- media can live on any host */}
+        {p.featured_image ? <img src={p.featured_image} alt="" width={44} height={44} style={{ objectFit: 'cover', borderRadius: 10, flexShrink: 0 }} /> : <span aria-hidden style={{ fontSize: 26 }}>🪔</span>}
+        <span style={{ minWidth: 0 }}>
+          <strong style={{ color: 'var(--am-ink)' }}>{p.name}</strong>
+          <span className="ds-muted" style={{ display: 'block', fontSize: 12 }}>{(p.description || '').slice(0, 60)}{(p.description || '').length > 60 ? '…' : ''}</span>
+        </span>
+      </span>) },
+    { key: 'category', header: 'Category', render: p => <Tag tone="gold">{p.category}</Tag> },
+    { key: 'seller', header: 'Seller', render: p => <span className="ds-row" style={{ gap: 6 }}><SellerTag seller={p.seller} /><ApprovalTag status={p.approval_status} /></span> },
+    { key: 'price', header: 'Price', align: 'right', render: p => <span>{rs(p.price)}{off(p) > 0 && <span className="ds-muted" style={{ display: 'block', fontSize: 12, textDecoration: 'line-through' }}>{rs(p.compare_price)}</span>}</span> },
+    { key: 'stock', header: 'Stock', render: p => <Tag tone={stockTone(p.stock_quantity)}>{p.stock_quantity}</Tag> },
+    { key: 'status', header: 'Status', render: p => <Tag tone={p.is_active ? 'success' : 'neutral'} dot>{p.is_active ? 'Active' : 'Hidden'}</Tag> },
+    { key: 'created', header: 'Created', render: p => fmtDate(p.created_at) },
+    { key: 'actions', header: '', align: 'right', render: p => (
+      <span className="ds-row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+        {p.approval_status !== 'approved' && review.actions(p)}
+        <Button variant="soft" size="sm" href={`/products/edit/${p._id}`}>Edit</Button>
+        <Button variant="icon" loading={busy === p._id} onClick={() => toggleActive(p)} aria-label={p.is_active ? `Hide ${p.name}` : `Show ${p.name}`}>{p.is_active ? '⏸' : '▶'}</Button>
+        <Button variant="icon" onClick={() => remove([p._id])} aria-label={`Delete ${p.name}`}>🗑</Button>
+      </span>) },
+  ];
 
   return (
-    <div className="dashboard-main-wrapper">
-      <Header />
-      <Sidebar />
-      
-      <div className="dashboard-wrapper">
-        <div className="dashboard-ecommerce">
-          <div className="container-fluid dashboard-content">
-            {/* Page Header */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="page-header">
-                  <h2 className="pageheader-title">Products Management</h2>
-                  <p className="pageheader-text">Manage all products and inventory</p>
-                  <div className="page-breadcrumb">
-                    <nav aria-label="breadcrumb">
-                      <ol className="breadcrumb">
-                        <li className="breadcrumb-item">
-                          <Link href="/dashboard" className="breadcrumb-link">Dashboard</Link>
-                        </li>
-                        <li className="breadcrumb-item">
-                          <span className="breadcrumb-link">Products</span>
-                        </li>
-                        <li className="breadcrumb-item active" aria-current="page">All Products</li>
-                      </ol>
-                    </nav>
-                  </div>
-                </div>
-              </div>
-            </div>
+    <AdminLayout pageTitle="Merchandise">
+      <div className="ds-stack">
+        <Hero title="Merchandise" subtitle="Bracelets, yantras, remedy kits and more — sold in the Astromate app and website." kicker="Shop"
+          stats={[
+            { label: 'Total products', value: counts.total, icon: '🛍' },
+            { label: 'Active', value: counts.active, icon: '✅' },
+            { label: 'Awaiting approval', value: counts.pending, icon: '⏳', note: counts.pending ? 'Seller products to review' : undefined, warn: !!counts.pending },
+            { label: 'Categories', value: categories.length, icon: '🏷' },
+          ]} />
 
-            {/* Filters and Actions */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="card mb-4">
-                  <div className="card-body">
-                    <div className='d-flex justify-content-between align-items-center mb-3'>
-                      <div className="d-flex align-items-center">
-                        <label className="mr-2 mb-0 text-muted" style={{ fontSize: '14px' }}>Show:</label>
-                        <select 
-                          className="form-control form-control-sm"
-                          style={{ width: 'auto' }}
-                          value={limit}
-                          onChange={(e) => handleLimitChange(parseInt(e.target.value))}
-                        >
-                          <option value={1000}>All</option>
-                          <option value={10}>10</option>
-                          <option value={20}>20</option>
-                          <option value={30}>30</option>
-                          <option value={50}>50</option>
-                          <option value={100}>100</option>
-                        </select>
-                        <span className="ml-2 text-muted" style={{ fontSize: '14px' }}>entries</span>
+        <SectionHeader icon="🛍" title="Products" subtitle={`${meta.total} shown with the current filters`}
+          actions={<>
+            <Button variant="ghost" icon="🏷" href="/products/categories">Categories</Button>
+            <Button variant="ghost" icon="⬇" onClick={exportCsv}>Excel</Button>
+            <Button variant="gold" icon="+" href="/products/add">Add Product</Button>
+          </>} />
+
+        <MiniStats active={quick} onSelect={k => setQuick(k as Quick)} items={[
+          { key: 'all', label: 'All products', value: counts.total, icon: '🛍' },
+          { key: 'true', label: 'Active', value: counts.active, icon: '✅' },
+          { key: 'false', label: 'Hidden', value: counts.hidden, icon: '⏸' },
+        ]} />
+
+        <Card flush>
+          <Toolbar>
+            <SearchBox value={search} onChange={setSearch} placeholder="Search name or description" />
+            <Pills value={approval} onChange={setApproval} options={[
+              { value: '', label: 'All' }, { value: 'pending', label: 'Pending approval', count: counts.pending }, { value: 'rejected', label: 'Rejected', count: counts.rejected },
+            ]} />
+            <Pills value={view} onChange={setView} options={[{ value: 'grid', label: '▦ Grid' }, { value: 'table', label: '☰ List' }]} />
+          </Toolbar>
+          {categories.length > 0 && (
+            <div className="ds-toolbar" style={{ paddingTop: 0 }}>
+              <Pills value={category} onChange={setCategory} options={[{ value: '', label: 'All' }, ...categories.map(c => ({ value: c, label: c }))]} />
+            </div>
+          )}
+
+          {view === 'table' ? (
+            <>
+              {selected.length > 0 && (
+                <div className="ds-toolbar" style={{ background: 'var(--am-indigo-soft)', borderTop: '1px solid var(--am-line)' }}>
+                  <strong style={{ color: 'var(--am-indigo)' }}>{selected.length} selected</strong>
+                  <span className="ds-spacer" />
+                  <Button variant="danger" size="sm" loading={busy === 'delete'} onClick={() => remove(selected)}>Delete</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setSelected([])}>Clear</Button>
+                </div>
+              )}
+              <DataTable columns={columns} rows={rows} rowKey={p => p._id} loading={loading} selectable selected={selected} onSelect={setSelected}
+                empty={{ icon: '🛍', title: 'No products found', text: search || category ? 'Try a different search or category.' : 'Add your first product to open the shop.' }} />
+            </>
+          ) : (
+            <div style={{ padding: 16, borderTop: '1px solid var(--am-line)' }}>
+              {loading ? <Spinner /> : rows.length === 0 ? (
+                <Empty icon="🛍" title="No products found" text={search || category ? 'Try a different search or category.' : 'Add your first product to open the shop.'}
+                  action={<Button variant="gold" icon="+" href="/products/add">Add Product</Button>} />
+              ) : (
+                <div className="ds-tiles">
+                  {rows.map(p => (
+                    <Tile key={p._id} image={p.featured_image} title={p.name}
+                      badge={p.approval_status && p.approval_status !== 'approved' ? <ApprovalTag status={p.approval_status} />
+                        : off(p) > 0 ? <Tag tone="gold">{off(p)}% OFF</Tag> : !p.is_active ? <Tag tone="neutral">Hidden</Tag> : undefined}
+                      actions={<>
+                        {p.approval_status !== 'approved' && review.actions(p)}
+                        <Button variant="soft" size="sm" href={`/products/edit/${p._id}`}>✏️ Edit</Button>
+                        <Button variant="ghost" size="sm" loading={busy === p._id} onClick={() => toggleActive(p)}>{p.is_active ? '⏸ Hide' : '▶ Show'}</Button>
+                        <span className="ds-spacer" />
+                        <Button variant="icon" onClick={() => remove([p._id])} aria-label={`Delete ${p.name}`}>🗑</Button>
+                      </>}>
+                      <div className="ds-row" style={{ gap: 6 }}>
+                        <Tag tone="gold">{p.category}</Tag>
+                        <SellerTag seller={p.seller} />
+                        {p.is_featured && <Tag tone="indigo">★ Featured</Tag>}
+                        {p.is_bestseller && <Tag tone="info">Bestseller</Tag>}
                       </div>
-                      <div className='d-flex align-items-center'>
-                        {selectedProducts.length > 0 && (
-                          <button 
-                            className="btn btn-danger mr-2"
-                            onClick={handleBulkDelete}
-                            disabled={bulkLoading}
-                          >
-                            {bulkLoading ? (
-                              <><i className="fa fa-circle-notch fa-spin mr-1"></i>Deleting...</>
-                            ) : (
-                              <><i className="fas fa-trash mr-1"></i>Delete Selected ({selectedProducts.length})</>
-                            )}
-                          </button>
-                        )}
-                        <Link href="/products/categories" className="btn btn-outline-secondary mr-2">
-                          <i className="fas fa-tags mr-1"></i>Categories
-                        </Link>
-                        <button 
-                          className="btn btn-outline-secondary mr-2"
-                          onClick={openModal}
-                        >
-                          <i className="fas fa-filter mr-1"></i>
-                          Filters {(appliedSearchTerm || appliedCategory) && <span className="badge badge-primary ml-1">•</span>}
-                        </button>
-                        <Link href="/products/add" className="btn btn-primary">Add New</Link>
+                      <div>
+                        <strong style={{ fontSize: 17, color: 'var(--am-indigo)' }}>{rs(p.price)}</strong>
+                        {off(p) > 0 && <span className="ds-muted" style={{ marginLeft: 6, fontSize: 12, textDecoration: 'line-through' }}>{rs(p.compare_price)}</span>}
                       </div>
-                    </div>
-
-                    {/* Products Table */}
-                    <div className="table-responsive">
-                      <table className="table table-striped m-0">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '40px' }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedProducts.length === products.length && products.length > 0}
-                          onChange={(e) => handleSelectAll(e.target.checked)}
-                        />
-                      </th>
-                      <th>Image</th>
-                      <th>Name</th>
-                      <th>Category</th>
-                      <th>Price</th>
-                      <th>Stock</th>
-                      <th>Status</th>
-                      <th>Created</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {products.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="text-center">
-                          {loading ? 'Loading...' : 'No products found'}
-                        </td>
-                      </tr>
-                    ) : (
-                      products.map((product) => (
-                        <tr key={product._id}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={selectedProducts.includes(product._id)}
-                              onChange={(e) => handleSelectProduct(product._id, e.target.checked)}
-                            />
-                          </td>
-                          <td>
-                            {product.featured_image ? (
-                              <Image
-                                src={product.featured_image}
-                                alt={product.name}
-                                width={50}
-                                height={50}
-                                className="img-thumbnail"
-                                style={{ objectFit: 'cover' }}
-                                onError={(e) => {
-                                  console.error('Failed to load image:', product.featured_image);
-                                  (e.target as HTMLImageElement).style.display = 'none';
-                                }}
-                              />
-                            ) : (
-                              <div 
-                                className="img-thumbnail d-flex align-items-center justify-content-center" 
-                                style={{ 
-                                  width: '50px', 
-                                  height: '50px', 
-                                  cursor: 'pointer',
-                                  backgroundColor: '#f8f9fa',
-                                  border: '1px dashed #dee2e6'
-                                }}
-                                onClick={() => {
-                                  // TODO: Open media library modal
-                                }}
-                                title="Click to add image"
-                              >
-                                <i className="fas fa-image text-muted"></i>
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            <div>
-                              <strong>{product.name}</strong>
-                              <br />
-                              <small className="text-muted">
-                                {product.description.length > 50 
-                                  ? product.description.substring(0, 50) + '...'
-                                  : product.description
-                                }
-                              </small>
-                            </div>
-                          </td>
-                          <td>
-                            <span className="badge badge-secondary">{product.category}</span>
-                          </td>
-                          <td>₹{product.price.toFixed(2)}</td>
-                          <td>
-                            <span className={`badge ${product.stock_quantity > 10 ? 'badge-success' : product.stock_quantity > 0 ? 'badge-warning' : 'badge-danger'}`}>
-                              {product.stock_quantity}
-                            </span>
-                          </td>
-                          <td>
-                            <span className={`badge ${product.is_active ? 'badge-success' : 'badge-secondary'}`}>
-                              {product.is_active ? 'Active' : 'Inactive'}
-                            </span>
-                          </td>
-                          <td>{new Date(product.created_at).toLocaleDateString()}</td>
-                          <td>
-                            <Link
-                              href={`/products/edit/${product._id}`}
-                              className="btn btn-sm btn-warning mr-1"
-                              title="Edit"
-                            >
-                              <i className="fas fa-edit"></i>
-                            </Link>
-                            <button
-                              className="btn btn-sm btn-danger"
-                              onClick={() => handleDelete(product._id)}
-                              title="Delete"
-                            >
-                              <i className="fas fa-trash"></i>
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-            {/* Pagination */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <Pagination
-                  pagination={{
-                    currentPage: pagination.page,
-                    totalPages: pagination.totalPages,
-                    totalCount: pagination.total,
-                    hasNextPage: pagination.page < pagination.totalPages,
-                    hasPrevPage: pagination.page > 1
-                  }}
-                  onPageChange={handlePageChange}
-                  loading={loading}
-                  className="mt-3"
-                  limit={limit}
-                />
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Modal */}
-      {showFilterModal && (
-        <div className={`modal fade ${modalAnimating ? 'show' : ''}`} style={{display: 'block'}} tabIndex={-1} role="dialog">
-          <div className="modal-dialog modal-dialog-centered modal-md" role="document">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">Filter Products</h5>
-                <button 
-                  type="button" 
-                  className="close" 
-                  onClick={closeModal}
-                >
-                  <span>&times;</span>
-                </button>
-              </div>
-              <div className="modal-body">
-                {/* Search Field */}
-                <div className="form-group">
-                  <label>Search</label>
-                  <input 
-                    type="text" 
-                    className="form-control form-control-sm" 
-                    placeholder="Search by product name or description"
-                    value={tempSearchTerm}
-                    onChange={(e) => setTempSearchTerm(e.target.value)}
-                  />
+                      <span className="ds-row" style={{ gap: 6, fontSize: 12 }}>
+                        <Tag tone={stockTone(p.stock_quantity)}>{p.stock_quantity > 0 ? `${p.stock_quantity} in stock` : 'Out of stock'}</Tag>
+                        {!!p.total_sales && <span className="ds-muted">{p.total_sales} sold</span>}
+                      </span>
+                      {p.approval_status === 'rejected' && p.approval_note && <span className="ds-hint">Rejected: {p.approval_note}</span>}
+                    </Tile>
+                  ))}
                 </div>
-
-                {/* Category Filter */}
-                <div className="form-group">
-                  <label>Category</label>
-                  <select 
-                    className="form-control form-control-sm"
-                    value={tempCategory}
-                    onChange={(e) => setTempCategory(e.target.value)}
-                  >
-                    <option value="">All Categories</option>
-                    {categories.map(category => (
-                      <option key={category} value={category}>
-                        {category}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button 
-                  type="button" 
-                  className="btn btn-secondary btn-sm" 
-                  onClick={clearFilters}
-                >
-                  Clear All
-                </button>
-                <button 
-                  type="button" 
-                  className="btn btn-primary btn-sm" 
-                  onClick={applyFilters}
-                >
-                  Apply Filters
-                </button>
-              </div>
+              )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Backdrop */}
-      {showFilterModal && (
-        <div 
-          className={`modal-backdrop fade ${modalAnimating ? 'show' : ''}`}
-          onClick={closeModal}
-        ></div>
-      )}
-    </div>
+          )}
+          <Pager page={page} totalPages={meta.totalPages} total={meta.total} pageSize={limit} onPage={go}
+            onPageSize={n => { setLimit(n); setPage(1); setSelected([]); load(1, n); }} />
+        </Card>
+      </div>
+      {review.modal}
+    </AdminLayout>
   );
 }

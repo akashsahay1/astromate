@@ -18,14 +18,18 @@ const JWT_SECRET = new TextEncoder().encode(
 export const GET = withSecurity(async (request: NextRequest) => {
   try {
     // Verify authentication
-    const token = request.cookies.get('auth-token')?.value;
+    const auth = request.headers.get('authorization');
+    const token = auth?.startsWith('Bearer ') ? auth.slice(7) : request.cookies.get('auth-token')?.value;
     if (!token) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     try {
       const { payload } = await jwtVerify(token, JWT_SECRET);
-      if (payload.user_type !== 'administrator') {
+      const role = payload.user_type as string;
+      // managers manage astrologers/pandits/sellers/customers, but only administrators may list administrators
+      const wantsAdmins = ['administrator', 'all'].includes(new URL(request.url).searchParams.get('type') || 'all');
+      if (!(role === 'administrator' || role === 'admin' || (role === 'manager' && !wantsAdmins))) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
     } catch {
@@ -43,7 +47,7 @@ export const GET = withSecurity(async (request: NextRequest) => {
     
     const limit = parseInt(limitParam);
     const userType = searchParams.get('type');
-    const search = searchParams.get('search') || '';
+    const search = (searchParams.get('search') || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     
     // Filter parameters
     const accountStatus = searchParams.get('accountStatus') || '';
@@ -71,16 +75,30 @@ export const GET = withSecurity(async (request: NextRequest) => {
       query.$or = [
         { full_name: { $regex: search, $options: 'i' } },
         { email_address: { $regex: search, $options: 'i' } },
-        { phone_number: { $regex: search, $options: 'i' } }
+        { phone_number: { $regex: search, $options: 'i' } },
+        { username: { $regex: search, $options: 'i' } },
+        { display_id: { $regex: search, $options: 'i' } },
+        { business_name: { $regex: search, $options: 'i' } } // merch sellers
       ];
     }
 
     // Apply individual filters
     if (accountStatus) {
       query.account_status = accountStatus;
+    } else if (!query.account_status) {
+      query.account_status = { $ne: 'deleted' }; // deleted accounts only when asked for explicitly
+    }
+    const online = searchParams.get('online');
+    if (online === 'true' || online === 'false') {
+      query.is_online = online === 'true';
     }
     
-    if (verificationStatus) {
+    if (verificationStatus === 'review') {
+      // same rule as dashboard pendingApprovals: submitted profile, not yet approved/rejected
+      query.verification_status = { $in: ['pending', 'unverified'] };
+      query.profile_submitted_at = { $exists: true };
+      if (!accountStatus) query.account_status = { $nin: ['banned', 'deleted'] };
+    } else if (verificationStatus) {
       query.verification_status = verificationStatus;
     }
     

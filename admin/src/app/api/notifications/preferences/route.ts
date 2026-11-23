@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../../lib/database';
 import { 
   SecurityMiddleware, 
@@ -22,8 +23,33 @@ export async function GET(request: NextRequest) {
       }, { status: 401 });
     }
 
-    const userId = authenticatedUser.userId;
     const usersCollection = await DatabaseService.getCollection('users');
+
+    // Admin panel: list customers/astrologers with their preferences (?scope=users&type=&search=&page=&limit=)
+    const { searchParams } = new URL(request.url);
+    if (searchParams.get('scope') === 'users') {
+      if (!['administrator', 'admin', 'manager'].includes(String(authenticatedUser.user_type))) {
+        return NextResponse.json({ success: false, error: 'ACCESS_DENIED', message: 'Admins only' }, { status: 403 });
+      }
+      const page = Math.max(parseInt(searchParams.get('page') || '1') || 1, 1);
+      const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '20') || 20, 1), 100);
+      const type = searchParams.get('type') || '';
+      const search = (searchParams.get('search') || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const query: Record<string, unknown> = { user_type: ['customer', 'astrologer'].includes(type) ? type : { $in: ['customer', 'astrologer'] } };
+      if (search) query.$or = [{ full_name: { $regex: search, $options: 'i' } }, { email_address: { $regex: search, $options: 'i' } }];
+      const [users, totalCount] = await Promise.all([
+        usersCollection.find(query, { projection: { full_name: 1, email_address: 1, user_type: 1, profile_image: 1, notification_preferences: 1 } })
+          .sort({ created_at: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+        usersCollection.countDocuments(query),
+      ]);
+      return NextResponse.json({
+        success: true,
+        data: users.map(u => ({ ...u, _id: u._id.toString() })),
+        pagination: { currentPage: page, totalPages: Math.max(Math.ceil(totalCount / limit), 1), totalCount },
+      });
+    }
+
+    const userId = authenticatedUser.userId;
 
     // Get user's notification preferences using custom user_id
     const user = await usersCollection.findOne(
@@ -110,7 +136,11 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const sanitizedBody = InputSanitizer.sanitizeMongoQuery(body);
     
-    const { preferences } = sanitizedBody;
+    const { preferences, user_id: targetId } = sanitizedBody;
+    const isAdmin = ['administrator', 'admin', 'manager'].includes(String(authenticatedUser.user_type));
+    if (targetId && (!isAdmin || typeof targetId !== 'string' || !ObjectId.isValid(targetId))) {
+      return NextResponse.json({ success: false, error: 'ACCESS_DENIED', message: 'Not allowed to update this user' }, { status: 403 });
+    }
 
     if (!preferences || typeof preferences !== 'object') {
       return NextResponse.json({
@@ -153,15 +183,13 @@ export async function PUT(request: NextRequest) {
       }, { status: 400 });
     }
 
-    // Update user's notification preferences using custom user_id
+    // Update only the given keys (dot paths) so the user's other preferences are kept.
+    // Admins pass user_id (ObjectId) to update another user; otherwise the caller's own custom user_id.
+    const $set: Record<string, unknown> = { updated_at: new Date() };
+    for (const [k, v] of Object.entries(updatePreferences)) $set[`notification_preferences.${k}`] = v;
     const result = await usersCollection.updateOne(
-      { user_id: userId as string },
-      {
-        $set: {
-          notification_preferences: updatePreferences,
-          updated_at: new Date()
-        }
-      }
+      targetId ? { _id: new ObjectId(targetId as string) } : { user_id: userId as string },
+      { $set }
     );
 
     if (result.matchedCount === 0) {

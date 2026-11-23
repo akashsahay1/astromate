@@ -3,6 +3,7 @@ import DatabaseService from '@/lib/database';
 import { ObjectId } from 'mongodb';
 import { jwtVerify } from 'jose';
 import { chargeSessionTo } from '@/lib/session-billing';
+import { SESSION_TYPES } from '@/lib/session-types';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET!
@@ -18,129 +19,120 @@ export async function GET(request: NextRequest) {
 
     try {
       const { payload } = await jwtVerify(token, JWT_SECRET);
-      if (payload.user_type !== 'administrator') {
+      if (!['administrator', 'admin', 'manager'].includes(String(payload.user_type))) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
     } catch {
       return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
     }
 
-    // Get query parameters
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '30');
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
+    const limit = Math.min(1000, Math.max(1, parseInt(searchParams.get('limit') || '30')));
     const sessionType = searchParams.get('type'); // call, chat, video
     const status = searchParams.get('status');
-    const search = searchParams.get('search') || '';
-    const astrologer = searchParams.get('astrologer') || '';
+    const search = (searchParams.get('search') || '').trim();
+    const astrologer = (searchParams.get('astrologer') || '').trim();
     const fromDate = searchParams.get('fromDate') || '';
     const toDate = searchParams.get('toDate') || '';
     const minAmount = searchParams.get('minAmount') || '';
     const maxAmount = searchParams.get('maxAmount') || '';
     const rating = searchParams.get('rating') || '';
-    
-    // Calculate skip
     const skip = (page - 1) * limit;
 
-    // Connect to MongoDB
     const sessionsCollection = await DatabaseService.getCollection('sessions');
+    const usersCollection = await DatabaseService.getCollection('users');
+    const rx = (v: string) => ({ $regex: v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' });
+    // Users are referenced by their custom user_id; find the ids whose name/phone/email match.
+    const matchingUserIds = async (q: string, userType?: string) =>
+      (await usersCollection.find(
+        { ...(userType && { user_type: userType }), $or: [{ full_name: rx(q) }, { phone_number: rx(q) }, { email_address: rx(q) }, { user_id: q }] },
+        { projection: { user_id: 1 } },
+      ).limit(500).toArray()).map(u => u.user_id as string);
 
-    // Build MongoDB query
-    const mongoQuery: Record<string, unknown> = {};
-    
-    if (sessionType) {
-      mongoQuery.session_type = sessionType;
-    }
-    
-    if (status) {
-      mongoQuery.status = status;
-    }
-    
+    const and: Record<string, unknown>[] = [];
+    if (sessionType) and.push({ session_type: { $in: SESSION_TYPES[sessionType] || [sessionType] } });
+    if (status) and.push({ status });
     if (search) {
-      mongoQuery.$or = [
-        { user_id: { $regex: search, $options: 'i' } },
-        { astrologer_id: { $regex: search, $options: 'i' } },
-        { _id: { $regex: search, $options: 'i' } }
-      ];
+      const ids = await matchingUserIds(search);
+      and.push({ $or: [
+        { session_id: rx(search) },
+        ...(ObjectId.isValid(search) ? [{ _id: new ObjectId(search) }] : []),
+        { user_id: { $in: ids } },
+        { astrologer_id: { $in: ids } },
+      ] });
     }
-
-    // Additional filters
-    if (astrologer) {
-      mongoQuery.astrologer_id = { $regex: astrologer, $options: 'i' };
-    }
-
-    // Date range filter
+    if (astrologer) and.push({ astrologer_id: { $in: await matchingUserIds(astrologer, 'astrologer') } });
     if (fromDate || toDate) {
       const dateQuery: Record<string, Date> = {};
-      if (fromDate) {
-        dateQuery.$gte = new Date(fromDate);
-      }
+      if (fromDate) dateQuery.$gte = new Date(fromDate);
       if (toDate) {
-        // Add one day to include the entire toDate
         const endDate = new Date(toDate);
-        endDate.setDate(endDate.getDate() + 1);
+        endDate.setDate(endDate.getDate() + 1); // include the whole toDate
         dateQuery.$lt = endDate;
       }
-      mongoQuery.created_at = dateQuery;
+      and.push({ created_at: dateQuery });
     }
-
-    // Amount range filter
     if (minAmount || maxAmount) {
       const amountQuery: Record<string, number> = {};
-      if (minAmount) {
-        amountQuery.$gte = parseFloat(minAmount);
-      }
-      if (maxAmount) {
-        amountQuery.$lte = parseFloat(maxAmount);
-      }
-      mongoQuery.total_amount = amountQuery;
+      if (minAmount) amountQuery.$gte = parseFloat(minAmount);
+      if (maxAmount) amountQuery.$lte = parseFloat(maxAmount);
+      and.push({ total_amount: amountQuery });
     }
-
-    // Rating filter (minimum rating)
     if (rating) {
-      mongoQuery.customer_rating = { $gte: parseInt(rating) };
+      const r = { $gte: parseInt(rating) };
+      and.push({ $or: [{ customer_rating: r }, { call_quality_rating: r }] });
     }
+    const mongoQuery = and.length ? { $and: and } : {};
 
-    // Get total count for pagination
-    const totalCount = await sessionsCollection.countDocuments(mongoQuery);
+    const [totalCount, sessions] = await Promise.all([
+      sessionsCollection.countDocuments(mongoQuery),
+      sessionsCollection.find(mongoQuery).sort({ created_at: -1 }).skip(skip).limit(limit).toArray(),
+    ]);
 
-    // Fetch sessions with pagination
-    const sessions = await sessionsCollection
-      .find(mongoQuery)
-      .sort({ created_at: -1 })
-      .skip(skip)
-      .limit(limit)
-      .toArray();
-    // Convert MongoDB documents to proper format
-    const formattedSessions = sessions.map(session => ({
-      ...session,
-      _id: session._id.toString(),
-      user_id: session.user_id ? session.user_id.toString() : session.user_id,
-      astrologer_id: session.astrologer_id ? session.astrologer_id.toString() : session.astrologer_id,
-      start_time: session.start_time ? session.start_time.toISOString() : session.start_time,
-      end_time: session.end_time ? session.end_time.toISOString() : session.end_time,
-      created_at: session.created_at ? session.created_at.toISOString() : session.created_at,
-      updated_at: session.updated_at ? session.updated_at.toISOString() : session.updated_at
-    }));
+    // Join customer/astrologer names and (for chat) message counts for this page only.
+    const userIds = [...new Set(sessions.flatMap(s => [s.user_id, s.astrologer_id]).filter(Boolean))];
+    const users = userIds.length ? await usersCollection.find(
+      { user_id: { $in: userIds } }, { projection: { user_id: 1, full_name: 1, phone_number: 1, email_address: 1 } },
+    ).toArray() : [];
+    const byId = new Map(users.map(u => [u.user_id as string, u]));
+    const chatIds = sessions.filter(s => s.session_type === 'chat').map(s => s._id.toString());
+    const counts = chatIds.length ? await (await DatabaseService.getCollection('chat_messages')).aggregate([
+      // socket messages carry chat_session_id, REST messages session_id
+      { $match: { $or: [{ chat_session_id: { $in: chatIds } }, { session_id: { $in: chatIds } }] } },
+      { $group: { _id: { $ifNull: ['$chat_session_id', '$session_id'] }, n: { $sum: 1 } } },
+    ]).toArray() : [];
+    const msgCount = new Map(counts.map(c => [c._id as string, c.n as number]));
+    const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : d);
 
-    // Calculate pagination info
+    const formattedSessions = sessions.map(session => {
+      const c = byId.get(session.user_id);
+      const a = byId.get(session.astrologer_id);
+      return {
+        ...session,
+        _id: session._id.toString(),
+        user_id: session.user_id ? session.user_id.toString() : session.user_id,
+        astrologer_id: session.astrologer_id ? session.astrologer_id.toString() : session.astrologer_id,
+        customer_name: c?.full_name || null,
+        customer_phone: c?.phone_number || c?.email_address || null,
+        astrologer_name: a?.full_name || null,
+        astrologer_phone: a?.phone_number || a?.email_address || null,
+        message_count: session.session_type === 'chat' ? msgCount.get(session._id.toString()) || 0 : undefined,
+        start_time: iso(session.start_time),
+        end_time: iso(session.end_time ?? session.ended_at),
+        last_message_time: iso(session.last_message_time),
+        created_at: iso(session.created_at),
+        updated_at: iso(session.updated_at),
+      };
+    });
+
     const totalPages = Math.ceil(totalCount / limit);
-    const hasNextPage = page < totalPages;
-    const hasPrevPage = page > 1;
-
     return NextResponse.json({
       success: true,
       data: {
         sessions: formattedSessions,
-        pagination: {
-          currentPage: page,
-          totalPages,
-          totalCount,
-          limit,
-          hasNextPage,
-          hasPrevPage
-        }
-      }
+        pagination: { currentPage: page, totalPages, totalCount, limit, hasNextPage: page < totalPages, hasPrevPage: page > 1 },
+      },
     });
 
   } catch(error) {
@@ -384,7 +376,7 @@ export async function DELETE(request: NextRequest) {
 
     try {
       const { payload } = await jwtVerify(token, JWT_SECRET);
-      if (payload.user_type !== 'administrator') {
+      if (!['administrator', 'admin', 'manager'].includes(String(payload.user_type))) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
     } catch {

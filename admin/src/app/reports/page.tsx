@@ -1,882 +1,218 @@
-/**
- * Main Reports Dashboard Page - App Performance and Error Monitoring
- */
-
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Header from '@/components/admin/Header';
-import Sidebar from '@/components/admin/Sidebar';
-import { getCSRFToken } from '@/lib/csrf';
+// App performance & error monitoring (data: /api/reports/summary, /api/reports/errors).
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import AdminLayout from '@/components/admin/AdminLayout';
+import {
+  Hero, SectionHeader, MiniStats, Card, DataTable, Pager, Button, Tag, Drawer, KV, Empty, Spinner,
+  toast, fmtDate, type Column, type Tone,
+} from '@/components/ds';
+import { api } from '@/lib/admin-api';
 
-interface ErrorSummary {
-  total_errors: number;
-  unresolved_errors: number;
-  critical_errors: number;
-  errors_today: number;
-  top_error_types: Array<{
-    error_type: string;
-    count: number;
-    percentage: number;
-  }>;
-  error_trends: Array<{
-    date: string;
-    count: number;
-  }>;
-}
-
-interface PerformanceSummary {
-  avg_response_time: number;
-  error_rate: number;
-  peak_users: number;
-  current_active_users: number;
-  app_crashes_today: number;
-  api_calls_today: number;
-}
-
-interface RealtimeStats {
-  total_customers: number;
-  total_astrologers: number;
-  online_customers: number;
-  online_astrologers: number;
-  active_sessions: number;
-  active_calls: number;
-}
-
-interface AppError {
-  _id: string;
-  user_id?: string;
-  user_type?: string;
-  error_type: string;
-  error_message: string;
-  severity: string;
-  platform?: string;
-  screen_name?: string;
-  resolved: boolean;
-  created_at: string;
-}
-
-interface ReportsData {
-  errors: ErrorSummary;
-  performance: PerformanceSummary;
-  realtime: RealtimeStats;
+type Summary = {
+  errors: {
+    total_errors: number; unresolved_errors: number; critical_errors: number; errors_today: number;
+    top_error_types: { error_type: string; count: number; percentage: number }[];
+    error_trends: { date: string; count: number }[];
+  };
+  performance: { avg_response_time: number; error_rate: number; peak_users: number; current_active_users: number; app_crashes_today: number; api_calls_today: number };
+  realtime: { total_customers: number; total_astrologers: number; online_customers: number; online_astrologers: number; active_sessions: number; active_calls: number };
   generated_at: string;
-}
+};
+type AppError = {
+  _id: string; user_id?: string; user_type?: string; error_type: string; error_message: string; severity: string;
+  platform?: string; screen_name?: string; resolved: boolean; created_at: string; technical_details?: string; stack_trace?: string;
+  user_agent?: string; app_version?: string; context?: string; resolved_by?: string; resolved_at?: string; resolution_notes?: string;
+};
+type ErrorsRes = { data: { errors: AppError[]; total: number; totalPages: number } };
+
+const SEVERITY_TONE: Record<string, Tone> = { critical: 'danger', high: 'warning', medium: 'info', low: 'success' };
+const TYPE_TONE: Record<string, Tone> = { network: 'warning', authentication: 'info', payment: 'danger', crash: 'danger', server: 'danger' };
+const n = (v?: number) => (v ?? 0).toLocaleString('en-IN');
+const PAGE = 20;
+const ResolvedTag = ({ resolved }: { resolved: boolean }) => <Tag tone={resolved ? 'success' : 'warning'} dot>{resolved ? 'Resolved' : 'Pending'}</Tag>;
 
 export default function ReportsPage() {
-  const [reportsData, setReportsData] = useState<ReportsData | null>(null);
-  const [recentErrors, setRecentErrors] = useState<AppError[]>([]);
-  const [detailedLogs, setDetailedLogs] = useState<AppError[]>([]);
+  const [data, setData] = useState<Summary | null>(null);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [logsLoading, setLogsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // const [lastUpdated, setLastUpdated] = useState<string>('');
-  const [showDetailedLogs, setShowDetailedLogs] = useState(false);
+  const [logs, setLogs] = useState<AppError[]>([]);
+  const [logsLoading, setLogsLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [logMeta, setLogMeta] = useState({ total: 0, totalPages: 1 });
+  const [view, setView] = useState<AppError | null>(null);
+  const [resolving, setResolving] = useState<string | null>(null);
 
-  // Fetch reports data
-  const fetchReportsData = async () => {
-    try {
-      setLoading(true);
-      const response = await fetch('/api/reports/summary');
-      
-      if (!response.ok) {
-        throw new Error('Failed to fetch reports data');
-      }
-
-      const result = await response.json();
-      if (result.success) {
-        setReportsData(result.data);
-        setError(null);
-        // setLastUpdated(new Date().toLocaleTimeString());
-      } else {
-        throw new Error(result.error || 'Unknown error occurred');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error occurred');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Fetch recent errors
-  const fetchRecentErrors = async () => {
-    try {
-      const response = await fetch('/api/reports/errors?limit=10');
-      
-      if (response.ok) {
-        const result = await response.json();
-        if (result.success) {
-          setRecentErrors(result.data.errors);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to fetch recent errors:', err);
-    }
-  };
-
-  // Fetch detailed error logs
-  const fetchDetailedLogs = async (limit = 50) => {
-    try {
-      setLogsLoading(true);
-      const response = await fetch(`/api/reports/errors?limit=${limit}&detailed=true`);
-      
-      if (response.ok) {
-        const result = await response.json();
-        if (result.success) {
-          setDetailedLogs(result.data.errors);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to fetch detailed logs:', err);
-    } finally {
-      setLogsLoading(false);
-    }
-  };
-
-  // Resolve error
-  const resolveError = async (errorId: string) => {
-    try {
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const response = await fetch('/api/reports/errors', {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify({
-          error_id: errorId,
-          action: 'resolve',
-          resolved_by: 'admin',
-          notes: 'Resolved from admin panel'
-        })
-      });
-
-      if (response.ok) {
-        // Refresh the data
-        fetchReportsData();
-        fetchRecentErrors();
-        if (showDetailedLogs) {
-          fetchDetailedLogs();
-        }
-      }
-    } catch (err) {
-      console.error('Failed to resolve error:', err);
-    }
-  };
-
-  // Initial data load
-  useEffect(() => {
-    // Remove the bg-light class for dashboard
-    document.body.className = '';
-    
-    fetchReportsData();
-    fetchRecentErrors();
+  const loadSummary = useCallback(async () => {
+    setLoading(true);
+    try { setData((await api<{ data: Summary }>('/api/reports/summary')).data); setError(''); }
+    catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
   }, []);
 
-  // Auto-refresh every 30 seconds
-  useEffect(() => {
-    const interval = setInterval(() => {
-      fetchReportsData();
-      fetchRecentErrors();
-    }, 30000);
-
-    return () => clearInterval(interval);
+  const loadLogs = useCallback(async (p: number) => {
+    setLogsLoading(true);
+    try {
+      const r = await api<ErrorsRes>(`/api/reports/errors?page=${p}&limit=${PAGE}`);
+      setLogs(r.data.errors);
+      setLogMeta({ total: r.data.total, totalPages: r.data.totalPages || 1 });
+    } catch (e) { toast.err((e as Error).message); }
+    finally { setLogsLoading(false); }
   }, []);
 
-  if (loading && !reportsData) {
-    return (
-      <div className="dashboard-main-wrapper">
-        <Header />
-        <Sidebar />
-        
-        {/* Loading Content */}
-        <div className="dashboard-wrapper">
-          <div className="dashboard-ecommerce">
-            <div className="container-fluid dashboard-content">
-              {/* Page Header */}
-              <div className="row">
-                <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                  <div className="page-header">
-                    <h2 className="pageheader-title">App Performance & Error Reports</h2>
-                    <p className="pageheader-text">Real-time monitoring and analytics</p>
-                    <div className="page-breadcrumb">
-                      <nav aria-label="breadcrumb">
-                        <ol className="breadcrumb">
-                          <li className="breadcrumb-item"><a href="/dashboard" className="breadcrumb-link">Dashboard</a></li>
-                          <li className="breadcrumb-item active" aria-current="page">Reports</li>
-                        </ol>
-                      </nav>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              
-              <div className="text-center mt-5">
-                <i className="fa fa-circle-notch fa-spin fa-2x text-primary"></i>
-                <p className="mt-2">Loading reports data...</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const refreshAll = useCallback(() => { loadSummary(); loadLogs(page); }, [loadSummary, loadLogs, page]);
 
-  if (error) {
+  useEffect(() => { loadSummary(); }, [loadSummary]);
+  useEffect(() => { loadLogs(page); }, [loadLogs, page]);
+  // Auto-refresh every 30 seconds (as before).
+  useEffect(() => { const t = setInterval(refreshAll, 30000); return () => clearInterval(t); }, [refreshAll]);
+
+  const resolve = async (e: AppError) => {
+    setResolving(e._id);
+    try {
+      await api('/api/reports/errors', { method: 'PATCH', body: { error_id: e._id, action: 'resolve', resolved_by: 'admin', notes: 'Resolved from admin panel' } });
+      toast.ok('Error marked as resolved');
+      if (view?._id === e._id) setView({ ...e, resolved: true });
+      refreshAll();
+    } catch (err) { toast.err((err as Error).message); }
+    finally { setResolving(null); }
+  };
+
+  const r = data?.realtime;
+  const p = data?.performance;
+  const er = data?.errors;
+
+  const columns: Column<AppError>[] = [
+    { key: 'time', header: 'Time', render: e => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(e.created_at, true)}</span> },
+    { key: 'type', header: 'Type', render: e => <Tag tone={TYPE_TONE[e.error_type] ?? 'neutral'}>{e.error_type}</Tag> },
+    { key: 'sev', header: 'Severity', render: e => <Tag tone={SEVERITY_TONE[e.severity] ?? 'neutral'} dot>{e.severity}</Tag> },
+    { key: 'msg', header: 'Message', render: e => <span title={e.error_message} style={{ display: 'block', maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.error_message}</span> },
+    { key: 'where', header: 'Platform · Screen', render: e => <span className="ds-muted">{e.platform || 'web'} · {e.screen_name || '—'}</span> },
+    { key: 'user', header: 'User', render: e => <span className="ds-muted" title={e.user_id}>{e.user_type || '—'}{e.user_id ? ` · ${e.user_id.slice(0, 8)}…` : ''}</span> },
+    { key: 'status', header: 'Status', render: e => <ResolvedTag resolved={e.resolved} /> },
+    { key: 'act', header: '', align: 'right', render: e => (e.resolved ? null : (
+      <span onClick={ev => ev.stopPropagation()}>
+        <Button variant="success" size="sm" loading={resolving === e._id} onClick={() => resolve(e)}>Resolve</Button>
+      </span>
+    )) },
+  ];
+
+  if (error && !data) {
     return (
-      <div className="dashboard-main-wrapper">
-        <Header />
-        <Sidebar />
-        
-        {/* Error Content */}
-        <div className="dashboard-wrapper">
-          <div className="dashboard-ecommerce">
-            <div className="container-fluid dashboard-content">
-              {/* Page Header */}
-              <div className="row">
-                <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                  <div className="page-header">
-                    <h2 className="pageheader-title">App Performance & Error Reports</h2>
-                    <p className="pageheader-text">Real-time monitoring and analytics</p>
-                    <div className="page-breadcrumb">
-                      <nav aria-label="breadcrumb">
-                        <ol className="breadcrumb">
-                          <li className="breadcrumb-item"><a href="/dashboard" className="breadcrumb-link">Dashboard</a></li>
-                          <li className="breadcrumb-item active" aria-current="page">Reports</li>
-                        </ol>
-                      </nav>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              
-              <div className="alert alert-danger mt-3" role="alert">
-                <h4 className="alert-heading">Error!</h4>
-                <p>{error}</p>
-                <hr />
-                <button className="btn btn-primary" onClick={fetchReportsData}>
-                  Retry
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <AdminLayout pageTitle="Reports">
+        <Card><Empty icon="⚠️" title="Could not load reports" text={error} action={<Button onClick={loadSummary}>Retry</Button>} /></Card>
+      </AdminLayout>
     );
   }
 
   return (
-    <div className="dashboard-main-wrapper">
-      <Header />
-      <Sidebar />
-      
-      {/* Reports Content */}
-      <div className="dashboard-wrapper">
-        <div className="dashboard-ecommerce">
-          <div className="container-fluid dashboard-content">
-            {/* Page Header */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="page-header">
-                  <h2 className="pageheader-title">App Performance & Error Reports</h2>
-                  <p className="pageheader-text">Real-time monitoring and analytics</p>
-                  <div className="page-breadcrumb">
-                    <nav aria-label="breadcrumb">
-                      <ol className="breadcrumb">
-                        <li className="breadcrumb-item">
-                          <a href="/dashboard" className="breadcrumb-link">Dashboard</a>
-                        </li>
-                        <li className="breadcrumb-item active" aria-current="page">Reports</li>
-                      </ol>
-                    </nav>
-                  </div>
-                </div>
-              </div>
-            </div>
+    <AdminLayout pageTitle="Reports">
+      <div className="ds-stack">
+        <Hero
+          title="App Performance & Error Reports"
+          subtitle="Real-time monitoring of users, sessions, app performance and reported errors. Auto-refreshes every 30 seconds."
+          kicker={data ? `Live · updated ${new Date(data.generated_at).toLocaleTimeString('en-IN')}` : 'Live · loading…'}
+          stats={[
+            { label: 'Total customers', value: r ? n(r.total_customers) : '—', icon: '👥', note: r ? `${n(r.online_customers)} online` : undefined },
+            { label: 'Total astrologers', value: r ? n(r.total_astrologers) : '—', icon: '♉', note: r ? `${n(r.online_astrologers)} online` : undefined },
+            { label: 'Active sessions', value: r ? n(r.active_sessions) : '—', icon: '💬' },
+            { label: 'Active calls', value: r ? n(r.active_calls) : '—', icon: '📞' },
+          ]}
+        />
 
-            {/* Real-time User Statistics */}
-            <div className="ecommerce-widget">
-              <div className="row">
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Total Customers</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold">{reportsData?.realtime.total_customers.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-primary">
-                          <i className="fas fa-users fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Total Astrologers</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold">{reportsData?.realtime.total_astrologers.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-primary">
-                          <i className="fas fa-star fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Online Customers</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-success">{reportsData?.realtime.online_customers.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-success">
-                          <i className="fas fa-circle fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Online Astrologers</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-success">{reportsData?.realtime.online_astrologers.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-success">
-                          <i className="fas fa-dot-circle fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <SectionHeader icon="📈" title="App health" subtitle="Performance metrics reported by the apps today and over the last 24 hours"
+          actions={<Button variant="ghost" icon="↻" loading={loading} onClick={refreshAll}>Refresh all data</Button>} />
 
-            {/* Activity & Performance Stats */}
-            <div className="ecommerce-widget">
-              <div className="row">
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Active Sessions</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-info">{reportsData?.realtime.active_sessions.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-info">
-                          <i className="fas fa-comments fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Active Calls</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-info">{reportsData?.realtime.active_calls.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-info">
-                          <i className="fas fa-phone fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">API Calls Today</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-warning">{reportsData?.performance.api_calls_today.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-warning">
-                          <i className="fas fa-exchange-alt fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Current Active Users</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-primary">{reportsData?.performance.current_active_users.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-primary">
-                          <i className="fas fa-user-clock fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <MiniStats items={[
+          { label: 'API calls today', value: p ? n(p.api_calls_today) : '—', icon: '🔁' },
+          { label: 'Active users now', value: p ? n(p.current_active_users) : '—', icon: '🟢' },
+          { label: 'Peak users (24h)', value: p ? n(p.peak_users) : '—', icon: '📊' },
+          { label: 'Avg response time', value: p ? `${p.avg_response_time} ms` : '—', icon: '⏱' },
+          { label: 'Error rate', value: p ? `${p.error_rate}%` : '—', icon: '％' },
+          { label: 'App crashes today', value: p ? n(p.app_crashes_today) : '—', icon: '💥' },
+        ]} />
 
-            {/* Error Statistics */}
-            <div className="ecommerce-widget">
-              <div className="row">
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Total Errors</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold">{reportsData?.errors.total_errors.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-secondary">
-                          <i className="fas fa-exclamation-triangle fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Unresolved Errors</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-warning">{reportsData?.errors.unresolved_errors.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-warning">
-                          <i className="fas fa-clock fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Critical Errors</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-danger">{reportsData?.errors.critical_errors.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-danger">
-                          <i className="fas fa-times-circle fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Errors Today</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-info">{reportsData?.errors.errors_today.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-info">
-                          <i className="fas fa-calendar-day fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <SectionHeader icon="🐞" title="Errors" subtitle="Errors reported by the mobile apps and website" />
+        <MiniStats items={[
+          { label: 'Total errors', value: er ? n(er.total_errors) : '—', icon: '⚠️' },
+          { label: 'Unresolved', value: er ? n(er.unresolved_errors) : '—', icon: '⏳' },
+          { label: 'Critical', value: er ? n(er.critical_errors) : '—', icon: '⛔' },
+          { label: 'Errors today', value: er ? n(er.errors_today) : '—', icon: '📅' },
+        ]} />
 
-            {/* Performance Metrics */}
-            <div className="ecommerce-widget">
-              <div className="row">
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Avg Response Time</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-success">{reportsData?.performance.avg_response_time || 0}ms</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-success">
-                          <i className="fas fa-tachometer-alt fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Error Rate</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-warning">{reportsData?.performance.error_rate || 0}%</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-warning">
-                          <i className="fas fa-percentage fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Peak Users (24h)</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-info">{reportsData?.performance.peak_users.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-info">
-                          <i className="fas fa-chart-line fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-primary shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">App Crashes Today</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold text-danger">{reportsData?.performance.app_crashes_today.toLocaleString() || '0'}</h1>
-                        </div>
-                        <div className="metric-label align-self-center text-danger">
-                          <i className="fas fa-bug fa-2x"></i>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Top Error Types */}
-            <div className="row">
-        <div className="col-xl-6 col-lg-6 col-md-12 col-sm-12 col-12 mb-4">
-          <div className="card shadow-sm h-100">
-            <h5 className="card-header">Top Error Types</h5>
-            <div className="card-body">
-              {reportsData?.errors.top_error_types.length ? (
-                <div className="table-responsive">
-                  <table className="table table-striped">
-                    <thead>
-                      <tr>
-                        <th>Error Type</th>
-                        <th>Count</th>
-                        <th>Percentage</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reportsData.errors.top_error_types.map((errorType, index) => (
-                        <tr key={index}>
-                          <td>
-                            <span className={`badge badge-${
-                              errorType.error_type === 'critical' ? 'danger' : 
-                              errorType.error_type === 'network' ? 'warning' : 
-                              errorType.error_type === 'authentication' ? 'info' : 'secondary'
-                            }`}>
-                              {errorType.error_type}
-                            </span>
-                          </td>
-                          <td>{errorType.count}</td>
-                          <td>{errorType.percentage}%</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-muted">No error data available</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Recent Errors */}
-        <div className="col-xl-6 col-lg-6 col-md-12 col-sm-12 col-12 mb-4">
-          <div className="card shadow-sm h-100">
-            <h5 className="card-header">Recent Errors</h5>
-            <div className="card-body">
-              {recentErrors.length ? (
-                <div className="table-responsive">
-                  <table className="table table-striped">
-                    <thead>
-                      <tr>
-                        <th>Type</th>
-                        <th>Message</th>
-                        <th>Severity</th>
-                        <th>Time</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recentErrors.slice(0, 5).map((error) => (
-                        <tr key={error._id}>
-                          <td>
-                            <span className={`badge badge-${
-                              error.error_type === 'network' ? 'warning' : 
-                              error.error_type === 'authentication' ? 'info' : 
-                              error.error_type === 'payment' ? 'danger' : 'secondary'
-                            }`}>
-                              {error.error_type}
-                            </span>
-                          </td>
-                          <td className="text-truncate" style={{maxWidth: '150px'}}>
-                            {error.error_message}
-                          </td>
-                          <td>
-                            <span className={`badge badge-${
-                              error.severity === 'critical' ? 'danger' : 
-                              error.severity === 'high' ? 'warning' : 
-                              error.severity === 'medium' ? 'info' : 'success'
-                            }`}>
-                              {error.severity}
-                            </span>
-                          </td>
-                          <td>{new Date(error.created_at).toLocaleTimeString()}</td>
-                          <td>
-                            {!error.resolved ? (
-                              <button 
-                                className="btn btn-sm btn-outline-success"
-                                onClick={() => resolveError(error._id)}
-                              >
-                                Resolve
-                              </button>
-                            ) : (
-                              <span className="badge badge-success">Resolved</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-muted">No recent errors</p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-            {/* Detailed Error Logs Section */}
-            <div className="row">
-        <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12 mb-4">
-          <div className="card shadow-sm">
-            <div className="card-header d-flex justify-content-between align-items-center flex-wrap">
-              <h5 className="mb-2 mb-md-0">Detailed Error Logs</h5>
-              <div className="d-flex flex-wrap">
-                <button 
-                  className={`btn btn-outline-primary btn-sm mr-2 mb-2 mb-md-0 ${logsLoading ? 'disabled' : ''}`}
-                  onClick={() => {
-                    setShowDetailedLogs(!showDetailedLogs);
-                    if (!showDetailedLogs && detailedLogs.length === 0) {
-                      fetchDetailedLogs();
-                    }
-                  }}
-                  disabled={logsLoading}
-                >
-                  {showDetailedLogs ? 'Hide Logs' : 'Show Detailed Logs'}
-                </button>
-                {showDetailedLogs && (
-                  <button 
-                    className={`btn btn-outline-secondary btn-sm mb-2 mb-md-0 ${logsLoading ? 'disabled' : ''}`}
-                    onClick={() => fetchDetailedLogs()}
-                    disabled={logsLoading}
-                  >
-                    {logsLoading ? (
-                      <>
-                        <i className="fa fa-circle-notch fa-spin mr-1"></i>
-                        Loading...
-                      </>
-                    ) : (
-                      <>
-                        <i className="fas fa-refresh mr-1"></i>
-                        Refresh Logs
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
-            
-            {showDetailedLogs && (
-              <div className="card-body p-0">
-                {logsLoading ? (
-                  <div className="text-center p-4">
-                    <i className="fa fa-circle-notch fa-spin fa-2x text-primary"></i>
-                    <p className="mt-2">Loading detailed error logs...</p>
-                  </div>
-                ) : detailedLogs.length > 0 ? (
-                  <div className="table-responsive">
-                    <table className="table table-striped table-hover">
-                      <thead className="thead-light">
-                        <tr>
-                          <th style={{minWidth: '80px'}}>Time</th>
-                          <th style={{minWidth: '100px'}} className="d-none d-md-table-cell">User</th>
-                          <th style={{minWidth: '100px'}}>Type</th>
-                          <th style={{minWidth: '120px'}}>Severity</th>
-                          <th style={{minWidth: '200px'}}>Error Message</th>
-                          <th style={{minWidth: '100px'}} className="d-none d-lg-table-cell">Platform</th>
-                          <th style={{minWidth: '120px'}} className="d-none d-lg-table-cell">Screen</th>
-                          <th style={{minWidth: '100px'}} className="d-none d-sm-table-cell">Status</th>
-                          <th style={{minWidth: '100px'}}>Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {detailedLogs.map((log) => (
-                          <tr key={log._id} className={log.resolved ? 'table-success' : ''}>
-                            <td>
-                              <small>
-                                {new Date(log.created_at).toLocaleString('en-IN', {
-                                  year: '2-digit',
-                                  month: 'short',
-                                  day: 'numeric',
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })}
-                              </small>
-                            </td>
-                            <td className="d-none d-md-table-cell">
-                              <div>
-                                <small className="text-muted">{log.user_type || 'N/A'}</small>
-                                <br />
-                                <small className="text-truncate" style={{maxWidth: '80px', display: 'block'}} title={log.user_id || 'N/A'}>
-                                  {log.user_id ? log.user_id.substring(0, 8) + '...' : 'N/A'}
-                                </small>
-                              </div>
-                            </td>
-                            <td>
-                              <span className={`badge badge-${
-                                log.error_type === 'network' ? 'warning' : 
-                                log.error_type === 'authentication' ? 'info' : 
-                                log.error_type === 'payment' ? 'danger' :
-                                log.error_type === 'crash' ? 'dark' : 'secondary'
-                              }`}>
-                                {log.error_type}
-                              </span>
-                            </td>
-                            <td>
-                              <span className={`badge badge-pill badge-${
-                                log.severity === 'critical' ? 'danger' : 
-                                log.severity === 'high' ? 'warning' : 
-                                log.severity === 'medium' ? 'info' : 
-                                log.severity === 'low' ? 'success' : 'secondary'
-                              }`}>
-                                {log.severity}
-                              </span>
-                            </td>
-                            <td>
-                              <div className="text-truncate" style={{maxWidth: '200px'}} title={log.error_message}>
-                                <small>{log.error_message}</small>
-                                <div className="d-block d-lg-none">
-                                  <small className="text-muted">
-                                    {log.platform || 'Web'} • {log.screen_name || 'N/A'}
-                                  </small>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="d-none d-lg-table-cell">
-                              <span className={`badge badge-outline-${log.platform === 'ios' ? 'primary' : log.platform === 'android' ? 'success' : 'secondary'}`}>
-                                {log.platform || 'Web'}
-                              </span>
-                            </td>
-                            <td className="d-none d-lg-table-cell">
-                              <small className="text-muted">{log.screen_name || 'N/A'}</small>
-                            </td>
-                            <td className="d-none d-sm-table-cell">
-                              {log.resolved ? (
-                                <span className="badge badge-success">
-                                  <i className="fas fa-check mr-1"></i>
-                                  <span className="d-none d-md-inline">Resolved</span>
-                                </span>
-                              ) : (
-                                <span className="badge badge-warning">
-                                  <i className="fas fa-exclamation-triangle mr-1"></i>
-                                  <span className="d-none d-md-inline">Pending</span>
-                                </span>
-                              )}
-                            </td>
-                            <td>
-                              {!log.resolved ? (
-                                <button 
-                                  className="btn btn-sm btn-outline-success"
-                                  onClick={() => resolveError(log._id)}
-                                  title="Mark as resolved"
-                                >
-                                  <i className="fas fa-check"></i>
-                                  <span className="d-none d-sm-inline ml-1">Resolve</span>
-                                </button>
-                              ) : (
-                                <span className="text-success">
-                                  <i className="fas fa-check-circle"></i>
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="text-center p-4">
-                    <i className="fas fa-inbox fa-3x text-muted mb-3"></i>
-                    <p className="text-muted">No error logs found</p>
-                  </div>
-                )}
+        <div className="ds-grid-2">
+          <Card title="Error trend" subtitle="Errors per day, last 7 days">
+            {!er ? <Spinner /> : er.error_trends.length === 0 ? <Empty icon="📉" title="No errors in the last 7 days" /> : (
+              <div style={{ width: '100%', height: 240 }}>
+                <ResponsiveContainer>
+                  <BarChart data={er.error_trends.map(t => ({ ...t, label: fmtDate(t.date).slice(0, 6) }))} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                    <CartesianGrid vertical={false} stroke="#e7e6f3" />
+                    <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={12} />
+                    <Tooltip cursor={{ fill: 'rgba(175,171,218,.25)' }} formatter={(v: number) => [v, 'Errors']} />
+                    <Bar dataKey="count" fill="#312e81" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             )}
-          </div>
+          </Card>
+          <Card title="Top error types" flush>
+            <DataTable rows={er?.top_error_types ?? []} rowKey={t => t.error_type} loading={!er}
+              empty={{ icon: '✅', title: 'No error data available' }}
+              columns={[
+                { key: 'type', header: 'Error type', render: t => <Tag tone={TYPE_TONE[t.error_type] ?? 'neutral'}>{t.error_type}</Tag> },
+                { key: 'count', header: 'Count', align: 'right', render: t => n(t.count) },
+                { key: 'pct', header: 'Share', render: t => (
+                  <span className="ds-row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                    <span style={{ flex: 1, minWidth: 60, height: 6, borderRadius: 3, background: 'var(--am-indigo-soft)' }} aria-hidden>
+                      <span style={{ display: 'block', height: '100%', width: `${Math.min(100, t.percentage)}%`, borderRadius: 3, background: '#F2B50B' }} />
+                    </span>
+                    <span className="ds-mono">{t.percentage}%</span>
+                  </span>
+                ) },
+              ]} />
+          </Card>
         </div>
+
+        <Card title="Error log" subtitle="Most recent first — click a row for full details" flush
+          actions={<Button variant="ghost" size="sm" icon="↻" loading={logsLoading} onClick={() => loadLogs(page)}>Refresh logs</Button>}>
+          <DataTable columns={columns} rows={logs} rowKey={e => e._id} loading={logsLoading} onRowClick={setView}
+            empty={{ icon: '📭', title: 'No error logs found', text: 'Errors reported by the apps will appear here.' }} />
+          <Pager page={page} totalPages={logMeta.totalPages} total={logMeta.total} onPage={setPage} />
+        </Card>
       </div>
 
-            {/* Refresh Button */}
-            <div className="row">
-        <div className="col-12 text-center">
-          <button 
-            className={`btn btn-primary ${loading ? 'disabled' : ''}`}
-            onClick={() => {
-              fetchReportsData();
-              fetchRecentErrors();
-              if (showDetailedLogs) {
-                fetchDetailedLogs();
-              }
-            }}
-            disabled={loading}
-          >
-            {loading ? (
-              <>
-                <i className="fa fa-circle-notch fa-spin mr-2"></i>
-                Refreshing...
-              </>
-            ) : (
-              <>
-                <i className="fas fa-sync-alt mr-2"></i>
-                Refresh All Data
-              </>
+      {view && (
+        <Drawer title="Error details" subtitle={fmtDate(view.created_at, true)} onClose={() => setView(null)}
+          headerExtra={<ResolvedTag resolved={view.resolved} />}
+          footer={view.resolved ? undefined : <><span className="ds-spacer" /><Button variant="success" loading={resolving === view._id} onClick={() => resolve(view)}>Mark as resolved</Button></>}>
+          <div className="ds-stack">
+            <Card>
+              <div className="ds-row" style={{ marginBottom: 10 }}>
+                <Tag tone={TYPE_TONE[view.error_type] ?? 'neutral'}>{view.error_type}</Tag>
+                <Tag tone={SEVERITY_TONE[view.severity] ?? 'neutral'} dot>{view.severity}</Tag>
+              </div>
+              <p style={{ margin: 0, fontSize: 14.5, color: 'var(--am-ink)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{view.error_message}</p>
+            </Card>
+            <Card title="Context">
+              <KV rows={[
+                ['Platform', view.platform || 'web'], ['Screen', view.screen_name || '—'], ['App version', view.app_version || '—'],
+                ['User', view.user_id ? `${view.user_type || 'user'} · ${view.user_id}` : '—'], ['Context', view.context || '—'],
+                ...(view.resolved ? [['Resolved', `${fmtDate(view.resolved_at, true)}${view.resolved_by ? ` by ${view.resolved_by}` : ''}`] as [string, string]] : []),
+                ...(view.resolution_notes ? [['Notes', view.resolution_notes] as [string, string]] : []),
+              ]} />
+            </Card>
+            {(view.technical_details || view.stack_trace || view.user_agent) && (
+              <Card title="Technical details">
+                {[view.technical_details, view.stack_trace, view.user_agent].filter(Boolean).map((t, i) => (
+                  <pre key={i} className="ds-mono" style={{ margin: i ? '10px 0 0' : 0, fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word', background: 'var(--am-page)', padding: 10, borderRadius: 8, maxHeight: 280, overflow: 'auto' }}>{t}</pre>
+                ))}
+              </Card>
             )}
-          </button>
-          <p className="text-muted mt-2">
-            <i className="fas fa-clock"></i> Auto-refreshes every 30 seconds
-          </p>
-        </div>
-      </div>
           </div>
-        </div>
-      </div>
-    </div>
+        </Drawer>
+      )}
+    </AdminLayout>
   );
 }

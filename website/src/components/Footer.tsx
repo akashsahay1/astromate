@@ -1,6 +1,6 @@
 import { Mail, Phone, MapPin, Youtube, Facebook, Twitter } from "lucide-react";
 import { Link } from "react-router-dom";
-import { SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
+import { CONTACT_EMAIL, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
 import { useT } from "@/hooks/useLang";
 import logoIconWhite from "@/assets/logo-icon-white.png";
 import logoTextWhite from "@/assets/logo-text-white.png";
@@ -115,7 +115,10 @@ const Footer = () => {
             <ul className="space-y-3">
               <li className="flex items-start gap-2 text-white/70 text-sm">
                 <Mail className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                <span>support@astromate.online</span>
+                <span className="space-y-1">
+                  <a href={`mailto:${SUPPORT_EMAIL}`} className="block hover:underline">{SUPPORT_EMAIL}</a>
+                  <a href={`mailto:${CONTACT_EMAIL}`} className="block hover:underline">{CONTACT_EMAIL}</a>
+                </span>
               </li>
               <li className="flex items-start gap-2 text-white/70 text-sm">
                 <Phone className="h-4 w-4 mt-0.5 flex-shrink-0" />

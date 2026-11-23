@@ -78,7 +78,7 @@ class UserApiService {
         if (chatRate != null) 'chat_rate': chatRate,
         if (videoRate != null) 'video_rate': videoRate,
         // Send bank details as a nested object for astrologers
-        if (role == UserRole.astrologer && 
+        if ((role == UserRole.astrologer || role == UserRole.pandit) &&
             accountHolderName != null && accountHolderName.isNotEmpty &&
             accountNumber != null && accountNumber.isNotEmpty &&
             bankName != null && bankName.isNotEmpty &&
@@ -129,7 +129,7 @@ class UserApiService {
         }
         
         // Add PAN card image if provided (for astrologers)
-        if (panCardImagePath != null && role == UserRole.astrologer) {
+        if (panCardImagePath != null && (role == UserRole.astrologer || role == UserRole.pandit)) {
           final fileName = panCardImagePath.split('/').last;
           formData.files.add(MapEntry(
             'pan_card_image',

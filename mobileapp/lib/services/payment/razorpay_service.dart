@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
+import '../../config/config.dart';
 import '../../config/payment_config.dart';
 import '../../models/user.dart';
 import '../api/user_api_service.dart';
@@ -64,6 +66,19 @@ class RazorpayService {
     _razorpay!.open(options);
   }
 
+  /// Tell the server the user abandoned this checkout (best effort; the server also expires stale orders).
+  Future<void> cancelOrder(String orderId, String token) async {
+    try {
+      await Dio().post(
+        '${await Config.baseUrl}/payments/razorpay/cancel',
+        data: {'order_id': orderId},
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+    } catch (e) {
+      debugPrint('Could not mark order $orderId cancelled: $e');
+    }
+  }
+
   /// Process wallet recharge payment
   Future<PaymentResult> processWalletRecharge({
     required BuildContext context,
@@ -124,6 +139,10 @@ class RazorpayService {
       });
 
       _razorpay!.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse response) {
+        // Checkout closed by the user: mark the order cancelled now so it doesn't sit as "Pending"
+        if ((response.message ?? '').toLowerCase().contains('cancel')) {
+          cancelOrder(orderId, token);
+        }
         _handlePaymentError(response, onError);
       });
 
@@ -138,6 +157,9 @@ class RazorpayService {
       return PaymentResult.processing();
     } catch (e) {
       debugPrint('❌ Failed to initialize payment: $e');
+      // Report through onError too: callers show a loading dialog and only close it from the callbacks
+      final message = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+      onError(PaymentFailureResponse(0, message, null));
       return PaymentResult.error('Failed to initialize payment: $e');
     }
   }

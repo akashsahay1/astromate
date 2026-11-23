@@ -1,3 +1,4 @@
+import '../../services/api/bookings_api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../common/themes/app_colors.dart';
@@ -61,13 +62,21 @@ class _EditProfessionalInfoScreenState
       final options = await _authService.getAstrologerOptions();
       _availableLanguages = options['languages'] ?? [];
       _availableSkills = options['skills'] ?? [];
+      if (_authService.currentUser?.isPandit == true) {
+        // Pandit "skills" are the pujas / mantra jaaps they perform, from the bookable catalogue
+        try {
+          final lists = await Future.wait([BookingsApi.services('puja'), BookingsApi.services('mantra')]);
+          final names = {for (final l in lists) ...l.map((x) => x.nameEn)}.toList();
+          if (names.isNotEmpty) _availableSkills = names;
+        } catch (_) {/* keep the generic list */}
+      }
 
       // Load user data
       final user = _authService.currentUser;
       if (user != null) {
         _bioController.text = user.bio ?? '';
         _selectedExperience = user.experienceYears;
-        _isAstrologer = user.isAstrologer == true;
+        _isAstrologer = user.isAstrologer || user.isPandit; // pandits share the expert profile rules
         _isAdminVerified = user.isAdminVerified;
 
         // Parse languages
@@ -694,11 +703,11 @@ class _EditProfessionalInfoScreenState
 
                     // Skills
                     _buildMultiSelectField(
-                      label: 'Skills (min 2)',
+                      label: _authService.currentUser?.isPandit == true ? 'Puja specialties (min 2)' : 'Skills (min 2)',
                       selectedItems: _selectedSkills,
                       onTap: () {
                         _showMultiSelectDropdown(
-                          title: 'Select Skills',
+                          title: _authService.currentUser?.isPandit == true ? 'Select puja specialties' : 'Select Skills',
                           items: _availableSkills,
                           selectedItems: _selectedSkills,
                           onSelectionChanged: (updatedSelection) {

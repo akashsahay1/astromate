@@ -118,7 +118,7 @@ const AstrologersPage = () => {
                   )}
                   <div className="absolute bottom-3 left-3 flex items-center gap-1 bg-black/60 text-white px-2 py-1 rounded-full text-sm">
                     <Star className="h-4 w-4 fill-rating text-rating" />
-                    {a.rating}
+                    {a.rating ? a.rating : t("New", "नया")}
                   </div>
                 </div>
 

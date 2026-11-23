@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { nextCode } from '@/lib/counters';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../lib/database';
 import { getAuthUser, unauthorized } from '../../../lib/security';
 import { generateOrderId } from '../../../lib/custom-id';
 import { markOrderPaid } from '../../../lib/orders';
+import { PUBLIC_PRODUCT_FILTER } from '@/lib/products';
 
 // Type definitions
 interface OrderItem {
@@ -12,6 +14,10 @@ interface OrderItem {
   price_at_time?: number; // Price at time of order (for historical accuracy)
   price?: number; // Legacy field for backwards compatibility
   total_price: number;
+  seller_id?: string | null;
+  fulfilment_status?: string;
+  tracking_number?: string;
+  courier?: string;
 }
 
 // Helper function to resolve media URL from media collection
@@ -57,13 +63,6 @@ async function resolveMediaUrl(request: NextRequest, mediaId: string | ObjectId 
   }
 }
 
-// Generate secure order number
-function generateOrderNumber(): string {
-  const timestamp = Date.now().toString();
-  const random = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
-  const randomChars = Math.random().toString(36).substring(2, 5).toUpperCase();
-  return `TA-${timestamp.slice(-6)}-${randomChars}-${random}`;
-}
 
 // GET - Get orders (user-specific or admin view)
 export async function GET(request: NextRequest) {
@@ -124,7 +123,9 @@ export async function GET(request: NextRequest) {
               total_price: item.total_price,
               category: product.category, // Current category
               product_image: productImageUrl,
-              is_available: product.is_active || false // Current availability
+              is_available: product.is_active || false, // Current availability
+              // seller-fulfilled items carry their own shipping progress
+              ...(item.seller_id && { fulfilment_status: item.fulfilment_status || 'pending', tracking_number: item.tracking_number || null, courier: item.courier || null }),
             };
           } else {
             // Product no longer exists, return with stored data only
@@ -243,7 +244,8 @@ export async function POST(request: NextRequest) {
       // Look up product by custom product_id, not MongoDB ObjectId
       const product = await productsCollection.findOne({ 
         product_id: item.product_id,
-        is_active: true 
+        is_active: true,
+        approval_status: PUBLIC_PRODUCT_FILTER.approval_status // unapproved seller products can't be bought
       });
 
       if (!product) {
@@ -271,7 +273,10 @@ export async function POST(request: NextRequest) {
         product_id: item.product_id, // This should be custom product_id like 'product_1756540783734_wxtlznqe'
         quantity: Number(item.quantity),
         price_at_time: Number(product.price), // Store price at time of order for historical accuracy
-        total_price: itemTotal
+        total_price: itemTotal,
+        product_name: product.name, // snapshot for the seller's order view
+        seller_id: product.seller_id || null, // null = platform product
+        ...(product.seller_id && { fulfilment_status: 'pending' }), // the seller packs/ships their own items
       });
     }
 
@@ -294,7 +299,7 @@ export async function POST(request: NextRequest) {
     const orderData = {
       order_id: generateOrderId(),
       user_id: user_id,
-      order_number: generateOrderNumber(),
+      order_number: await nextCode('ORD'), // ORD001… like the client design
       status: 'pending',
       payment_status: paymentStatus,
       payment_method: payment_method,

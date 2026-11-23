@@ -159,7 +159,7 @@ export async function POST(request: NextRequest) {
       // App logins are customer/astrologer only (send-otp blocks admin/manager too)
       otpRecord = await usersCollection.findOne({
         ...otpRecordQuery,
-        user_type: { $in: ['customer', 'astrologer'] }
+        user_type: { $in: ['customer', 'astrologer', 'pandit', 'merch'] }
       });
     } else {
       otpRecord = await usersCollection.findOne(otpRecordQuery);
@@ -183,7 +183,7 @@ export async function POST(request: NextRequest) {
           { country_code: cc, phone_number: local10 },
           { phone_number: { $in: phoneVariations } },
         ],
-        user_type: { $in: ['customer', 'astrologer'] }
+        user_type: { $in: ['customer', 'astrologer', 'pandit', 'merch'] }
       });
 
       console.log(`   - Result: ${otpRecord ? 'FOUND' : 'NOT FOUND'}`);
@@ -269,7 +269,7 @@ export async function POST(request: NextRequest) {
           // admin/manager records that share the phone number.
           realUser = await usersCollection.findOne({
             ...realUserQuery,
-            user_type: { $in: ['customer', 'astrologer'] }
+            user_type: { $in: ['customer', 'astrologer', 'pandit', 'merch'] }
           });
         } else {
           realUser = await usersCollection.findOne(realUserQuery);

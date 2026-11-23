@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../common/design/astro_design.dart';
+import '../../common/design/expert_list_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../common/themes/app_colors.dart';
 import '../../common/themes/text_styles.dart';
@@ -190,6 +192,7 @@ class _AstrologersCallScreenState extends State<AstrologersCallScreen> {
     if (_searchQuery.isNotEmpty) {
       filtered = filtered.where((astrologer) {
         return astrologer.fullName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+            astrologer.displayName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
                astrologer.skillsText.toLowerCase().contains(_searchQuery.toLowerCase()) ||
                astrologer.languagesText.toLowerCase().contains(_searchQuery.toLowerCase());
       }).toList();
@@ -222,7 +225,7 @@ class _AstrologersCallScreenState extends State<AstrologersCallScreen> {
     // Apply sorting - default to call rate for call screen
     switch (_currentSort) {
       case SortBy.name:
-        filtered.sort((a, b) => a.fullName.compareTo(b.fullName));
+        filtered.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
         break;
       case SortBy.callRate:
         filtered.sort((a, b) => a.callRate.compareTo(b.callRate));
@@ -242,26 +245,22 @@ class _AstrologersCallScreenState extends State<AstrologersCallScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Client design (Lovable routes/astrologers.index.tsx)
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 243, 245, 249),
-      appBar: AppBar(
-        title: Text('Call Astrologers', style: AppTextStyles.heading4.copyWith(color: AppColors.white)),
-        backgroundColor: AppColors.primary,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.tune, color: AppColors.white),
-            onPressed: _showAdvancedFilterDialog,
-          ),
-        ],
-      ),
+      backgroundColor: EX.bg,
       body: Column(
         children: [
-          _buildSearchBar(),
+          const ExpertListHeader(),
+          ExpertFilterBar(
+            title: 'Call with Astrologer',
+            filterLabel: _selectedSkills.isEmpty && _selectedLanguages.isEmpty ? 'All' : 'Filter',
+            searchController: _searchController,
+            onFilter: _showAdvancedFilterDialog,
+          ),
+          const ExpertQuestionBanner(),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: CircularProgressIndicator(color: AD.astro))
                 : _filteredAstrologers.isEmpty
                     ? _buildEmptyState()
                     : _buildAstrologersList(),
@@ -291,7 +290,7 @@ class _AstrologersCallScreenState extends State<AstrologersCallScreen> {
           hintStyle: TextStyle(color: AppColors.textSecondary),
           prefixIcon: const Icon(Icons.search, color: AppColors.textSecondary),
           suffixIcon: _searchController.text.isNotEmpty
-              ? IconButton(
+              ? IconButton(tooltip: 'Clear', 
                   icon: const Icon(Icons.clear),
                   onPressed: () {
                     _searchController.clear();
@@ -336,7 +335,7 @@ class _AstrologersCallScreenState extends State<AstrologersCallScreen> {
       onRefresh: () => _loadAstrologers(refresh: true),
       child: ListView.builder(
         controller: _scrollController,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         itemCount: _filteredAstrologers.length + (_getFooterItemCount()),
         itemBuilder: (context, index) {
           if (index == _filteredAstrologers.length) {
@@ -365,11 +364,13 @@ class _AstrologersCallScreenState extends State<AstrologersCallScreen> {
 
           final astrologer = _filteredAstrologers[index];
           return Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: AstrologerCallCard(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ExpertCard(
               astrologer: astrologer,
+              rate: astrologer.callRate,
+              actionLabel: 'Call',
               onTap: () => widget.onAstrologerTap(astrologer),
-              onStartCall: () => widget.onStartCall(astrologer),
+              onAction: () => widget.onStartCall(astrologer),
             ),
           );
         },

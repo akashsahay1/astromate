@@ -3,12 +3,12 @@ import { render } from '@testing-library/react'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import Header from '../../components/admin/Header'
 
-// Mock SweetAlert2
+// Stale: Header now uses the ds confirm(), not SweetAlert2 (package removed; virtual mock keeps this file loading)
 const mockSwal = {
   fire: jest.fn(),
   close: jest.fn(),
 }
-jest.mock('sweetalert2', () => mockSwal)
+jest.mock('sweetalert2', () => mockSwal, { virtual: true })
 
 // Mock next/navigation
 const mockRouter = {

@@ -572,7 +572,7 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
                   ],
                 ),
               ),
-              IconButton(
+              IconButton(tooltip: 'Close', 
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.close),
               ),
@@ -770,7 +770,7 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
                     : 'Search by astrologer name',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
+                    ? IconButton(tooltip: 'Clear', 
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();

@@ -49,6 +49,7 @@ class ProfileCompletionService extends ChangeNotifier {
   bool _isRatesComplete = false;
   bool _isBankDetailsComplete = false;
   bool _isAddressComplete = false;
+  bool _isBusinessInfoComplete = false;
 
   // Missing fields for each section
   List<String> _emailMissingFields = [];
@@ -62,7 +63,7 @@ class ProfileCompletionService extends ChangeNotifier {
   /// Update the service with new user data
   void updateUser(User? user) {
     _user = user;
-    if (user != null && user.role == UserRole.astrologer) {
+    if (user != null && (user.isAstrologer || user.isPandit || user.isMerch)) {
       _calculateCompletion();
     }
     notifyListeners();
@@ -77,7 +78,10 @@ class ProfileCompletionService extends ChangeNotifier {
     if (_user!.email == null || _user!.email!.isEmpty) {
       _emailMissingFields.add('Email address');
     }
-    if (_user!.emailVerified != true) {
+    if (_user!.isMerch) {
+      // sellers: the API needs an email and phone to contact them, not an OTP-verified email
+      if ((_user!.phone ?? '').isEmpty) _emailMissingFields.add('Phone number');
+    } else if (_user!.emailVerified != true) {
       _emailMissingFields.add('Email verification');
     }
     _isEmailVerified = _emailMissingFields.isEmpty;
@@ -103,7 +107,7 @@ class ProfileCompletionService extends ChangeNotifier {
     final hasAnyRate = (_user!.chatRate != null && _user!.chatRate! > 0) ||
         (_user!.callRate != null && _user!.callRate! > 0) ||
         (_user!.videoRate != null && _user!.videoRate! > 0);
-    if (!hasAnyRate) {
+    if (!hasAnyRate && !_user!.isPandit) { // pandits don't sell consultations
       _ratesMissingFields.add('At least one service rate');
     }
     _isRatesComplete = _ratesMissingFields.isEmpty;
@@ -122,7 +126,11 @@ class ProfileCompletionService extends ChangeNotifier {
     if (_user!.ifscCode == null || _user!.ifscCode!.isEmpty) {
       _bankMissingFields.add('IFSC code');
     }
+    if (_user!.isMerch && (_user!.panCardUrl ?? '').isEmpty) _bankMissingFields.add('PAN card image');
     _isBankDetailsComplete = _bankMissingFields.isEmpty;
+
+    // Seller business info (GST optional)
+    _isBusinessInfoComplete = (_user!.businessName ?? '').trim().isNotEmpty;
 
     // 5. Address Section (optional but recommended)
     _addressMissingFields = [];
@@ -140,7 +148,10 @@ class ProfileCompletionService extends ChangeNotifier {
 
   /// Get overall completion percentage (0-100)
   int get completionPercentage {
-    if (_user == null || _user!.role != UserRole.astrologer) return 100;
+    if (_user != null && _user!.isMerch) {
+      return 25 * [_isEmailVerified, _isBusinessInfoComplete, _isAddressComplete, _isBankDetailsComplete].where((b) => b).length;
+    }
+    if (_user == null || !(_user!.isAstrologer || _user!.isPandit)) return 100;
 
     // Weight each section
     // Email: 20%, Professional: 30%, Rates: 25%, Bank: 25%
@@ -155,7 +166,7 @@ class ProfileCompletionService extends ChangeNotifier {
 
   /// Check if profile is complete enough for approval
   bool get isProfileComplete {
-    if (_user == null || _user!.role != UserRole.astrologer) return true;
+    if (_user == null || !(_user!.isAstrologer || _user!.isPandit)) return true;
 
     // Already verified by admin - consider complete
     if (_user!.verificationStatus == VerificationStatus.verified) return true;
@@ -168,7 +179,7 @@ class ProfileCompletionService extends ChangeNotifier {
 
   /// Check if profile needs completion
   bool get needsProfileCompletion {
-    if (_user == null || _user!.role != UserRole.astrologer) return false;
+    if (_user == null || !(_user!.isAstrologer || _user!.isPandit)) return false;
 
     // Already verified - no need to complete
     if (_user!.verificationStatus == VerificationStatus.verified) return false;
@@ -178,7 +189,7 @@ class ProfileCompletionService extends ChangeNotifier {
 
   /// Get list of incomplete sections with details
   List<ProfileSection> get incompleteSections {
-    if (_user == null || _user!.role != UserRole.astrologer) return [];
+    if (_user == null || !(_user!.isAstrologer || _user!.isPandit)) return [];
 
     final sections = <ProfileSection>[];
 
@@ -204,7 +215,7 @@ class ProfileCompletionService extends ChangeNotifier {
       ));
     }
 
-    if (!_isRatesComplete) {
+    if (!_isRatesComplete && !(_user?.isPandit ?? false)) {
       sections.add(ProfileSection(
         id: 'rates',
         title: 'Session Rates',
@@ -231,7 +242,7 @@ class ProfileCompletionService extends ChangeNotifier {
 
   /// Get all sections with completion status
   List<ProfileSection> get allSections {
-    if (_user == null || _user!.role != UserRole.astrologer) return [];
+    if (_user == null || !(_user!.isAstrologer || _user!.isPandit)) return [];
 
     return [
       ProfileSection(
@@ -322,4 +333,5 @@ class ProfileCompletionService extends ChangeNotifier {
   bool get isRatesComplete => _isRatesComplete;
   bool get isBankDetailsComplete => _isBankDetailsComplete;
   bool get isAddressComplete => _isAddressComplete;
+  bool get isBusinessInfoComplete => _isBusinessInfoComplete;
 }

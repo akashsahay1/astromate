@@ -1,426 +1,104 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
-import Header from '@/components/admin/Header';
-import Sidebar from '@/components/admin/Sidebar';
-import { confirmDialogs, errorMessages } from '@/lib/sweetalert';
-import { Pagination } from '@/components/admin/ui/Pagination';
-import { getCSRFToken } from '@/lib/csrf';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import AdminLayout from '@/components/admin/AdminLayout';
+import { Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, DataTable, Pager, Button, Tag, confirm, toast, fmtDate, type Column } from '@/components/ds';
+import { api } from '@/lib/admin-api';
 
-interface Category {
-  _id: string;
-  name: string;
-  description?: string;
-  is_active: boolean;
-  product_count?: number;
-  created_at: string;
-  updated_at: string;
-}
-
-interface Pagination {
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
+type Category = { _id: string; name: string; description?: string; is_active: boolean; product_count?: number; created_at: string };
+type Quick = 'all' | 'active' | 'inactive';
 
 export default function CategoriesPage() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [pagination, setPagination] = useState<Pagination>({ total: 0, page: 1, limit: 20, totalPages: 0 });
+  const router = useRouter();
+  const [all, setAll] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const [bulkLoading, setBulkLoading] = useState(false);
-  const [showFilterModal, setShowFilterModal] = useState(false);
-  const [modalAnimating, setModalAnimating] = useState(false);
+  const [search, setSearch] = useState('');
+  const [quick, setQuick] = useState<Quick>('all');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
 
-  const fetchCategories = useCallback(async () => {
-    try {
-      setLoading(true);
-      const params = new URLSearchParams({
-        page: pagination.page.toString(),
-        limit: pagination.limit.toString(),
-        ...(searchTerm && { search: searchTerm })
-      });
-      
-      const response = await fetch(`/api/admin/products/categories?${params}`);
-      if (response.ok) {
-        const data = await response.json();
-        setCategories(data.categories || []);
-        setPagination({
-          total: data.pagination?.total || data.categories?.length || 0,
-          page: data.pagination?.page || 1,
-          limit: data.pagination?.limit || 20,
-          totalPages: data.pagination?.totalPages || Math.ceil((data.categories?.length || 0) / 20)
-        });
-      }
-    } catch (error) {
-      console.error('Error fetching categories:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [pagination.page, pagination.limit, searchTerm]);
+  // The API returns every category (with product counts); search + paging happen here.
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setAll((await api<{ categories: Category[] }>('/api/admin/products/categories')).categories); }
+    catch (e) { toast.err((e as Error).message); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setPage(1); setSelected([]); }, [search, quick, limit]);
 
-  useEffect(() => {
-    document.body.className = '';
-    fetchCategories();
-  }, [pagination.page, searchTerm, fetchCategories]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return all.filter(c => (quick === 'all' || c.is_active === (quick === 'active')) && (!q || `${c.name} ${c.description || ''}`.toLowerCase().includes(q)));
+  }, [all, search, quick]);
+  const rows = filtered.slice((page - 1) * limit, page * limit);
+  const active = all.filter(c => c.is_active).length;
+  const products = all.reduce((n, c) => n + (c.product_count || 0), 0);
 
-  const handleDelete = async (id: string) => {
-    const confirmed = await confirmDialogs.deleteItem('category');
-    if (!confirmed) return;
-
-    try {
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {};
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const response = await fetch(`/api/admin/products/categories/${id}`, {
-        method: 'DELETE',
-        headers,
-      });
-
-      if (response.ok) {
-        fetchCategories();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Error deleting category');
-      }
-    } catch (error) {
-      console.error('Error deleting category:', error);
-      errorMessages.deleteFailed('category');
-    }
+  const remove = async (ids: string[]) => {
+    if (!await confirm({ title: ids.length > 1 ? `Delete ${ids.length} categories?` : 'Delete this category?', text: 'Categories that still have products cannot be deleted — move those products first.', confirmLabel: 'Delete', danger: true })) return;
+    setBusy(true);
+    const res = await Promise.allSettled(ids.map(id => api(`/api/admin/products/categories/${id}`, { method: 'DELETE' })));
+    const errs = res.flatMap(r => (r.status === 'rejected' ? [(r.reason as Error).message] : []));
+    if (errs.length) toast.err(ids.length > 1 ? `${ids.length - errs.length} deleted, ${errs.length} failed: ${errs[0]}` : errs[0]);
+    else toast.ok(ids.length > 1 ? `${ids.length} categories deleted` : 'Category deleted');
+    setSelected([]); setBusy(false); load();
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedCategories.length === 0) return;
-
-    const confirmed = await confirmDialogs.deleteItem(`${selectedCategories.length} categories`);
-    if (!confirmed) return;
-
-    setBulkLoading(true);
-    try {
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {};
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const deletePromises = selectedCategories.map(id =>
-        fetch(`/api/admin/products/categories/${id}`, { method: 'DELETE', headers })
-      );
-      
-      await Promise.all(deletePromises);
-      setSelectedCategories([]);
-      fetchCategories();
-    } catch (error) {
-      console.error('Error deleting categories:', error);
-      errorMessages.deleteFailed('categories');
-    } finally {
-      setBulkLoading(false);
-    }
-  };
-
-  const handleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedCategories(categories.map(c => c._id));
-    } else {
-      setSelectedCategories([]);
-    }
-  };
-
-  const handleSelectCategory = (categoryId: string, checked: boolean) => {
-    if (checked) {
-      setSelectedCategories([...selectedCategories, categoryId]);
-    } else {
-      setSelectedCategories(selectedCategories.filter(id => id !== categoryId));
-    }
-  };
-
-  // const handleSearch = () => {
-  //   setPagination(prev => ({ ...prev, page: 1 }));
-  //   fetchCategories();
-  // };
-
-  const handlePageChange = (newPage: number) => {
-    setPagination(prev => ({ ...prev, page: newPage }));
-  };
-
-  // const openModal = () => {
-  //   setShowFilterModal(true);
-  //   setTimeout(() => setModalAnimating(true), 10);
-  // };
-
-  const closeModal = () => {
-    setModalAnimating(false);
-    setTimeout(() => setShowFilterModal(false), 300);
-  };
-
-  const clearFilters = () => {
-    setSearchTerm('');
-    setPagination(prev => ({ ...prev, page: 1 }));
-    closeModal();
-  };
-
-  const applyFilters = () => {
-    setPagination(prev => ({ ...prev, page: 1 }));
-    closeModal();
-  };
-
-
-
-  if (loading) {
-    return (
-      <div className="dashboard-main-wrapper">
-        <Header />
-        <Sidebar />
-        <div className="dashboard-wrapper">
-          <div className="dashboard-ecommerce">
-            <div className="container-fluid dashboard-content">
-              <div className="row">
-                <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                  <div className="page-header">
-                    <h2 className="pageheader-title">Product Categories</h2>
-                  </div>
-                  <div className="text-center">
-                    <i className="fa fa-circle-notch fa-spin fa-2x text-primary"></i>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const columns: Column<Category>[] = [
+    { key: 'name', header: 'Category', render: c => <strong style={{ color: 'var(--am-ink)' }}>{c.name}</strong> },
+    { key: 'desc', header: 'Description', render: c => <span className="ds-muted">{c.description || '—'}</span> },
+    { key: 'count', header: 'Products', align: 'center', render: c => <Tag tone="indigo">{c.product_count ?? 0}</Tag> },
+    { key: 'status', header: 'Status', render: c => <Tag tone={c.is_active ? 'success' : 'neutral'} dot>{c.is_active ? 'Active' : 'Inactive'}</Tag> },
+    { key: 'created', header: 'Created', render: c => fmtDate(c.created_at) },
+  ];
 
   return (
-    <div className="dashboard-main-wrapper">
-      <Header />
-      <Sidebar />
-      
-      <div className="dashboard-wrapper">
-        <div className="dashboard-ecommerce">
-          <div className="container-fluid dashboard-content">
-            {/* Page Header */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="page-header">
-                  <h2 className="pageheader-title">Product Categories</h2>
-                  <p className="pageheader-text">Manage product categories and organize inventory</p>
-                  <div className="page-breadcrumb">
-                    <nav aria-label="breadcrumb">
-                      <ol className="breadcrumb">
-                        <li className="breadcrumb-item">
-                          <Link href="/dashboard" className="breadcrumb-link">Dashboard</Link>
-                        </li>
-                        <li className="breadcrumb-item">
-                          <Link href="/products" className="breadcrumb-link">Products</Link>
-                        </li>
-                        <li className="breadcrumb-item active" aria-current="page">Categories</li>
-                      </ol>
-                    </nav>
-                  </div>
-                </div>
-              </div>
-            </div>
+    <AdminLayout pageTitle="Product Categories">
+      <div className="ds-stack">
+        <Hero title="Product categories" subtitle="Group merchandise so customers can browse the shop by type." kicker="Shop"
+          stats={[
+            { label: 'Categories', value: all.length, icon: '🏷' },
+            { label: 'Active', value: active, icon: '✅' },
+            { label: 'Products categorised', value: products, icon: '🛍' },
+          ]} />
 
-      <div className="row">
-        <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-          <div className="card mb-4">
-            <div className="card-body">
-              <div className='d-flex justify-content-end align-items-center mb-3'>
-                {selectedCategories.length > 0 && (
-                  <button 
-                    className="btn btn-danger mr-2"
-                    onClick={handleBulkDelete}
-                    disabled={bulkLoading}
-                  >
-                    {bulkLoading ? (
-                      <><i className="fa fa-circle-notch fa-spin mr-1"></i>Deleting...</>
-                    ) : (
-                      <><i className="fas fa-trash mr-1"></i>Delete Selected ({selectedCategories.length})</>
-                    )}
-                  </button>
-                )}
-                <button 
-                  className="btn btn-outline-secondary mr-2"
-                  onClick={() => setShowFilterModal(true)}
-                >
-                  <i className="fas fa-filter mr-1"></i>
-                  Filters {searchTerm && <span className="badge badge-primary ml-1">•</span>}
-                </button>
-                <Link href="/products/categories/add" className="btn btn-primary">Add New</Link>
-              </div>
+        <SectionHeader icon="🏷" title="Categories" subtitle={`${filtered.length} shown`}
+          actions={<>
+            <Button variant="ghost" icon="←" href="/products">Products</Button>
+            <Button variant="gold" icon="+" href="/products/categories/add">Add Category</Button>
+          </>} />
 
-              {/* Categories Table */}
-              <div className="table-responsive">
-                <table className="table table-striped m-0">
-                  <thead>
-                    <tr>
-                      <th style={{width: "40px"}}>
-                        <input
-                          type="checkbox"
-                          checked={selectedCategories.length === categories.length && categories.length > 0}
-                          onChange={(e) => handleSelectAll(e.target.checked)}
-                        />
-                      </th>
-                      <th>Name</th>
-                      <th>Description</th>
-                      <th>Products</th>
-                      <th>Status</th>
-                      <th>Created</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {categories.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="text-center">
-                          {loading ? 'Loading...' : 'No categories found'}
-                        </td>
-                      </tr>
-                    ) : (
-                      categories.map((category) => (
-                        <tr key={category._id}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={selectedCategories.includes(category._id)}
-                              onChange={(e) => handleSelectCategory(category._id, e.target.checked)}
-                            />
-                          </td>
-                          <td>
-                            <strong>{category.name}</strong>
-                          </td>
-                          <td>
-                            <span className="text-muted">
-                              {category.description || 'No description'}
-                            </span>
-                          </td>
-                          <td>
-                            <span className="badge badge-info">
-                              {category.product_count || 0} products
-                            </span>
-                          </td>
-                          <td>
-                            <span className={`badge ${category.is_active ? 'badge-success' : 'badge-secondary'}`}>
-                              {category.is_active ? 'Active' : 'Inactive'}
-                            </span>
-                          </td>
-                          <td>{new Date(category.created_at).toLocaleDateString()}</td>
-                          <td>
-                            <Link
-                              href={`/products/categories/edit/${category._id}`}
-                              className="btn btn-sm btn-warning mr-1"
-                              title="Edit"
-                            >
-                              <i className="fas fa-edit"></i>
-                            </Link>
-                            <button
-                              className="btn btn-sm btn-danger"
-                              onClick={() => handleDelete(category._id)}
-                              title="Delete"
-                              disabled={!!(category.product_count && category.product_count > 0)}
-                            >
-                              <i className="fas fa-trash"></i>
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+        <MiniStats active={quick} onSelect={k => setQuick(k as Quick)} items={[
+          { key: 'all', label: 'All', value: all.length, icon: '🏷' },
+          { key: 'active', label: 'Active', value: active, icon: '✅' },
+          { key: 'inactive', label: 'Inactive', value: all.length - active, icon: '⏸' },
+        ]} />
+
+        <Card flush>
+          <Toolbar><SearchBox value={search} onChange={setSearch} placeholder="Search name or description" /></Toolbar>
+          {selected.length > 0 && (
+            <div className="ds-toolbar" style={{ background: 'var(--am-indigo-soft)', borderTop: '1px solid var(--am-line)' }}>
+              <strong style={{ color: 'var(--am-indigo)' }}>{selected.length} selected</strong>
+              <span className="ds-spacer" />
+              <Button variant="danger" size="sm" loading={busy} onClick={() => remove(selected)}>Delete</Button>
+              <Button variant="ghost" size="sm" onClick={() => setSelected([])}>Clear</Button>
             </div>
-          </div>
-        </div>
+          )}
+          <DataTable columns={[...columns, {
+            key: 'actions', header: '', align: 'right', render: c => (
+              <span className="ds-row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }} onClick={e => e.stopPropagation()}>
+                <Button variant="soft" size="sm" href={`/products/categories/edit/${c._id}`}>Edit</Button>
+                <Button variant="icon" onClick={() => remove([c._id])} aria-label={`Delete ${c.name}`}>🗑</Button>
+              </span>),
+          }]} rows={rows} rowKey={c => c._id} loading={loading} selectable selected={selected} onSelect={setSelected}
+            onRowClick={c => router.push(`/products/categories/edit/${c._id}`)}
+            empty={{ icon: '🏷', title: 'No categories found', text: search ? 'Try a different search.' : 'Add a category before adding products.' }} />
+          <Pager page={page} totalPages={Math.max(1, Math.ceil(filtered.length / limit))} total={filtered.length} pageSize={limit} onPage={setPage} onPageSize={setLimit} />
+        </Card>
       </div>
-
-            {/* Pagination */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <Pagination
-                  pagination={{
-                    currentPage: pagination.page,
-                    totalPages: pagination.totalPages,
-                    totalCount: pagination.total,
-                    hasNextPage: pagination.page < pagination.totalPages,
-                    hasPrevPage: pagination.page > 1
-                  }}
-                  onPageChange={handlePageChange}
-                  loading={loading}
-                  className="mt-3"
-                  limit={pagination.limit}
-                />
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Modal */}
-      {showFilterModal && (
-        <div className={`modal fade ${modalAnimating ? 'show' : ''}`} style={{display: 'block'}} tabIndex={-1} role="dialog">
-          <div className="modal-dialog modal-dialog-centered modal-md" role="document">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">Filter Categories</h5>
-                <button 
-                  type="button" 
-                  className="close" 
-                  onClick={closeModal}
-                >
-                  <span>&times;</span>
-                </button>
-              </div>
-              <div className="modal-body">
-                {/* Search Field */}
-                <div className="form-group">
-                  <label>Search</label>
-                  <input 
-                    type="text" 
-                    className="form-control form-control-sm" 
-                    placeholder="Search by category name or description"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button 
-                  type="button" 
-                  className="btn btn-secondary btn-sm" 
-                  onClick={clearFilters}
-                >
-                  Clear All
-                </button>
-                <button 
-                  type="button" 
-                  className="btn btn-primary btn-sm" 
-                  onClick={applyFilters}
-                >
-                  Apply Filters
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Backdrop */}
-      {showFilterModal && (
-        <div 
-          className={`modal-backdrop fade ${modalAnimating ? 'show' : ''}`}
-          onClick={closeModal}
-        ></div>
-      )}
-    </div>
+    </AdminLayout>
   );
 }

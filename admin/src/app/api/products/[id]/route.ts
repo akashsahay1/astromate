@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../../lib/database';
+import { PUBLIC_PRODUCT_FILTER } from '@/lib/products';
 
 // Helper function to resolve media ID to full URL
 async function resolveMediaUrl(request: NextRequest, mediaId: string | ObjectId | null | undefined): Promise<string | null> {
@@ -69,19 +70,22 @@ export async function GET(
       // Custom product_id format (e.g., "product_1756540783734_wxtlznqe")
       product = await productsCollection.findOne({
         product_id: productId,
-        is_active: true
+        is_active: true,
+        approval_status: PUBLIC_PRODUCT_FILTER.approval_status
       });
     } else if (ObjectId.isValid(productId)) {
       // MongoDB ObjectId format
       product = await productsCollection.findOne({
         _id: new ObjectId(productId),
-        is_active: true
+        is_active: true,
+        approval_status: PUBLIC_PRODUCT_FILTER.approval_status
       });
     } else {
       // Try as custom product_id anyway
       product = await productsCollection.findOne({
         product_id: productId,
-        is_active: true
+        is_active: true,
+        approval_status: PUBLIC_PRODUCT_FILTER.approval_status
       });
     }
 
@@ -105,7 +109,8 @@ export async function GET(
       .find({
         category: product.category,
         _id: { $ne: product._id },
-        is_active: true
+        is_active: true,
+        approval_status: PUBLIC_PRODUCT_FILTER.approval_status
       })
       .limit(6)
       .toArray();

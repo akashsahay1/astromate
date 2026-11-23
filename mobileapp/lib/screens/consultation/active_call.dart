@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../common/design/astro_design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../../common/themes/app_colors.dart';
@@ -296,31 +297,28 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Client design (Lovable routes/calling.$id.tsx)
     final isVideoCall = widget.callData['call_type'] == 'video';
 
     return Scaffold(
-      backgroundColor: AppColors.callBackground,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            if (isVideoCall) _buildVideoBackground(),
-            Column(
+      backgroundColor: AD.callBase,
+      body: Stack(
+        children: [
+          if (isVideoCall) _buildVideoBackground() else const _CallGradient(),
+          SafeArea(
+            bottom: false,
+            child: Column(
               children: [
-                const SizedBox(height: 20),
                 _buildHeader(),
-                if (!isVideoCall) ...[
-                  const Spacer(),
-                  _buildCallerInfo(),
-                  const Spacer(),
-                ],
-                if (isVideoCall) const Spacer(),
+                if (!isVideoCall) _buildCallerInfo(),
+                const Spacer(),
                 _buildCallControls(),
-                const SizedBox(height: 30),
+                _buildEndCallButton(),
               ],
             ),
-            if (_isConnecting) _buildConnectionStatus(),
-          ],
-        ),
+          ),
+          if (_isConnecting) _buildConnectionStatus(),
+        ],
       ),
     );
   }
@@ -371,88 +369,62 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Call status
-          Text(
-            _isConnecting ? 'Connecting...' : 'In Call',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.white.withValues(alpha: 0.7),
+          Expanded(
+            child: Text(_isConnecting ? 'Connecting…' : 'In call',
+                style: TextStyle(color: AD.white.withValues(alpha: 0.75), fontSize: 13)),
+          ),
+          const Text('Astromate', style: TextStyle(color: AD.white, fontSize: 14, fontWeight: FontWeight.w600)),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: _billingService.isSessionActive
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: AD.white.withValues(alpha: 0.14)),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(_billingService.getFormattedTotalBilled(),
+                          style: const TextStyle(color: AD.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ),
-
-          // Billing info (if active)
-          if (_billingService.isSessionActive)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                _billingService.getFormattedTotalBilled(),
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: AppColors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
         ],
       ),
     );
   }
 
   Widget _buildCallerInfo() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Profile picture
-        Container(
-          width: 120,
-          height: 120,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: AppColors.white.withValues(alpha: 0.3),
-              width: 3,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 32, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 148,
+            height: 148,
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AD.callRed, width: 4)),
+            child: ClipOval(
+              child: _getProfileImage() != null
+                  ? Image.network(_getProfileImage()!, fit: BoxFit.cover, errorBuilder: (_, _, _) => _buildDefaultAvatar())
+                  : _buildDefaultAvatar(),
             ),
           ),
-          child: ClipOval(
-            child: _getProfileImage() != null
-                ? Image.network(
-                    _getProfileImage()!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) =>
-                        _buildDefaultAvatar(),
-                  )
-                : _buildDefaultAvatar(),
+          const SizedBox(height: 24),
+          Text(_getDisplayName(),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AD.white, fontSize: 28, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 18),
+          Text(
+            _isConnecting ? 'Calling…' : _formatCallDuration(_callDuration),
+            style: const TextStyle(color: AD.white, fontSize: 18, fontFeatures: [FontFeature.tabularFigures()]),
           ),
-        ),
-
-        const SizedBox(height: 24),
-
-        // Name
-        Text(
-          _getDisplayName(),
-          style: AppTextStyles.heading3.copyWith(
-            color: AppColors.white,
-            fontWeight: FontWeight.w600,
-          ),
-          textAlign: TextAlign.center,
-        ),
-
-        const SizedBox(height: 8),
-
-        // Duration
-        Text(
-          _formatCallDuration(_callDuration),
-          style: AppTextStyles.heading4.copyWith(
-            color: AppColors.white.withValues(alpha: 0.8),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -524,40 +496,35 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
   Widget _buildCallControls() {
     final isVideoCall = widget.callData['call_type'] == 'video';
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 30),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          // Mute button
-          _buildControlButton(
-            onPressed: _toggleMute,
-            icon: _isMuted ? Icons.mic_off : Icons.mic,
-            label: _isMuted ? 'Unmute' : 'Mute',
-            isActive: !_isMuted,
-          ),
-
-          // Speaker (voice) / Camera (video)
-          if (isVideoCall)
-            _buildControlButton(
-              onPressed: _toggleCamera,
-              icon: _isCameraOn ? Icons.videocam : Icons.videocam_off,
-              label: _isCameraOn ? 'Camera' : 'Off',
-              isActive: _isCameraOn,
-            )
-          else
-            _buildControlButton(
-              onPressed: _toggleSpeaker,
-              icon: _isSpeakerOn ? Icons.volume_up : Icons.volume_down,
-              label: _isSpeakerOn ? 'Speaker' : 'Earpiece',
-              isActive: _isSpeakerOn,
-            ),
-
-          // End call button
-          _buildEndCallButton(),
-        ],
+    final tiles = [
+      _buildControlButton(
+        onPressed: _toggleMute,
+        icon: _isMuted ? Icons.mic_off : Icons.mic_none,
+        label: _isMuted ? 'Unmute' : 'Mute',
+        isActive: _isMuted,
       ),
+      _buildControlButton(
+        onPressed: _toggleSpeaker,
+        icon: _isSpeakerOn ? Icons.volume_up : Icons.volume_down_outlined,
+        label: _isSpeakerOn ? 'Speaker' : 'Earpiece',
+        isActive: _isSpeakerOn,
+      ),
+      if (isVideoCall)
+        _buildControlButton(
+          onPressed: _toggleCamera,
+          icon: _isCameraOn ? Icons.videocam_outlined : Icons.videocam_off_outlined,
+          label: _isCameraOn ? 'Camera' : 'Camera off',
+          isActive: !_isCameraOn,
+        ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Row(children: [
+        for (var i = 0; i < tiles.length; i++) ...[
+          if (i > 0) const SizedBox(width: 12),
+          Expanded(child: tiles[i]),
+        ],
+      ]),
     );
   }
 
@@ -567,66 +534,47 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     required String label,
     bool isActive = false,
   }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: () {
-            HapticFeedback.mediumImpact();
-            onPressed();
-          },
-          child: Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isActive
-                  ? AppColors.white.withValues(alpha: 0.2)
-                  : AppColors.white.withValues(alpha: 0.1),
-            ),
-            child: Icon(icon, color: AppColors.white, size: 26),
-          ),
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.mediumImpact();
+        onPressed();
+      },
+      child: Container(
+        height: 76,
+        decoration: BoxDecoration(
+          color: AD.white.withValues(alpha: isActive ? 0.35 : 0.14),
+          borderRadius: BorderRadius.circular(22),
         ),
-        const SizedBox(height: 8),
-        Text(
-          label,
-          style: AppTextStyles.caption.copyWith(
-            color: AppColors.white.withValues(alpha: 0.8),
-            fontSize: 11,
-          ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: AD.white, size: 23),
+            const SizedBox(height: 8),
+            Text(label, style: const TextStyle(color: AD.white, fontSize: 12)),
+          ],
         ),
-      ],
+      ),
     );
   }
 
+  /// Red "tab" end-call button anchored to the bottom edge.
   Widget _buildEndCallButton() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: () {
-            HapticFeedback.heavyImpact();
-            _endCall();
-          },
-          child: Container(
-            width: 70,
-            height: 70,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppColors.error,
-            ),
-            child: const Icon(Icons.call_end, color: AppColors.white, size: 30),
-          ),
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.heavyImpact();
+        _endCall();
+      },
+      child: Container(
+        width: 92,
+        height: 100 + MediaQuery.of(context).padding.bottom,
+        alignment: Alignment.topCenter,
+        padding: const EdgeInsets.only(top: 30),
+        decoration: const BoxDecoration(
+          color: AD.callRed,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(46)),
         ),
-        const SizedBox(height: 8),
-        Text(
-          'End',
-          style: AppTextStyles.caption.copyWith(
-            color: AppColors.white.withValues(alpha: 0.8),
-            fontSize: 11,
-          ),
-        ),
-      ],
+        child: const Icon(Icons.call_end, color: AD.white, size: 30, semanticLabel: 'End call'),
+      ),
     );
   }
 
@@ -894,5 +842,30 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       debugPrint('❌ Failed navigation: $e');
       Navigator.of(context).pop();
     }
+  }
+}
+
+
+/// Design background: violet / gold / teal / rose glows on deep purple, with a dark shade on top.
+class _CallGradient extends StatelessWidget {
+  const _CallGradient();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget glow(Alignment at, Color c) => Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(center: at, radius: 0.9, colors: [c, c.withValues(alpha: 0)]),
+            ),
+          ),
+        );
+    return Stack(children: [
+      const Positioned.fill(child: ColoredBox(color: AD.callBase)),
+      glow(const Alignment(-0.7, -0.7), AD.callViolet),
+      glow(const Alignment(0.8, -0.5), const Color(0xFFD9A21B)),
+      glow(const Alignment(-0.6, 0.2), const Color(0xFF1C9AA8)),
+      glow(const Alignment(0.7, 0.5), const Color(0xFFC0306A)),
+      Positioned.fill(child: ColoredBox(color: const Color(0xFF0E1422).withValues(alpha: 0.62))),
+    ]);
   }
 }

@@ -49,7 +49,7 @@ class TermsAndPolicies {
                     'Additionally, by using this Site/App, you give your consent to receive communications from us via SMS/WhatsApp/Email/Call. Your continued use of the Site/App, including any updates or modifications to the Terms of Usage, signifies your acceptance and agreement to be legally bound by these terms till your account is deleted from Site/App. If you have any objection in collecting/processing your personal data, we advise you not to register with our Site.',
                   ),
                   _buildParagraph(
-                    'If you want to withdraw this consent or if you have any objection in continuous collection or storage of your personal details, you must discontinue using our Service and delete your account by sending an email from your registered email ID to help@astromate.online as we shall not be able to provide you any Service without having your personally identifiable information listed above.',
+                    'If you want to withdraw this consent or if you have any objection in continuous collection or storage of your personal details, you must discontinue using our Service and delete your account by sending an email from your registered email ID to support@astromate.online as we shall not be able to provide you any Service without having your personally identifiable information listed above.',
                   ),
 
                   _buildSectionTitle('Registration and Eligibility'),
@@ -165,7 +165,7 @@ class TermsAndPolicies {
 
                   _buildSectionTitle('Contact Us'),
                   _buildParagraph(
-                    'For questions or concerns, please email us at help@astromate.online or contact us at the address - Near DAV Nageswar Public School, Chandaghasi, Ranchi-834010.',
+                    'For questions or concerns, please email us at support@astromate.online or contact us at the address - Near DAV Nageswar Public School, Chandaghasi, Ranchi-834010.',
                   ),
                 ],
               ),
@@ -257,7 +257,7 @@ class TermsAndPolicies {
 
                   _buildSectionTitle('Your Rights'),
                   _buildParagraph(
-                    'Depending on your jurisdiction, you may have rights regarding your personal data, including the right to access, update, or delete your information. You can exercise these rights by contacting us at help@astromate.online.',
+                    'Depending on your jurisdiction, you may have rights regarding your personal data, including the right to access, update, or delete your information. You can exercise these rights by contacting us at support@astromate.online.',
                   ),
 
                   _buildSectionTitle('Camera, Voice and Microphone Access'),
@@ -282,7 +282,7 @@ class TermsAndPolicies {
 
                   _buildSectionTitle('Contact Us'),
                   _buildParagraph(
-                    'For questions or concerns about this policy, please email us at help@astromate.online or contact us at the address - Near DAV Nageswar Public School, Chandaghasi, Ranchi-834010.',
+                    'For questions or concerns about this policy, please email us at support@astromate.online or contact us at the address - Near DAV Nageswar Public School, Chandaghasi, Ranchi-834010.',
                   ),
                 ],
               ),

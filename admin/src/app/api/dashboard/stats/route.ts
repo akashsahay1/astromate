@@ -38,15 +38,36 @@ export async function GET(request: NextRequest) {
           {
             $facet: {
               customerCount: [
-                { $match: { user_type: 'customer', account_status: { $ne: 'banned' } } },
+                { $match: { user_type: 'customer', account_status: { $nin: ['banned', 'deleted'] } } },
                 { $count: 'total' }
               ],
               astrologerCount: [
-                { $match: { user_type: 'astrologer', account_status: { $ne: 'banned' } } },
+                { $match: { user_type: 'astrologer', account_status: { $nin: ['banned', 'deleted'] } } },
+                { $count: 'total' }
+              ],
+              panditCount: [
+                { $match: { user_type: 'pandit', account_status: { $nin: ['banned', 'deleted'] } } },
+                { $count: 'total' }
+              ],
+              sellerCount: [
+                { $match: { user_type: 'merch', account_status: { $nin: ['banned', 'deleted'] } } },
+                { $count: 'total' }
+              ],
+              // astrologers, pandits and merch sellers share one approval queue
+              pendingApprovals: [
+                { $match: { user_type: { $in: ['astrologer', 'pandit', 'merch'] }, account_status: { $nin: ['banned', 'deleted'] }, verification_status: { $in: ['pending', 'unverified'] }, profile_submitted_at: { $exists: true } } },
+                { $count: 'total' }
+              ],
+              onlineAstrologers: [
+                { $match: { user_type: 'astrologer', account_status: 'active', is_online: true } },
+                { $count: 'total' }
+              ],
+              newUsersToday: [
+                { $match: { user_type: { $in: ['customer', 'astrologer', 'pandit', 'merch'] }, account_status: { $ne: 'deleted' }, created_at: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) } } },
                 { $count: 'total' }
               ],
               recentCustomers: [
-                { $match: { user_type: 'customer', account_status: { $ne: 'banned' } } },
+                { $match: { user_type: 'customer', account_status: { $nin: ['banned', 'deleted'] } } },
                 { $sort: { created_at: -1 } },
                 { $limit: 15 },
                 {
@@ -75,11 +96,16 @@ export async function GET(request: NextRequest) {
                 { $match: { status: 'completed' } },
                 { $group: { _id: null, total: { $sum: '$total_amount' } } }
               ],
+              byType: [
+                { $match: { status: 'completed' } },
+                { $group: { _id: '$session_type', total: { $sum: 1 } } }
+              ],
               todaySessions: [
                 {
                   $match: {
                     status: 'completed',
-                    created_at: { $gte: new Date(new Date().setHours(0, 0, 0, 0)).toISOString() }
+                    // sessions store created_at as a Date (older rows as ISO strings); match both
+                    $or: [{ created_at: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) } }, { created_at: { $gte: new Date(new Date().setHours(0, 0, 0, 0)).toISOString() } }]
                   }
                 },
                 { $count: 'total' }
@@ -88,7 +114,8 @@ export async function GET(request: NextRequest) {
                 {
                   $match: {
                     status: 'completed',
-                    created_at: { $gte: new Date(new Date().setHours(0, 0, 0, 0)).toISOString() }
+                    // sessions store created_at as a Date (older rows as ISO strings); match both
+                    $or: [{ created_at: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) } }, { created_at: { $gte: new Date(new Date().setHours(0, 0, 0, 0)).toISOString() } }]
                   }
                 },
                 { $group: { _id: null, total: { $sum: '$total_amount' } } }
@@ -100,11 +127,19 @@ export async function GET(request: NextRequest) {
         return {
           totalCustomers: statsResult.customerCount[0]?.total || 0,
           totalAstrologers: statsResult.astrologerCount[0]?.total || 0,
+          totalPandits: statsResult.panditCount[0]?.total || 0,
+          totalSellers: statsResult.sellerCount[0]?.total || 0,
+          pendingProductApprovals: await (await DatabaseService.getCollection('products')).countDocuments({ approval_status: 'pending' }),
           totalSessions: sessionStats.totalSessions[0]?.total || 0,
           totalRevenue: sessionStats.totalRevenue[0]?.total || 0,
           todaySessions: sessionStats.todaySessions[0]?.total || 0,
           todayRevenue: sessionStats.todayRevenue[0]?.total || 0,
-          recentCustomers: statsResult.recentCustomers
+          recentCustomers: statsResult.recentCustomers,
+          pendingApprovals: statsResult.pendingApprovals[0]?.total || 0,
+          onlineAstrologers: statsResult.onlineAstrologers[0]?.total || 0,
+          newUsersToday: statsResult.newUsersToday[0]?.total || 0,
+          sessionsByType: Object.fromEntries((sessionStats.byType || []).map((t: { _id: string; total: number }) => [t._id || 'other', t.total])),
+          pendingOrders: await (await DatabaseService.getCollection('orders')).countDocuments({ status: { $in: ['pending', 'confirmed', 'processing'] } }),
         };
       },
       2 * 60 * 1000 // Cache for 2 minutes

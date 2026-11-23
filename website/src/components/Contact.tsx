@@ -1,4 +1,4 @@
-import { SUPPORT_PHONE } from "@/components/LegalPage";
+import { CONTACT_EMAIL, SUPPORT_EMAIL, SUPPORT_PHONE } from "@/components/LegalPage";
 import { Mail, Phone, Clock } from "lucide-react";
 import { useT } from "@/hooks/useLang";
 
@@ -8,8 +8,9 @@ const Contact = () => {
     {
       icon: Mail,
       title: t("Email", "ईमेल"),
-      value: "support@astromate.online",
-      subtitle: "",
+      value: SUPPORT_EMAIL,
+      href: `mailto:${SUPPORT_EMAIL}`,
+      subtitle: t(`Business enquiries: ${CONTACT_EMAIL}`, `व्यावसायिक पूछताछ: ${CONTACT_EMAIL}`),
       iconBg: "bg-emerald-100",
       iconColor: "text-emerald-500"
     },
@@ -59,8 +60,8 @@ const Contact = () => {
               <h3 className="text-xl font-semibold text-foreground mb-2">
                 {info.title}
               </h3>
-              <p className="text-primary font-medium text-lg">
-                {info.value}
+              <p className="text-primary font-medium text-lg break-all">
+                {"href" in info ? <a href={info.href} className="hover:underline">{info.value}</a> : info.value}
               </p>
               {info.subtitle && (
                 <p className="text-muted-foreground text-sm mt-1">

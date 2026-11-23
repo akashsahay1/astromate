@@ -3,6 +3,7 @@ import { ObjectId } from 'mongodb';
 import { generateProductId } from '@/lib/custom-id';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import DatabaseService from '@/lib/database';
+import { pickFields } from '@/lib/products';
 
 // Helper function to resolve media ID to full URL
 async function resolveMediaUrl(request: NextRequest, mediaId: string | ObjectId | null | undefined): Promise<string | null> {
@@ -46,6 +47,7 @@ async function resolveMediaUrl(request: NextRequest, mediaId: string | ObjectId 
   }
 }
 
+
 // GET - Fetch all products (internal handler)
 async function handleGET(request: NextRequest) {
   try {
@@ -59,10 +61,28 @@ async function handleGET(request: NextRequest) {
 
     const productsCollection = await DatabaseService.getCollection('products');
 
+    // ?seller_counts=id1,id2 → product totals per seller (the Sellers page table)
+    const sellerCounts = searchParams.get('seller_counts');
+    if (sellerCounts !== null) {
+      const ids = sellerCounts.split(',').map(s => s.trim()).filter(Boolean).slice(0, 200);
+      const rows = ids.length ? await productsCollection.aggregate([
+        { $match: { seller_id: { $in: ids } } },
+        { $group: { _id: '$seller_id', total: { $sum: 1 }, pending: { $sum: { $cond: [{ $eq: ['$approval_status', 'pending'] }, 1, 0] } } } },
+      ]).toArray() : [];
+      return NextResponse.json({ success: true, counts: Object.fromEntries(rows.map(r => [r._id, { total: r.total, pending: r.pending }])) });
+    }
+
     // Build query
     const query: Record<string, unknown> = {};
     if (category) query.category = category;
     if (active !== null && active !== undefined) query.is_active = active === 'true';
+    // approval=pending|rejected|approved (approved also matches older products without the field); seller=platform|<user_id>
+    const approval = searchParams.get('approval');
+    if (approval === 'approved') query.approval_status = { $nin: ['pending', 'rejected'] };
+    else if (approval === 'pending' || approval === 'rejected') query.approval_status = approval;
+    const seller = searchParams.get('seller');
+    if (seller === 'platform') query.seller_id = { $in: [null, ''] };
+    else if (seller) query.seller_id = seller;
 
     // Add search filter for product name and description
     if (search && search.trim() !== '') {
@@ -80,6 +100,12 @@ async function handleGET(request: NextRequest) {
       .toArray();
 
     const totalProducts = await productsCollection.countDocuments(query);
+
+    // Seller business names (platform products have no seller_id)
+    const sellerIds = [...new Set(products.map(p => p.seller_id).filter(Boolean))];
+    const sellers = new Map((sellerIds.length ? await (await DatabaseService.getCollection('users'))
+      .find({ user_id: { $in: sellerIds } }, { projection: { user_id: 1, business_name: 1, full_name: 1, display_id: 1 } }).toArray() : [])
+      .map(u => [u.user_id, { user_id: u.user_id, display_id: u.display_id || '', business_name: u.business_name || u.full_name || '' }]));
 
     // Transform products to include full image URLs
     const productsWithFullUrls = await Promise.all(
@@ -99,7 +125,9 @@ async function handleGET(request: NextRequest) {
 
         return {
           ...product,
-          featured_image: imageUrl, // Resolved featured image URL
+          approval_status: product.approval_status || 'approved',
+          seller: product.seller_id ? sellers.get(product.seller_id) || { user_id: product.seller_id, display_id: '', business_name: '' } : null,
+          featured_image: imageUrl || product.image_url || null, // Resolved featured image URL (legacy products stored a plain image_url)
           gallery_images: galleryImages, // Resolved gallery image URLs
           // Keep the media_ids for reference
           image_id: product.image_id,
@@ -132,14 +160,14 @@ async function handleGET(request: NextRequest) {
 // POST - Create new product (internal handler)
 async function handlePOST(request: AuthenticatedNextRequest) {
   try {
-    const body = await getRequestBody<{ name: string; description?: string; price: number; category: string; stock_quantity: number; is_active?: boolean; image_id?: string }>(request);
+    const body = await getRequestBody<Record<string, unknown> & { name: string; price: number; category: string; stock_quantity: number; is_active?: boolean; image_id?: string }>(request);
     if (!body) {
       return NextResponse.json({
         success: false,
         error: 'Invalid request body'
       }, { status: 400 });
     }
-    const { name, description, price, category, stock_quantity, is_active, image_id } = body;
+    const { name, price, category, stock_quantity, is_active, image_id } = body;
 
     // Validate required fields
     if (!name || !price || !category || stock_quantity === undefined) {
@@ -162,14 +190,14 @@ async function handlePOST(request: AuthenticatedNextRequest) {
       }, { status: 409 });
     }
 
-    // Create product document
+    // Create product document (every field the admin form edits; images are media ids)
     const productData = {
+      ...pickFields(body),
       product_id: generateProductId(),
-      name,
-      description: description || '',
-      price,
-      category,
-      stock_quantity,
+      seller_id: null, // platform product
+      approval_status: 'approved',
+      approved_at: new Date(),
+      approved_by: request.user?.name || request.user?.email || 'admin',
       is_active: is_active !== undefined ? is_active : true,
       image_id: image_id || null,
       created_at: new Date(),

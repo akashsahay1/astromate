@@ -232,7 +232,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
         foregroundColor: AppColors.white,
         elevation: 0,
         actions: [
-          IconButton(
+          IconButton(tooltip: 'Refresh', 
             icon: const Icon(Icons.refresh),
             onPressed: _loadDashboardData,
           ),

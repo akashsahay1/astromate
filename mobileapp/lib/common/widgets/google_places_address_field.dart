@@ -107,31 +107,41 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     });
 
     try {
-      String url = 'https://maps.googleapis.com/maps/api/place/autocomplete/json'
-          '?input=${Uri.encodeComponent(query)}'
-          '&key=${Config.googleMapsApiKey}';
-
-      if (widget.restrictToCountry) {
-        url += '&components=country:${widget.countryCode}';
-      }
-
-      final response = await http.get(Uri.parse(url));
+      // Places API (New): the legacy API can't be enabled on new Google Cloud projects
+      final response = await http.post(
+        Uri.parse('https://places.googleapis.com/v1/places:autocomplete'),
+        headers: {'Content-Type': 'application/json', 'X-Goog-Api-Key': Config.googleMapsApiKey},
+        body: json.encode({
+          'input': query,
+          if (widget.restrictToCountry) 'includedRegionCodes': [widget.countryCode],
+        }),
+      );
       debugPrint('📍 Places API response status: ${response.statusCode}');
 
+      final data = json.decode(response.body);
       if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        debugPrint('📍 Places API status: ${data['status']}, predictions: ${data['predictions']?.length ?? 0}');
-        if (data['status'] == 'OK') {
-          if (mounted) {
-            setState(() {
-              _predictions = List<Map<String, dynamic>>.from(data['predictions']);
-            });
-            _showOverlay();
-          }
-        } else {
-          debugPrint('📍 Places API error: ${data['error_message'] ?? data['status']}');
-          _removeOverlay();
+        // Map to the legacy shape the rest of this widget uses: {description, place_id}
+        final predictions = [
+          for (final s in (data['suggestions'] as List? ?? []))
+            if (s['placePrediction'] != null)
+              {
+                'description': s['placePrediction']['text']?['text'] ?? '',
+                'place_id': s['placePrediction']['placeId'],
+                // the list shows main/secondary text, as the legacy API returned
+                'structured_formatting': {
+                  'main_text': s['placePrediction']['structuredFormat']?['mainText']?['text'] ?? s['placePrediction']['text']?['text'] ?? '',
+                  'secondary_text': s['placePrediction']['structuredFormat']?['secondaryText']?['text'] ?? '',
+                },
+              },
+        ];
+        debugPrint('📍 Places predictions: ${predictions.length}');
+        if (mounted) {
+          setState(() => _predictions = predictions);
+          predictions.isEmpty ? _removeOverlay() : _showOverlay();
         }
+      } else {
+        debugPrint('📍 Places API error: ${data['error']?['message'] ?? response.statusCode}');
+        _removeOverlay();
       }
     } catch (e) {
       debugPrint('📍 Error searching places: $e');
@@ -275,21 +285,21 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
 
   Future<void> _fetchPlaceDetails(String placeId) async {
     try {
-      final url = Uri.parse(
-        'https://maps.googleapis.com/maps/api/place/details/json'
-        '?place_id=$placeId'
-        '&fields=address_components'
-        '&key=${Config.googleMapsApiKey}',
+      final response = await http.get(
+        Uri.parse('https://places.googleapis.com/v1/places/$placeId'),
+        headers: {'X-Goog-Api-Key': Config.googleMapsApiKey, 'X-Goog-FieldMask': 'addressComponents'},
       );
-
-      final response = await http.get(url);
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        if (data['status'] == 'OK') {
-          _parseAndFillAddress(data['result']);
-          widget.onAddressSelected?.call();
-        }
+        // Map to the legacy address_components shape that _parseAndFillAddress reads
+        _parseAndFillAddress({
+          'address_components': [
+            for (final c in (data['addressComponents'] as List? ?? []))
+              {'long_name': c['longText'], 'short_name': c['shortText'], 'types': c['types']},
+          ],
+        });
+        widget.onAddressSelected?.call();
       }
     } catch (e) {
       debugPrint('Error fetching place details: $e');

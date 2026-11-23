@@ -11,19 +11,20 @@ class TransactionHistoryScreen extends StatefulWidget {
   const TransactionHistoryScreen({super.key});
 
   @override
-  State<TransactionHistoryScreen> createState() => _TransactionHistoryScreenState();
+  State<TransactionHistoryScreen> createState() =>
+      _TransactionHistoryScreenState();
 }
 
 class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   late final AuthService _authService;
   late final UserApiService _userApiService;
-  
+
   List<Transaction> _transactions = [];
   bool _isLoading = true;
   bool _hasMore = true;
   int _page = 1;
   final int _limit = 20;
-  
+
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -31,7 +32,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     super.initState();
     _authService = getIt<AuthService>();
     _userApiService = getIt<UserApiService>();
-    
+
     _scrollController.addListener(_onScroll);
     _loadTransactions();
   }
@@ -43,7 +44,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels == _scrollController.position.maxScrollExtent) {
+    if (_scrollController.position.pixels ==
+        _scrollController.position.maxScrollExtent) {
       if (_hasMore && !_isLoading) {
         _loadMoreTransactions();
       }
@@ -52,7 +54,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
 
   Future<void> _loadTransactions() async {
     if (!mounted) return;
-    
+
     setState(() {
       _isLoading = true;
       _page = 1;
@@ -65,17 +67,18 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       }
 
       final response = await _userApiService.getWalletTransactions(
-        token, 
+        token,
         limit: _limit,
-        offset: (_page - 1) * _limit
+        offset: (_page - 1) * _limit,
       );
-      
+
       if (mounted) {
-        final transactionsList = response['transactions'] as List<dynamic>? ?? [];
+        final transactionsList =
+            response['transactions'] as List<dynamic>? ?? [];
         final transactions = transactionsList
             .map((json) => Transaction.fromJson(json as Map<String, dynamic>))
             .toList();
-            
+
         setState(() {
           _transactions = transactions;
           _hasMore = (transactions.length >= _limit);
@@ -104,17 +107,18 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       }
 
       final response = await _userApiService.getWalletTransactions(
-        token, 
+        token,
         limit: _limit,
-        offset: _page * _limit
+        offset: _page * _limit,
       );
-      
+
       if (mounted) {
-        final transactionsList = response['transactions'] as List<dynamic>? ?? [];
+        final transactionsList =
+            response['transactions'] as List<dynamic>? ?? [];
         final newTransactions = transactionsList
             .map((json) => Transaction.fromJson(json as Map<String, dynamic>))
             .toList();
-            
+
         setState(() {
           _page++;
           _transactions.addAll(newTransactions);
@@ -187,81 +191,85 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
           ),
         ],
       ),
-      child: ListTile(
-        onTap: () => _showTransactionDetails(transaction),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isCredit
-                ? AppColors.success.withValues(alpha: 0.1)
-                : AppColors.error.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          onTap: () => _showTransactionDetails(transaction),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 8,
           ),
-          child: Icon(
-            isCredit ? Icons.add : Icons.remove,
-            color: isCredit ? AppColors.success : AppColors.error,
-            size: 18,
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: isCredit
+                  ? AppColors.success.withValues(alpha: 0.1)
+                  : AppColors.error.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              isCredit ? Icons.add : Icons.remove,
+              color: isCredit ? AppColors.success : AppColors.error,
+              size: 18,
+            ),
           ),
-        ),
-        title: Text(
-          transaction.description,
-          style: AppTextStyles.bodyMedium.copyWith(
-            fontWeight: FontWeight.w500,
+          title: Text(
+            transaction.description,
+            style: AppTextStyles.bodyMedium.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          _formatDateTime(transaction.createdAt),
-          style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: statusColor.withValues(alpha: 0.3),
-                  width: 1,
+          subtitle: Text(
+            _formatDateTime(transaction.createdAt),
+            style: AppTextStyles.bodySmall.copyWith(
+              color: AppColors.textSecondary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: 0.3),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, color: statusColor, size: 12),
+                    const SizedBox(width: 4),
+                    Text(
+                      transaction.status.name.toUpperCase(),
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: statusColor,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    statusIcon,
-                    color: statusColor,
-                    size: 12,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    transaction.status.name.toUpperCase(),
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: statusColor,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 4),
+              Text(
+                '₹${transaction.amount.toStringAsFixed(2)}',
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: isCredit ? AppColors.success : AppColors.error,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '₹${transaction.amount.toStringAsFixed(2)}',
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: isCredit ? AppColors.success : AppColors.error,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -288,9 +296,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
             Container(
@@ -349,10 +355,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
               const SizedBox(height: 16),
 
               // Description
-              _buildDetailRow(
-                'Description',
-                transaction.description,
-              ),
+              _buildDetailRow('Description', transaction.description),
 
               const SizedBox(height: 16),
 
@@ -372,8 +375,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                 valueColor: transaction.status == TransactionStatus.completed
                     ? AppColors.success
                     : transaction.status == TransactionStatus.pending
-                        ? AppColors.warning
-                        : AppColors.error,
+                    ? AppColors.warning
+                    : AppColors.error,
               ),
 
               const SizedBox(height: 16),
@@ -417,9 +420,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
             onPressed: () => Navigator.pop(context),
             child: Text(
               'Close',
-              style: AppTextStyles.button.copyWith(
-                color: AppColors.primary,
-              ),
+              style: AppTextStyles.button.copyWith(color: AppColors.primary),
             ),
           ),
         ],
@@ -499,9 +500,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   Widget _buildLoadingIndicator() {
     return Container(
       padding: const EdgeInsets.all(16),
-      child: const Center(
-        child: CircularProgressIndicator(),
-      ),
+      child: const Center(child: CircularProgressIndicator()),
     );
   }
 
@@ -519,12 +518,12 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
             fontWeight: FontWeight.w600,
           ),
         ),
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
-          IconButton(
+          IconButton(tooltip: 'Refresh', 
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadTransactions,
           ),
@@ -535,25 +534,25 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
         child: _isLoading && _transactions.isEmpty
             ? _buildLoadingIndicator()
             : _transactions.isEmpty
-                ? _buildEmptyState()
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _transactions.length + (_hasMore ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == _transactions.length) {
-                        // Loading indicator at bottom
-                        return _isLoading
-                            ? const Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Center(child: CircularProgressIndicator()),
-                              )
-                            : const SizedBox.shrink();
-                      }
-                      
-                      return _buildTransactionCard(_transactions[index]);
-                    },
-                  ),
+            ? _buildEmptyState()
+            : ListView.builder(
+                controller: _scrollController,
+                padding: const EdgeInsets.all(16),
+                itemCount: _transactions.length + (_hasMore ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (index == _transactions.length) {
+                    // Loading indicator at bottom
+                    return _isLoading
+                        ? const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        : const SizedBox.shrink();
+                  }
+
+                  return _buildTransactionCard(_transactions[index]);
+                },
+              ),
       ),
     );
   }

@@ -180,7 +180,7 @@ export const ValidationSchemas = {
     email: Joi.string().email().required().lowercase(),
     phone: Joi.string().pattern(/^[+]?[\d\s\-()]+$/).min(10).max(15).required(),
     password: Joi.string().min(8).required(),
-    user_type: Joi.string().valid('customer', 'astrologer').required(),
+    user_type: Joi.string().valid('customer', 'astrologer', 'pandit', 'merch').required(),
     date_of_birth: Joi.date().max('now').optional(),
     gender: Joi.string().valid('male', 'female', 'other').optional()
   }),
@@ -189,7 +189,7 @@ export const ValidationSchemas = {
   userLogin: Joi.object({
     email: Joi.string().email().required().lowercase(),
     password: Joi.string().required(),
-    user_type: Joi.string().valid('customer', 'astrologer').optional()
+    user_type: Joi.string().valid('customer', 'astrologer', 'pandit', 'merch').optional()
   }),
 
   // Product schema
@@ -298,7 +298,7 @@ export class InputSanitizer {
    * Validate and sanitize email
    */
   static sanitizeEmail(email: string): string {
-    return email.toLowerCase().trim().replace(/[^\w@.-]/g, '');
+    return email.toLowerCase().trim().replace(/[^\w@.+-]/g, '');
   }
 
   /**

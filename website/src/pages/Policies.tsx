@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import LegalPage, { ADDRESS, COMPANY, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
+import LegalPage, { ADDRESS, COMPANY, CONTACT_EMAIL, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
 import { useT } from "@/hooks/useLang";
 
 // ponytail: drafted from how the app actually handles wallet, sessions, orders and refunds (admin/src/lib/orders.ts,
@@ -226,7 +226,8 @@ export const ContactPage = () => {
         "परामर्श, भुगतान, ऑर्डर और ज्योतिषी पंजीकरण से जुड़ी किसी भी सहायता के लिए हम उपलब्ध हैं।",
       )}</p>
       <ul>
-        <li><strong>{t("Email:", "ईमेल:")}</strong> <Mail /></li>
+        <li><strong>{t("Support:", "सहायता:")}</strong> <Mail /></li>
+        <li><strong>{t("General & business enquiries:", "सामान्य व व्यावसायिक पूछताछ:")}</strong> <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></li>
         <li><strong>{t("Phone:", "फ़ोन:")}</strong> <a href={SUPPORT_TEL}>{SUPPORT_PHONE}</a></li>
         <li><strong>{t("Business name:", "व्यवसाय का नाम:")}</strong> {COMPANY}</li>
         <li><strong>{t("Registered address:", "पंजीकृत पता:")}</strong> {ADDRESS}</li>

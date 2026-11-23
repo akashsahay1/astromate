@@ -12,6 +12,8 @@ enum UserRole {
   astrologer,
   administrator, // Changed from 'admin' to match database
   manager,
+  pandit, // performs puja / mantra-jaap bookings
+  merch, // merchandise seller (screens/seller)
 }
 
 // Authentication type enumeration
@@ -90,6 +92,10 @@ extension UserRoleExtension on UserRole {
         return 'Administrator';
       case UserRole.manager:
         return 'Manager';
+      case UserRole.pandit:
+        return 'Pandit';
+      case UserRole.merch:
+        return 'Seller';
     }
   }
   
@@ -103,6 +109,10 @@ extension UserRoleExtension on UserRole {
         return 'Administrator';
       case UserRole.manager:
         return 'Manager';
+      case UserRole.pandit:
+        return 'Pandit';
+      case UserRole.merch:
+        return 'Seller';
     }
   }
 
@@ -116,6 +126,10 @@ extension UserRoleExtension on UserRole {
         return 'administrator'; // Match database field exactly
       case UserRole.manager:
         return 'manager';
+      case UserRole.pandit:
+        return 'pandit';
+      case UserRole.merch:
+        return 'merch';
     }
   }
 
@@ -130,6 +144,10 @@ extension UserRoleExtension on UserRole {
         return UserRole.administrator;
       case 'manager':
         return UserRole.manager;
+      case 'pandit':
+        return UserRole.pandit;
+      case 'merch':
+        return UserRole.merch;
       default:
         debugPrint('⚠️ Unknown user role: $value, defaulting to customer');
         return UserRole.customer;

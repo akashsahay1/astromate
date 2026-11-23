@@ -228,7 +228,7 @@ export async function POST(request: NextRequest) {
         .toArray();
       
       targets = users.map(user => ({
-        userId: user._id.toString(),
+        userId: String(user.user_id || user._id), // service + app read the custom user_id
         userType: user.user_type as 'customer' | 'astrologer' | 'administrator',
         fcmToken: user.fcm_token,
         email: user.email_address
@@ -237,13 +237,13 @@ export async function POST(request: NextRequest) {
       // Send to all users of a specific type
       const users = await usersCollection
         .find({ 
-          user_type: target_user_type,
+          user_type: target_user_type === 'all' ? { $in: ['customer', 'astrologer'] } : target_user_type,
           account_status: 'active'
         })
         .toArray();
       
       targets = users.map(user => ({
-        userId: user._id.toString(),
+        userId: String(user.user_id || user._id), // service + app read the custom user_id
         userType: user.user_type as 'customer' | 'astrologer' | 'administrator',
         fcmToken: user.fcm_token,
         email: user.email_address

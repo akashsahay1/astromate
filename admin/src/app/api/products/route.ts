@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../lib/database';
+import { PUBLIC_PRODUCT_FILTER } from '@/lib/products';
 
 // Helper function to resolve media ID to full URL
 async function resolveMediaUrl(request: NextRequest, mediaId: string | ObjectId | null | undefined): Promise<string | null> {
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
     const productsCollection = await DatabaseService.getCollection('products');
 
     // Build query - Admin should see all products regardless of active status
-    const query: Record<string, unknown> = { is_active: { $ne: false } }; // deactivated products stay hidden
+    const query: Record<string, unknown> = { ...PUBLIC_PRODUCT_FILTER }; // deactivated and not-yet-approved seller products stay hidden
 
     if (category) {
       query.category = category;

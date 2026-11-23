@@ -79,21 +79,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   }
 
 
-  void _buyNow() {
-    // Navigate directly to checkout with this product
-    Navigator.pushNamed(
-      context,
-      '/checkout',
-      arguments: {
-        'items': [
-          {
-            'product': widget.product,
-            'quantity': _quantity,
-          }
-        ],
-        'source': 'buy_now',
-      },
-    );
+  // There is no standalone checkout route: add to cart, then open the cart (Checkout is one tap from there)
+  Future<void> _buyNow() async {
+    final ok = await _cartService.addToCart(widget.product, _quantity);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen()));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not add this item to your cart. Please try again.')));
+    }
   }
 
   @override
@@ -104,7 +98,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         title: Text('Product Details', style: AppTextStyles.heading4.copyWith(color: AppColors.white)),
         backgroundColor: AppColors.primary,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back, color: AppColors.white),
           onPressed: () => Navigator.pop(context),
         ),

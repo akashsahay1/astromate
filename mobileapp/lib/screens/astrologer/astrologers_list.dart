@@ -201,6 +201,7 @@ class _AstrologersListScreenState extends State<AstrologersListScreen> {
     if (_searchQuery.isNotEmpty) {
       filtered = filtered.where((astrologer) {
         return astrologer.fullName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+            astrologer.displayName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
                astrologer.skillsText.toLowerCase().contains(_searchQuery.toLowerCase()) ||
                astrologer.languagesText.toLowerCase().contains(_searchQuery.toLowerCase());
       }).toList();
@@ -233,7 +234,7 @@ class _AstrologersListScreenState extends State<AstrologersListScreen> {
     // Apply sorting
     switch (_currentSort) {
       case SortBy.name:
-        filtered.sort((a, b) => a.fullName.compareTo(b.fullName));
+        filtered.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
         break;
       case SortBy.callRate:
         filtered.sort((a, b) => a.callRate.compareTo(b.callRate));
@@ -264,7 +265,7 @@ class _AstrologersListScreenState extends State<AstrologersListScreen> {
         elevation: 0,
         automaticallyImplyLeading: false,
         actions: [
-          IconButton(
+          IconButton(tooltip: 'Filters', 
             icon: const Icon(Icons.tune, color: AppColors.white),
             onPressed: _showAdvancedFilterDialog,
           ),
@@ -579,7 +580,7 @@ class _AstrologersListScreenState extends State<AstrologersListScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      astrologer.fullName,
+                      astrologer.displayName,
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -751,7 +752,7 @@ class _AstrologersListScreenState extends State<AstrologersListScreen> {
                           ),
                         ),
                       ),
-                      IconButton(
+                      IconButton(tooltip: 'Close', 
                         icon: const Icon(Icons.close, color: AppColors.white),
                         onPressed: () => Navigator.pop(context),
                         padding: EdgeInsets.zero,

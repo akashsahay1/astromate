@@ -93,6 +93,8 @@ export async function GET(request: NextRequest) {
         return {
           id: astrologer.user_id, // Use custom user_id instead of MongoDB _id
           full_name: astrologer.full_name,
+          username: astrologer.username || '',
+          display_id: astrologer.display_id || '',
           profile_image_id: astrologer.profile_image_id, // Include the media reference ID
           social_auth_profile_image: astrologer.social_auth_profile_image, // Include social image URL
           profile_image: resolvedProfileImage, // Include resolved image URL
@@ -100,11 +102,11 @@ export async function GET(request: NextRequest) {
           qualifications: astrologer.qualifications,
           skills: astrologer.skills,
           languages: astrologer.languages || ['Hindi', 'English'],
-          experience_years: astrologer.experience_years || 5,
+          experience_years: astrologer.experience_years ?? 0,
           is_online: astrologer.is_online || false,
           account_status: astrologer.account_status,
           verification_status: astrologer.verification_status || 'pending', // Include verification status
-          rating: astrologer.rating || 4.5,
+          rating: astrologer.rating ?? 0, // real rating only; new astrologers have none
           total_reviews: astrologer.total_reviews || 0,
           total_consultations: realSessionCount, // Use real count from sessions collection
           chat_rate: astrologer.chat_rate || 15,

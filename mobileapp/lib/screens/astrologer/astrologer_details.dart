@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../common/design/astro_design.dart';
 import '../../common/themes/app_colors.dart';
 import '../../common/themes/text_styles.dart';
 import '../../common/constants/dimensions.dart';
@@ -196,21 +197,13 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       return Scaffold(
         backgroundColor: AppColors.backgroundLight,
         appBar: AppBar(
-          backgroundColor: AppColors.primary,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: AppColors.white),
+          backgroundColor: AD.gold,
+          leading: IconButton(tooltip: 'Back', 
+            icon: const Icon(Icons.chevron_left, color: AD.astro, size: 28),
             onPressed: () => Navigator.of(context).pop(),
           ),
-          title: Text(
-            'Profile',
-            style: AppTextStyles.heading6.copyWith(color: AppColors.white),
-          ),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.share, color: AppColors.white),
-              onPressed: () {},
-            ),
-          ],
+          title: const Text('Profile', style: TextStyle(color: AD.astro, fontSize: 18, fontWeight: FontWeight.w700)),
+        centerTitle: false,
         ),
         body: const Center(
           child: CircularProgressIndicator(
@@ -221,20 +214,18 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     }
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
+      backgroundColor: AD.white,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
+        backgroundColor: AD.gold,
+        leading: IconButton(tooltip: 'Back', 
+          icon: const Icon(Icons.chevron_left, color: AD.astro, size: 28),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: Text(
-          'Profile',
-          style: AppTextStyles.heading6.copyWith(color: AppColors.white),
-        ),
+        title: const Text('Profile', style: TextStyle(color: AD.astro, fontSize: 18, fontWeight: FontWeight.w700)),
+        centerTitle: false,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.share, color: AppColors.white),
+          IconButton(tooltip: 'Share', 
+            icon: const Icon(Icons.share, color: AD.astro),
             onPressed: _shareAstrologer,
           ),
         ],
@@ -243,9 +234,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
         controller: _scrollController,
         child: Column(
           children: [
-            _buildProfileCard(),
-            _buildAboutSection(),
-            _buildSkillsSection(),
+            _buildDesignProfileCard(),
             _buildReviewsSection(),
             if ((_canAddReview && !_hasUserReviewed) || _isEditMode)
               _buildAddReviewSection(),
@@ -254,6 +243,100 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
         ),
       ),
       bottomNavigationBar: _buildBottomActionBar(),
+    );
+  }
+
+  // Client design (Lovable routes/astrologers.$id.tsx): one card with photo, rating, ₹/min, rate strip and About
+  Widget _buildDesignProfileCard() {
+    final a = _astrologer!;
+    String fmt(double r) => '₹${r.toStringAsFixed(r % 1 == 0 ? 0 : 1)}/min';
+    final about = (a.bio ?? '').trim();
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
+      decoration: AD.card(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Column(children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AD.gold, width: 2)),
+              child: ClipOval(child: _buildProfileImage()),
+            ),
+            const SizedBox(height: 4),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(width: 2),
+              const Icon(Icons.star_rounded, size: 16, color: AD.gold),
+            ]),
+            Text('${a.totalConsultations} Order', style: const TextStyle(fontSize: 11, color: AD.mutedFg)),
+          ]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(
+                  child: Text(a.displayName, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AD.astro)),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.verified_outlined, size: 20, color: AD.success),
+              ]),
+              const SizedBox(height: 2),
+              Text(a.skills.join(', '), style: const TextStyle(fontSize: 14, color: AD.mutedFg)),
+              const SizedBox(height: 2),
+              Row(children: [
+                const Icon(Icons.translate, size: 14, color: AD.mutedFg),
+                const SizedBox(width: 4),
+                Expanded(child: Text(a.languages.join(' & '), style: const TextStyle(fontSize: 12, color: AD.mutedFg))),
+              ]),
+              Row(children: [
+                const Icon(Icons.schedule, size: 14, color: AD.mutedFg),
+                const SizedBox(width: 4),
+                Text('Experience: ${a.experienceYears} Years', style: const TextStyle(fontSize: 12, color: AD.mutedFg)),
+              ]),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(color: AD.success, borderRadius: BorderRadius.circular(8)),
+                child: Text(fmt(a.callRate), style: const TextStyle(color: AD.white, fontSize: 14, fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(color: AD.gold, borderRadius: BorderRadius.circular(8)),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+            Row(children: [
+              const Icon(Icons.chat_bubble_outline, size: 16, color: AD.astro),
+              const SizedBox(width: 6),
+              Text('Chat ${fmt(a.chatRate)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AD.astro)),
+            ]),
+            Container(width: 1, height: 20, color: AD.astro),
+            Row(children: [
+              const Icon(Icons.call_outlined, size: 16, color: AD.astro),
+              const SizedBox(width: 6),
+              Text('Call ${fmt(a.callRate)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AD.astro)),
+            ]),
+          ]),
+        ),
+        if (about.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text('About', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text(about,
+              maxLines: _isAboutExpanded ? null : 3,
+              overflow: _isAboutExpanded ? null : TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14, color: AD.mutedFg, height: 1.45)),
+          GestureDetector(
+            onTap: () => setState(() => _isAboutExpanded = !_isAboutExpanded),
+            child: Text(_isAboutExpanded ? 'Show less' : 'Show more',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AD.astro, decoration: TextDecoration.underline)),
+          ),
+        ],
+      ]),
     );
   }
 
@@ -285,7 +368,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        _astrologer!.fullName,
+                        _astrologer!.displayName,
                         style: AppTextStyles.heading5.copyWith(
                           fontWeight: FontWeight.bold,
                           color: AppColors.textPrimaryLight,
@@ -368,7 +451,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
   }
 
   Widget _buildFallbackAvatar() {
-    final name = _astrologer!.fullName;
+    final name = _astrologer!.displayName;
     final initials = name.isNotEmpty ? name.split(' ').map((n) => n.isNotEmpty ? n[0] : '').take(2).join().toUpperCase() : 'A';
 
     return Container(
@@ -543,11 +626,8 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: Text(
-            'Reviews & Ratings',
-            style: AppTextStyles.bodyLarge.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimaryLight,
-            ),
+            'User Reviews',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AD.ink),
           ),
         ),
         if (_reviews.isEmpty)
@@ -631,17 +711,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       width: double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+      decoration: AD.card(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1193,105 +1263,50 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
 
 
   Widget _buildBottomActionBar() {
-    return Container(
-      padding: const EdgeInsets.all(Dimensions.paddingLg),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        boxShadow: [BoxShadow(color: AppColors.black.withValues(alpha: 0.1), blurRadius: 10, offset: const Offset(0, -2))],
-      ),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!_astrologer!.isOnline) 
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.offline_bolt, size: 16, color: AppColors.error),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Astrologer is currently offline',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.error,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+    final online = _astrologer!.isOnline;
+    Widget pill(String label, IconData icon, Color bg, Color fg, VoidCallback onTap) => Expanded(
+          child: SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: online ? onTap : null,
+              icon: Icon(icon, size: 20),
+              label: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: bg,
+                foregroundColor: fg,
+                disabledBackgroundColor: AD.muted,
+                disabledForegroundColor: AD.mutedFg,
+                elevation: 0,
+                shape: const StadiumBorder(),
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _astrologer!.isOnline ? () => _startChat() : null,
-                    icon: Icon(
-                      Icons.chat, 
-                      size: 20,
-                      color: _astrologer!.isOnline ? Colors.green : AppColors.grey400,
-                    ),
-                    label: Text(
-                      'Chat',
-                      style: AppTextStyles.buttonMedium.copyWith(
-                        color: _astrologer!.isOnline ? Colors.green : AppColors.grey400,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(
-                        color: _astrologer!.isOnline ? Colors.green : AppColors.grey400,
-                        width: 1.5,
-                      ),
-                      minimumSize: const Size(double.infinity, 52),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Dimensions.spacingMd),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _astrologer!.isOnline ? () => _startCall() : null,
-                    icon: Icon(
-                      Icons.call, 
-                      size: 20,
-                      color: _astrologer!.isOnline ? Colors.green : AppColors.grey400,
-                    ),
-                    label: Text(
-                      'Call',
-                      style: AppTextStyles.buttonMedium.copyWith(
-                        color: _astrologer!.isOnline ? Colors.green : AppColors.grey400,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(
-                        color: _astrologer!.isOnline ? Colors.green : AppColors.grey400,
-                        width: 1.5,
-                      ),
-                      minimumSize: const Size(double.infinity, 52),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-                    ),
-                  ),
-                ),
-              ],
             ),
-          ],
-        ),
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: const BoxDecoration(color: AD.white, border: Border(top: BorderSide(color: AD.border))),
+      child: SafeArea(
+        top: false,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (!online)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text('Astrologer is currently offline', style: TextStyle(color: AD.primary, fontSize: 13, fontWeight: FontWeight.w600)),
+            ),
+          Row(children: [
+            pill('Chat', Icons.chat_bubble_outline, AD.astro, AD.white, _startChat),
+            const SizedBox(width: 12),
+            pill('Call', Icons.call_outlined, AD.gold, AD.astro, _startCall),
+          ]),
+        ]),
       ),
     );
   }
 
-  // Action methods
   void _shareAstrologer() async {
     try {
       final shareText = '''
-🔮 ${_astrologer!.fullName} - Expert Astrologer
+🔮 ${_astrologer!.displayName} - Expert Astrologer
 
 ⭐ Rating: ${_astrologer!.ratingText} (${_astrologer!.totalReviews} reviews)
 💼 Experience: ${_astrologer!.experienceYears} years
@@ -1304,10 +1319,13 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
 Connect now on Astromate! 🌟
       ''';
       
-      await Share.share(
-        shareText,
-        subject: '${_astrologer!.fullName} - Expert Astrologer on Astromate',
-      );
+      // share_plus 13: SharePlus API; iOS needs an anchor rect for the share sheet
+      final box = context.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(ShareParams(
+        text: shareText,
+        subject: '${_astrologer!.displayName} - Expert Astrologer on Astromate',
+        sharePositionOrigin: box == null ? null : (box.localToGlobal(Offset.zero) & const Size(1, 1)),
+      ));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1325,7 +1343,7 @@ Connect now on Astromate! 🌟
     if (!_astrologer!.isOnline) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${_astrologer!.fullName} is currently offline'),
+          content: Text('${_astrologer!.displayName} is currently offline'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -1365,7 +1383,7 @@ Connect now on Astromate! 🌟
                 ),
               ),
               const SizedBox(width: 12),
-              Text('Requesting chat with ${_astrologer!.fullName}...'),
+              Text('Requesting chat with ${_astrologer!.displayName}...'),
             ],
           ),
           backgroundColor: AppColors.info,
@@ -1434,7 +1452,7 @@ Connect now on Astromate! 🌟
           // Chat was rejected
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('${_astrologer!.fullName} is busy right now. Please try again later.'),
+              content: Text('${_astrologer!.displayName} is busy right now. Please try again later.'),
               backgroundColor: AppColors.error,
               duration: const Duration(seconds: 4),
             ),
@@ -1484,7 +1502,7 @@ Connect now on Astromate! 🌟
     if (!_astrologer!.isOnline) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${_astrologer!.fullName} is currently offline'),
+          content: Text('${_astrologer!.displayName} is currently offline'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -1569,7 +1587,7 @@ Connect now on Astromate! 🌟
           'caller_profile_image': currentUser?.profilePicture,
           // Receiver info (astrologer receiving the call)
           'receiver_id': _astrologer!.id,
-          'receiver_name': _astrologer!.fullName,
+          'receiver_name': _astrologer!.displayName,
           'receiver_profile_image': _astrologer!.profileImage,
           // Full astrologer data for display
           'astrologer': _astrologer!.toJson(),

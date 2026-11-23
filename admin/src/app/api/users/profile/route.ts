@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { usernameUpdate } from '@/lib/user-identity';
 import { writeFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
@@ -11,10 +12,13 @@ import { Media } from '@/models';
 import { emailService } from '@/lib/email-service';
 import { validateAllRates, hasAtLeastOneRate } from '../../../../lib/rate-validation';
 
+// Pandits share the astrologer profile + review flow (rates optional for pandits)
+const EXPERTS = ['astrologer', 'pandit'];
+
 // Helper function to check if astrologer profile is complete
 // This mirrors the Flutter User model's isProfileComplete getter
 function isAstrologerProfileComplete(user: Record<string, unknown>): boolean {
-  if (user.user_type !== 'astrologer') return false;
+  if (!EXPERTS.includes(String(user.user_type))) return false;
 
   // If already verified by admin, consider complete
   if (user.verification_status === 'verified') return true;
@@ -28,7 +32,7 @@ function isAstrologerProfileComplete(user: Record<string, unknown>): boolean {
   const hasSkills = Boolean(user.skills && String(user.skills).trim());
 
   // Use centralized rate validation
-  const hasRates = hasAtLeastOneRate({
+  const hasRates = user.user_type === 'pandit' || hasAtLeastOneRate({ // pandit rates are optional
     chat_rate: user.chat_rate as number | undefined,
     call_rate: user.call_rate as number | undefined,
     video_rate: user.video_rate as number | undefined,
@@ -36,6 +40,13 @@ function isAstrologerProfileComplete(user: Record<string, unknown>): boolean {
 
   return hasName && hasEmail && hasEmailVerified && hasBio &&
          hasExperience && hasLanguages && hasSkills && hasRates;
+}
+
+// Merch sellers: shop + payout + KYC details are what the admin approves (GST optional)
+function isMerchProfileComplete(u: Record<string, unknown>): boolean {
+  const b = (u.bank_details || {}) as Record<string, string>;
+  return u.user_type === 'merch' && [u.business_name, u.phone_number, u.email_address, u.address, u.pan_card_id,
+    b.account_holder_name, b.account_number, b.bank_name, b.ifsc_code].every(v => !!String(v ?? '').trim());
 }
 
 // Helper function to get base URL for images
@@ -167,6 +178,8 @@ export async function GET(request: NextRequest) {
       user: {
         id: dbUser.user_id,
         full_name: dbUser.full_name,
+        username: dbUser.username || '',
+        display_id: dbUser.display_id || '',
         email_address: dbUser.email_address,
         phone_number: dbUser.phone_number || '',
         user_type: dbUser.user_type,
@@ -190,8 +203,22 @@ export async function GET(request: NextRequest) {
         created_at: dbUser.created_at,
         updated_at: dbUser.updated_at,
         
+        // Merch seller fields
+        ...(dbUser.user_type === 'merch' && {
+          business_name: dbUser.business_name || '',
+          gst_number: dbUser.gst_number || '',
+          account_holder_name: dbUser.bank_details?.account_holder_name || '',
+          account_number: dbUser.bank_details?.account_number || '',
+          bank_name: dbUser.bank_details?.bank_name || '',
+          ifsc_code: dbUser.bank_details?.ifsc_code || '',
+          pan_card_url: panCardUrl,
+          pan_card_id: dbUser.pan_card_id,
+          rejection_reason: dbUser.verification_status_message || null,
+          profile_submitted_at: dbUser.profile_submitted_at || null,
+        }),
+
         // Astrologer-specific fields (only return if user is astrologer)
-        ...(dbUser.user_type === 'astrologer' && {
+        ...(EXPERTS.includes(dbUser.user_type) && {
           bio: dbUser.bio || '',
           experience_years: dbUser.experience_years || 0,
           languages: dbUser.languages || '',
@@ -320,7 +347,9 @@ export async function PUT(request: NextRequest) {
       'bio', 'skills', 'languages', 'qualifications', 'certifications', 'education', 'specializations', 'experience_years',
       'call_rate', 'chat_rate', 'video_rate',
       'account_holder_name', 'account_number', 'bank_name', 'ifsc_code', 'upi_id',
+      'business_name', 'gst_number', // merch only, dropped below for other roles
     ]);
+    const requestedUsername = updateData.username;
     for (const field of Object.keys(updateData)) {
       if (!editableFields.has(field)) delete updateData[field];
     }
@@ -339,6 +368,15 @@ export async function PUT(request: NextRequest) {
         message: 'User account not found or has been suspended'
       }, { status: 404 });
     }
+
+    if (existingUser.user_type !== 'merch') { delete updateData.business_name; delete updateData.gst_number; }
+    else if (typeof updateData.gst_number === 'string') updateData.gst_number = updateData.gst_number.trim().toUpperCase();
+
+    const uname = await usernameUpdate(requestedUsername, existingUser);
+    if (uname.error) {
+      return NextResponse.json({ success: false, error: 'INVALID_USERNAME', message: uname.error }, { status: 400 });
+    }
+    Object.assign(updateData, uname.set);
 
     // Validate input data based on user type
     // Accept the email only if verify-otp marked it verified in the last 30 minutes — on this account, or on the
@@ -370,7 +408,7 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    if (existingUser.user_type === 'astrologer') {
+    if (EXPERTS.includes(existingUser.user_type)) {
       // Validate astrologer rates using centralized validation
       const rateValidation = validateAllRates({
         chat_rate: updateData.chat_rate,
@@ -571,7 +609,7 @@ export async function PUT(request: NextRequest) {
       updateData.pan_card_id = panMediaId;
 
       // Trigger re-verification for astrologers when PAN card is updated
-      if (existingUser.user_type === 'astrologer' && existingUser.pan_card_id !== panMediaId) {
+      if (EXPERTS.includes(existingUser.user_type) && existingUser.pan_card_id !== panMediaId) {
         updateData.verification_status = 'pending';
         updateData.verified_at = null;
         updateData.verified_by = null;
@@ -654,7 +692,7 @@ export async function PUT(request: NextRequest) {
 
     // Check if astrologer profile just became complete and send admin notification
     // Only send if: was NOT complete before AND IS complete now
-    if (existingUser.user_type === 'astrologer') {
+    if (EXPERTS.includes(existingUser.user_type)) {
       const wasProfileComplete = isAstrologerProfileComplete(existingUser as Record<string, unknown>);
       const isProfileComplete = isAstrologerProfileComplete(updatedUser as unknown as Record<string, unknown>);
 
@@ -682,14 +720,7 @@ export async function PUT(request: NextRequest) {
 
         // Fetch all admin users' emails
         try {
-          const adminUsers = await usersCollection.find(
-            { user_type: { $in: ['administrator', 'admin'] }, account_status: 'active' },
-            { projection: { email_address: 1 } }
-          ).toArray();
-
-          const adminEmails = adminUsers
-            .map(admin => admin.email_address)
-            .filter((email): email is string => Boolean(email));
+          const adminEmails = await emailService.adminEmails();
 
           console.log(`📧 Found ${adminEmails.length} admin(s) to notify: ${adminEmails.join(', ')}`);
 
@@ -718,6 +749,18 @@ export async function PUT(request: NextRequest) {
           // Don't fail the request, just log the error
         }
       }
+    }
+
+    // Merch: first complete profile (or a fixed rejected one) goes to the admin review queue
+    if (existingUser.user_type === 'merch' && existingUser.verification_status !== 'verified'
+      && isMerchProfileComplete(updatedUser as Record<string, unknown>)
+      && (!existingUser.profile_submitted_at || existingUser.verification_status === 'rejected')) {
+      const now = new Date();
+      await usersCollection.updateOne({ user_id: user.userId as string }, { $set: { verification_status: 'pending', profile_submitted_at: now } });
+      updatedUser.verification_status = 'pending';
+      updatedUser.profile_submitted_at = now;
+      const mailUser = { name: String(updatedUser.full_name), email: String(updatedUser.email_address || ''), phone: updatedUser.phone_number as string | undefined, user_type: 'merch', createdAt: now };
+      emailService.sendAdminSignupNotification(mailUser).catch(e => console.error('admin seller review email failed:', e));
     }
 
     // Get base URL for image resolution
@@ -801,7 +844,10 @@ export async function PUT(request: NextRequest) {
 
         // PAN card
         pan_card_url: panCardUrlUpdated,
-        pan_card_id: updatedUser!.pan_card_id
+        pan_card_id: updatedUser!.pan_card_id,
+
+        // Merch seller
+        ...(updatedUser!.user_type === 'merch' && { business_name: updatedUser!.business_name || '', gst_number: updatedUser!.gst_number || '' })
       }
     });
 

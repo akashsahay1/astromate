@@ -1,366 +1,135 @@
 'use client';
 
-import Header from '@/components/admin/Header';
-import Sidebar from '@/components/admin/Sidebar';
-import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { successMessages, errorMessages, showLoadingAlert, closeSweetAlert } from '@/lib/sweetalert';
-import { getCSRFToken } from '@/lib/csrf';
+import { useCallback, useEffect, useState } from 'react';
+import AdminLayout from '@/components/admin/AdminLayout';
+import { SectionHeader, Card, Button, Field, Input, Select, Spinner, Tag, toast } from '@/components/ds';
+import { api } from '@/lib/admin-api';
 
-interface AppConfig {
-  razorpay: {
-    keyId: string;
-    keySecret: string;
-    environment: 'test' | 'live';
-  };
-  app: {
-    name: string;
-    version: string;
-    minSupportedVersion: string;
-  };
-  commission: {
-    defaultRate: number;
-    gstRate: number;
-    minimumPayout: number;
-  };
-}
+// Shape stored in app_settings {type:'general'}; payment code reads razorpay.keyId / razorpay.keySecret from here.
+type Config = {
+  razorpay: { keyId: string; keySecret: string; webhookSecret?: string; environment: 'test' | 'live' };
+  app: { name: string; version: string; minSupportedVersion: string };
+  commission: { defaultRate: number; gstRate: number; minimumPayout: number };
+};
+const DEFAULTS: Config = {
+  razorpay: { keyId: '', keySecret: '', webhookSecret: '', environment: 'test' },
+  app: { name: 'Astromate', version: '1.0.0', minSupportedVersion: '1.0.0' },
+  commission: { defaultRate: 25, gstRate: 18, minimumPayout: 1000 },
+};
 
 export default function GeneralSettingsPage() {
-	const [loading, setLoading] = useState(false);
+  const [config, setConfig] = useState<Config>(DEFAULTS);
+  const [saved, setSaved] = useState<Config>(DEFAULTS);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [config, setConfig] = useState<AppConfig>({
-    razorpay: {
-      keyId: '',
-      keySecret: '',
-      environment: 'test'
-    },
-    app: {
-      name: 'Astromate',
-      version: '1.0.0',
-      minSupportedVersion: '1.0.0'
-    },
-    commission: {
-      defaultRate: 25,
-      gstRate: 18,
-      minimumPayout: 1000
-    }
-  });
+  const [showSecret, setShowSecret] = useState(false);
+  const [errors, setErrors] = useState<{ keyId?: string; keySecret?: string }>({});
 
-  // Load current configuration
-  useEffect(() => {
-    loadConfig();
-  }, []);
-
-  const loadConfig = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch('/api/admin/settings/general', {
-        credentials: 'include', // Include cookies in request
-      });
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.config) {
-          setConfig(data.config);
-        }
-      } else {
-        const error = await response.json();
-        errorMessages.fetchError(`configuration: ${error.message || 'Unknown error'}`);
-      }
-    } catch (error) {
-      console.error('Failed to load configuration:', error);
-      errorMessages.networkError();
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const saveConfig = async () => {
-    setSaving(true);
-    showLoadingAlert('Saving configuration...');
-
-    try {
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-      };
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const response = await fetch('/api/admin/settings/general', {
-        method: 'POST',
-        headers,
-        credentials: 'include', // Include cookies in request
-        body: JSON.stringify(config),
-      });
-
-      if (response.ok) {
-        closeSweetAlert();
-        successMessages.saved();
-      } else {
-        const error = await response.json();
-        console.error('Save failed:', error);
-        closeSweetAlert();
-        errorMessages.updateFailed(`configuration: ${error.message || 'Unknown error'}`);
-      }
-    } catch (error) {
-      console.error('Failed to save configuration:', error);
-      closeSweetAlert();
-      errorMessages.networkError();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleConfigChange = (section: keyof AppConfig, field: string, value: string | number) => {
-    setConfig(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        [field]: value
-      }
-    }));
-  };
-
-  useEffect(() => {
-    document.body.className = '';
+      const r = await api<{ config?: Config }>('/api/admin/settings/general');
+      if (r.config) { setConfig(r.config); setSaved(r.config); }
+    } catch (e) { toast.err(`Could not load settings: ${(e as Error).message}`); } finally { setLoading(false); }
   }, []);
+  useEffect(() => { load(); }, [load]);
 
-  if (loading) {
-    return (
-      <div className="dashboard-main-wrapper">
-        <Header />
-        <Sidebar />
-        <div className="dashboard-wrapper">
-          <div className="dashboard-ecommerce">
-            <div className="container-fluid dashboard-content">
-              <div className="row">
-                <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                  <div className="page-header">
-                    <h2 className="pageheader-title">General Settings</h2>
-                  </div>
-                  <div className="text-center">
-                    <i className="fa fa-circle-notch fa-spin fa-2x text-primary"></i>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const set = <S extends keyof Config>(section: S, field: keyof Config[S], value: Config[S][keyof Config[S]]) =>
+    setConfig(c => ({ ...c, [section]: { ...c[section], [field]: value } }));
+  const num = (v: string) => (v === '' ? 0 : Number(v));
+  const dirty = JSON.stringify(config) !== JSON.stringify(saved);
+
+  const save = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const errs = {
+      keyId: config.razorpay.keyId.trim() ? undefined : 'Key ID is required',
+      keySecret: config.razorpay.keySecret.trim() ? undefined : 'Key secret is required',
+    };
+    setErrors(errs);
+    if (errs.keyId || errs.keySecret) return toast.err('Razorpay Key ID and Secret are required');
+    setSaving(true);
+    try {
+      await api('/api/admin/settings/general', { body: config });
+      setSaved(config);
+      toast.ok('Settings saved');
+    } catch (err) { toast.err((err as Error).message); } finally { setSaving(false); }
+  };
+
+  const keyMode = config.razorpay.keyId.startsWith('rzp_live_') ? 'live' : config.razorpay.keyId.startsWith('rzp_test_') ? 'test' : null;
 
   return (
-    <div className="dashboard-main-wrapper">
-      <Header />
-      <Sidebar />
-      
-      <div className="dashboard-wrapper">
-        <div className="dashboard-ecommerce">
-          <div className="container-fluid dashboard-content">
-            {/* Page Header */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="page-header">
-                  <h2 className="pageheader-title">General Settings</h2>
-                  <p className="pageheader-text">Manage general settings</p>
-                  <div className="page-breadcrumb">
-                    <nav aria-label="breadcrumb">
-                      <ol className="breadcrumb">
-                        <li className="breadcrumb-item"><Link href="/dashboard" className="breadcrumb-link">Dashboard</Link></li>
-                        <li className="breadcrumb-item">Settings</li>
-                        <li className="breadcrumb-item active" aria-current="page">General Settings</li>
-                      </ol>
-                    </nav>
-                  </div>
-                </div>
-              </div>
-            </div>
+    <AdminLayout pageTitle="General Settings">
+      <div className="ds-stack">
+        <SectionHeader icon="⚙️" title="General Settings" subtitle="Payment gateway, app versions and business rules." />
 
-            {/* Razorpay Configuration */}
-            <div className="row">
-              <div className="col-xl-12">
-                <div className="card">
-                  <div className="card-header">
-                    <h5 className="card-title">Payment Gateway Configuration</h5>
+        {loading ? <Card><Spinner label="Loading settings…" /></Card> : (
+          <form className="ds-stack" onSubmit={save} style={{ maxWidth: 920 }}>
+            <Card title="💳 Payment gateway" subtitle="Razorpay keys used for wallet recharges and orders."
+              actions={<Tag tone={config.razorpay.environment === 'live' ? 'success' : 'warning'} dot>{config.razorpay.environment === 'live' ? 'Live' : 'Test mode'}</Tag>}>
+              <div className="ds-form">
+                <Field label="Environment" htmlFor="rz-env" full>
+                  <Select id="rz-env" value={config.razorpay.environment} onChange={e => set('razorpay', 'environment', e.target.value as 'test' | 'live')}>
+                    <option value="test">Test</option><option value="live">Live</option>
+                  </Select>
+                </Field>
+                <Field label="Razorpay Key ID" required htmlFor="rz-id" error={errors.keyId}
+                  hint={keyMode && keyMode !== config.razorpay.environment ? `This looks like a ${keyMode} key but the environment is ${config.razorpay.environment}.` : undefined}>
+                  <Input id="rz-id" autoComplete="off" spellCheck={false} value={config.razorpay.keyId} invalid={!!errors.keyId}
+                    placeholder="rzp_test_xxxxxxxx or rzp_live_xxxxxxxx" onChange={e => set('razorpay', 'keyId', e.target.value)} />
+                </Field>
+                <Field label="Razorpay Key Secret" required htmlFor="rz-secret" error={errors.keySecret}>
+                  <div className="ds-row" style={{ flexWrap: 'nowrap', gap: 8 }}>
+                    <Input id="rz-secret" type={showSecret ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} invalid={!!errors.keySecret}
+                      value={config.razorpay.keySecret} placeholder="Enter Razorpay secret key" onChange={e => set('razorpay', 'keySecret', e.target.value)} />
+                    <Button variant="icon" onClick={() => setShowSecret(v => !v)} aria-label={showSecret ? 'Hide key secret' : 'Show key secret'} aria-pressed={showSecret}>
+                      {showSecret ? '🙈' : '👁'}
+                    </Button>
                   </div>
-                  <div className="card-body">
-                    <form onSubmit={(e) => { e.preventDefault(); saveConfig(); }}>
-                      <div className="row">
-                        <div className="col-md-4">
-                          <div className="form-group">
-                            <label htmlFor="razorpayEnvironment">Environment</label>
-                            <select
-                              className="form-control"
-                              id="razorpayEnvironment"
-                              value={config.razorpay.environment}
-                              onChange={(e) => handleConfigChange('razorpay', 'environment', e.target.value)}
-                            >
-                              <option value="test">Test</option>
-                              <option value="live">Live</option>
-                            </select>
-                          </div>
-                        </div>
-                        <div className="col-md-4">
-                          <div className="form-group">
-                            <label htmlFor="razorpayKeyId">Razorpay Key ID <span className="text-danger">*</span></label>
-                            <input
-                              type="text"
-                              className="form-control"
-                              id="razorpayKeyId"
-                              value={config.razorpay.keyId}
-                              onChange={(e) => handleConfigChange('razorpay', 'keyId', e.target.value)}
-                              placeholder="rzp_test_xxxxxxxxx or rzp_live_xxxxxxxxx"
-                              required
-                            />
-                          </div>
-                        </div>
-                        <div className="col-md-4">
-                          <div className="form-group">
-                            <label htmlFor="razorpayKeySecret">Razorpay Key Secret <span className="text-danger">*</span></label>
-                            <input
-                              type="password"
-                              className="form-control"
-                              id="razorpayKeySecret"
-                              value={config.razorpay.keySecret}
-                              onChange={(e) => handleConfigChange('razorpay', 'keySecret', e.target.value)}
-                              placeholder="Enter Razorpay secret key"
-                              required
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </form>
-                  </div>
-                </div>
+                </Field>
+                <Field label="Webhook secret" htmlFor="rz-webhook" full
+                  hint="Razorpay Dashboard → Settings → Webhooks → Add webhook: URL https://api.astromate.online/api/payments/razorpay/webhook, event payment.captured, and the same secret here. Credits payments even if the app closes mid-payment.">
+                  <Input id="rz-webhook" type={showSecret ? 'text' : 'password'} autoComplete="new-password" spellCheck={false}
+                    value={config.razorpay.webhookSecret || ''} placeholder="Webhook secret (optional but recommended)" onChange={e => set('razorpay', 'webhookSecret', e.target.value)} />
+                </Field>
               </div>
-            </div>
+            </Card>
 
-            {/* App Configuration */}
-            <div className="row">
-              <div className="col-xl-12">
-                <div className="card">
-                  <div className="card-header">
-                    <h5 className="card-title">App Configuration</h5>
-                  </div>
-                  <div className="card-body">
-                    <div className="row">
-                      <div className="col-md-4">
-                        <div className="form-group">
-                          <label htmlFor="appName">App Name</label>
-                          <input
-                            type="text"
-                            className="form-control"
-                            id="appName"
-                            value={config.app.name}
-                            onChange={(e) => handleConfigChange('app', 'name', e.target.value)}
-                          />
-                        </div>
-                      </div>
-                      <div className="col-md-4">
-                        <div className="form-group">
-                          <label htmlFor="appVersion">Current Version</label>
-                          <input
-                            type="text"
-                            className="form-control"
-                            id="appVersion"
-                            value={config.app.version}
-                            onChange={(e) => handleConfigChange('app', 'version', e.target.value)}
-                          />
-                        </div>
-                      </div>
-                      <div className="col-md-4">
-                        <div className="form-group">
-                          <label htmlFor="minVersion">Minimum Supported Version</label>
-                          <input
-                            type="text"
-                            className="form-control"
-                            id="minVersion"
-                            value={config.app.minSupportedVersion}
-                            onChange={(e) => handleConfigChange('app', 'minSupportedVersion', e.target.value)}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+            <Card title="📱 App" subtitle="Shown in the apps; minimum version forces older apps to update.">
+              <div className="ds-form">
+                <Field label="App name" htmlFor="app-name" full>
+                  <Input id="app-name" value={config.app.name} onChange={e => set('app', 'name', e.target.value)} />
+                </Field>
+                <Field label="Current version" htmlFor="app-ver">
+                  <Input id="app-ver" value={config.app.version} onChange={e => set('app', 'version', e.target.value)} />
+                </Field>
+                <Field label="Minimum supported version" htmlFor="app-min">
+                  <Input id="app-min" value={config.app.minSupportedVersion} onChange={e => set('app', 'minSupportedVersion', e.target.value)} />
+                </Field>
               </div>
-            </div>
+            </Card>
 
-            {/* Business Configuration */}
-            <div className="row">
-              <div className="col-xl-12">
-                <div className="card">
-                  <div className="card-header">
-                    <h5 className="card-title">Business Configuration</h5>
-                  </div>
-                  <div className="card-body">
-                    <div className="row">
-                      <div className="col-md-4">
-                        <div className="form-group">
-                          <label htmlFor="commissionRate">Default Commission Rate (%)</label>
-                          <input
-                            type="number"
-                            className="form-control"
-                            id="commissionRate"
-                            value={config.commission.defaultRate}
-                            onChange={(e) => handleConfigChange('commission', 'defaultRate', parseInt(e.target.value) || 0)}
-                            min="0"
-                            max="100"
-                          />
-                        </div>
-                      </div>
-                      <div className="col-md-4">
-                        <div className="form-group">
-                          <label htmlFor="gstRate">GST (%)</label>
-                          <input
-                            type="number"
-                            className="form-control"
-                            id="gstRate"
-                            value={config.commission.gstRate}
-                            onChange={(e) => handleConfigChange('commission', 'gstRate', parseInt(e.target.value) || 0)}
-                            min="0"
-                            max="50"
-                          />
-                        </div>
-                      </div>
-                      <div className="col-md-4">
-                        <div className="form-group">
-                          <label htmlFor="minimumPayout">Minimum Payout (₹)</label>
-                          <input
-                            type="number"
-                            className="form-control"
-                            id="minimumPayout"
-                            value={config.commission.minimumPayout}
-                            onChange={(e) => handleConfigChange('commission', 'minimumPayout', parseInt(e.target.value) || 0)}
-                            min="0"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+            <Card title="💼 Business" subtitle="Platform cut on sessions (astrologers without their own rate), tax and payouts.">
+              <div className="ds-form">
+                <Field label="Default commission rate (%)" htmlFor="b-rate" hint="Platform's share of each session">
+                  <Input id="b-rate" type="number" min={0} max={100} value={config.commission.defaultRate} onChange={e => set('commission', 'defaultRate', num(e.target.value))} />
+                </Field>
+                <Field label="GST (%)" htmlFor="b-gst">
+                  <Input id="b-gst" type="number" min={0} max={50} value={config.commission.gstRate} onChange={e => set('commission', 'gstRate', num(e.target.value))} />
+                </Field>
+                <Field label="Minimum payout (₹)" htmlFor="b-payout">
+                  <Input id="b-payout" type="number" min={0} value={config.commission.minimumPayout} onChange={e => set('commission', 'minimumPayout', num(e.target.value))} />
+                </Field>
               </div>
-            </div>
+            </Card>
 
-            {/* Save Button */}
-            <div className="row mt-4">
-              <div className="col-xl-12">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={saveConfig}
-                  disabled={saving}
-                >
-                  {saving ? 'Saving...' : 'Save'}
-                </button>
-              </div>
+            <div className="ds-row" style={{ position: 'sticky', bottom: 0, justifyContent: 'flex-end', padding: '12px 0', background: 'var(--am-page)', zIndex: 2 }}>
+              {dirty && <span className="ds-muted" style={{ marginRight: 'auto', fontSize: 13 }}>Unsaved changes</span>}
+              <Button variant="ghost" disabled={!dirty || saving} onClick={() => { setConfig(saved); setErrors({}); }}>Cancel</Button>
+              <Button type="submit" variant="gold" loading={saving} disabled={!dirty}>Save changes</Button>
             </div>
-          </div>
-        </div>
+          </form>
+        )}
       </div>
-    </div>
+    </AdminLayout>
   );
 }

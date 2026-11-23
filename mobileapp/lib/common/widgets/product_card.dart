@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../design/astro_design.dart';
 import '../themes/app_colors.dart';
 import '../themes/text_styles.dart';
 import '../constants/dimensions.dart';
@@ -140,13 +141,13 @@ class _ProductCardState extends State<ProductCard> {
           height: 36, // Equal height and width
           decoration: BoxDecoration(
             color: AppColors.white,
-            border: Border.all(color: AppColors.primary, width: 1),
+            border: Border.all(color: AD.astro, width: 1),
             borderRadius: BorderRadius.circular(Dimensions.radiusSm),
           ),
           child: InkWell(
             onTap: _removeFromCart,
             borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-            child: const Icon(Icons.remove, color: AppColors.primary, size: 16),
+            child: const Icon(Icons.remove, color: AD.astro, size: 16),
           ),
         ),
         const SizedBox(width: 8),
@@ -155,7 +156,7 @@ class _ProductCardState extends State<ProductCard> {
           width: 45, // Fixed width for 2 digits
           height: 36, // Match button height
           padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(Dimensions.radiusSm)),
+          decoration: BoxDecoration(color: AD.astro, borderRadius: BorderRadius.circular(Dimensions.radiusSm)),
           child: Center(
             child: Text(
               displayQuantity.toString().padLeft(2, '0'), // Always show 2 digits
@@ -184,17 +185,24 @@ class _ProductCardState extends State<ProductCard> {
   }
 
   Widget _buildAddToCartButton() {
-    return Center(
-      child: OutlinedButton(
-        onPressed: (widget.product.isInStock && !_isUpdating) ? _addToCart : null,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: widget.product.isInStock ? AppColors.primary : AppColors.grey400,
-          side: BorderSide(color: widget.product.isInStock ? AppColors.primary : AppColors.grey300, width: 1),
-          padding: const EdgeInsets.only(left: 20, right: 20, top: 5, bottom: 8),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusSm)),
-          minimumSize: Size(double.infinity, 36),
+    final inStock = widget.product.isInStock;
+    return SizedBox(
+      width: double.infinity,
+      height: 36,
+      child: ElevatedButton(
+        onPressed: (inStock && !_isUpdating) ? _addToCart : null,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AD.astro,
+          foregroundColor: AD.white,
+          disabledBackgroundColor: AD.muted,
+          disabledForegroundColor: AD.mutedFg,
+          elevation: 0,
+          padding: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        child: _isUpdating ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(widget.product.isInStock ? 'Add to Cart' : 'Out of Stock', style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600)),
+        child: _isUpdating
+            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AD.white))
+            : Text(inStock ? 'Add to Cart' : 'Out of Stock', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -279,69 +287,38 @@ class _ProductCardState extends State<ProductCard> {
       );
     }
 
-    // For grid view (products page) - use proportional height
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
+    // Store grid: client design (Lovable routes/store.tsx)
+    final p = widget.product;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: AD.card(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Product Image - Proportional height
           Expanded(
-            flex: 4,
-            child: InkWell(
+            child: GestureDetector(
               onTap: widget.onTap,
-              borderRadius: const BorderRadius.only(topLeft: Radius.circular(Dimensions.radiusMd), topRight: Radius.circular(Dimensions.radiusMd)),
               child: ClipRRect(
-                borderRadius: const BorderRadius.only(topLeft: Radius.circular(Dimensions.radiusMd), topRight: Radius.circular(Dimensions.radiusMd)),
-                child: Container(width: double.infinity, color: AppColors.grey100, child: _buildProductImage()),
+                borderRadius: BorderRadius.circular(12),
+                child: Container(width: double.infinity, color: AD.muted, child: _buildProductImage()),
               ),
             ),
           ),
-
-          // Product Details - Improved layout
-          Padding(
-            padding: const EdgeInsets.all(Dimensions.paddingSm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Product Name - Tappable
-                InkWell(
-                  onTap: widget.onTap,
-                  child: Text(
-                    widget.product.name,
-                    style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600, color: AppColors.textPrimaryLight),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(height: 15),
-
-                // Price and Stock Status Row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Price
-                    Text(
-                      widget.product.formattedPrice,
-                      style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.bold, color: AppColors.primary),
-                    ),
-                    // Stock Status
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: widget.product.isInStock ? AppColors.success : AppColors.error, borderRadius: BorderRadius.circular(4)),
-                      child: Text(widget.product.stockText, style: AppTextStyles.overline.copyWith(color: AppColors.white, fontSize: 8)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 15),
-
-                // Add to Cart Button - Centered
-                _buildCartControls(),
-              ],
-            ),
+          const SizedBox(height: 8),
+          if (p.category.isNotEmpty) Text(p.category, style: const TextStyle(fontSize: 11, color: AD.mutedFg)),
+          GestureDetector(
+            onTap: widget.onTap,
+            child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w800, color: AD.astro, height: 1.2)),
           ),
+          const SizedBox(height: 4),
+          Row(children: [
+            Text(p.formattedPrice, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AD.ink)),
+            const Spacer(),
+            if (!p.isInStock) const Text('Out of stock', style: TextStyle(fontSize: 11, color: AD.primary)),
+          ]),
+          const SizedBox(height: 8),
+          _buildCartControls(),
         ],
       ),
     );

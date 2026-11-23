@@ -1,7 +1,24 @@
+import '../profile/profile_completion_wizard.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../common/themes/app_colors.dart';
+import '../../common/design/astro_design.dart';
+import 'customer_home_view.dart';
+import 'customer_profile_view.dart';
+import '../../common/widgets/delete_account.dart';
+import '../profile/customer_edit_profile.dart';
+import '../horoscope/horoscope.dart';
+import '../notifications/notifications.dart';
+import '../tools/free_kundli.dart';
+import '../tools/kundli_milan.dart';
+import '../tools/panchang.dart';
+import '../tools/lo_shu_grid.dart';
+import '../tools/lucky_number.dart';
+import '../tools/lucky_mobile_number.dart';
+import '../../models/booking.dart' show PujaService;
+import '../../models/site_content.dart';
+import '../../services/api/bookings_api_service.dart';
 import '../../common/themes/text_styles.dart';
 import '../../common/constants/dimensions.dart';
 import '../../services/auth/auth_service.dart';
@@ -20,6 +37,9 @@ import '../astrologer/astrologers_call.dart';
 import '../astrologer/astrologers_chat.dart';
 import '../astrologer/consultations.dart';
 import '../shop/orders_list.dart';
+import '../bookings/puja_services.dart';
+import '../bookings/my_bookings.dart';
+import '../bookings/assigned_bookings.dart' show AstrologerBookingsScreen;
 import '../wallet/wallet.dart';
 import '../consultation/history.dart';
 import '../support/help.dart';
@@ -69,6 +89,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   app_user.User? _currentUser;
   List<Astrologer> _featuredAstrologers = [];
   List<Product> _featuredProducts = [];
+  // Home site-content sections (null = loading; a failed load becomes empty and the section hides)
+  List<PujaService>? _plans, _pujas, _mantras;
+  List<BlogPost>? _blogs;
 
   bool _isLoading = true;
   bool _isLoadingAstrologers = true;
@@ -301,6 +324,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         await Future.wait([
           _loadFeaturedAstrologers(),
           _loadFeaturedProducts(),
+          _loadSiteContent(),
         ]);
       }
 
@@ -328,6 +352,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         await Future.wait([
           _loadFeaturedAstrologers(),
           _loadFeaturedProducts(),
+          _loadSiteContent(),
         ]);
       }
     } catch (e) {
@@ -736,6 +761,24 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Price plans, pujas, mantra jaap and blog posts for the home grids, loaded in parallel.
+  Future<void> _loadSiteContent() async {
+    Future<List<T>> safe<T>(Future<List<T>> f) => f.catchError((_) => <T>[]);
+    final r = await Future.wait([
+      safe(BookingsApi.services('consultation')),
+      safe(BookingsApi.services('puja')),
+      safe(BookingsApi.services('mantra')),
+      safe(BookingsApi.blogPosts()),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _plans = r[0] as List<PujaService>;
+      _pujas = r[1] as List<PujaService>;
+      _mantras = r[2] as List<PujaService>;
+      _blogs = r[3] as List<BlogPost>;
+    });
+  }
+
   Future<void> _loadFeaturedProducts() async {
     try {
       final products = await _userApiService.getFeaturedProducts(limit: 6);
@@ -758,7 +801,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 206, 206, 206),
+      backgroundColor: AD.white,
       body: _buildSelectedScreen(),
       bottomNavigationBar: _buildBottomNavigationBar(),
     );
@@ -783,7 +826,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             ? _buildProfileScreen()
             : const WalletScreen();
       case 4:
-        return _buildProfileScreen(); // Profile for customers (5th tab)
+        return _buildCustomerProfile(); // client design account tab
       default:
         return _currentUser?.isAstrologer == true
             ? _buildAstrologerHomeContent()
@@ -792,35 +835,32 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildHomeContent() {
-    return Container(
-      color: AppColors.primary,
-      child: SafeArea(
-        top: false,
-        child: Scaffold(
-          backgroundColor: const Color.fromARGB(255, 243, 245, 249),
-          appBar: _buildNewAppBar(),
-          drawer: _buildDrawer(),
-          body: RefreshIndicator(
-            onRefresh: _onRefresh,
-            color: AppColors.primary,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: Column(
-                children: [
-                  _buildWelcomeCard(),
-                  _buildImageCarousel(),
-                  _buildFeaturedAstrologers(),
-                  const SizedBox(height: Dimensions.spacingMd),
-                  _buildFeaturedProducts(),
-                  const SizedBox(height: Dimensions.spacingLg),
-                  _buildHoroscopeSection(),
-                  const SizedBox(height: Dimensions.spacingXl),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    // Client design (customer_home_view.dart); behaviour stays in this State
+    return CustomerHomeView(
+      userName: _currentUser?.name ?? 'there',
+      walletBalance: _walletService.currentBalance > 0 ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
+      astrologers: _featuredAstrologers,
+      products: _featuredProducts,
+      plans: _plans,
+      pujas: _pujas,
+      mantras: _mantras,
+      blogs: _blogs,
+      loadingAstrologers: _isLoadingAstrologers,
+      cartCount: _cartService.totalItems,
+      onRefresh: _onRefresh,
+      onCall: _startCallWithAstrologer,
+      onOpenAstrologer: _navigateToAstrologerDetails,
+      onCallList: () => setState(() => _selectedBottomNavIndex = 1),
+      onChatList: () => setState(() => _selectedBottomNavIndex = 2),
+      onWallet: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
+      onStore: _viewAllProducts,
+      onCart: _openCart,
+      onProfile: () => setState(() => _selectedBottomNavIndex = 4),
+      onSupport: _openHelp,
+      onHoroscope: _viewFullHoroscope,
+      onProduct: _viewProduct,
+      onTool: _openTool,
+      onPuja: (type) => Navigator.push(context, MaterialPageRoute(builder: (_) => PujaServicesScreen(initialType: type))),
     );
   }
 
@@ -829,7 +869,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       backgroundColor: AppColors.primary,
       elevation: 0,
       leading: Builder(
-        builder: (context) => IconButton(
+        builder: (context) => IconButton(tooltip: 'Menu', 
           icon: const Icon(Icons.menu, color: AppColors.white),
           onPressed: () => Scaffold.of(context).openDrawer(),
         ),
@@ -851,7 +891,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              IconButton(
+              IconButton(tooltip: 'Cart', 
                 icon: const Icon(
                   Icons.shopping_cart_outlined,
                   color: AppColors.white,
@@ -890,7 +930,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
-        IconButton(
+        IconButton(tooltip: 'Wallet', 
           icon: const Icon(
             Icons.account_balance_wallet,
             color: AppColors.white,
@@ -1544,6 +1584,37 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildCustomerProfile() {
+    return CustomerProfileView(
+      user: _currentUser,
+      walletBalance: _walletService.currentBalance > 0 ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
+      onAddFund: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
+      onEditProfile: () async {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerEditProfileScreen()));
+        if (mounted) await refreshUserData();
+      },
+      onOrders: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersListScreen())),
+      onHistory: _viewConsultationHistory,
+      onBookings: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBookingsScreen())),
+      onDeleteAccount: () => confirmAndDeleteAccount(context),
+      onLogout: () async {
+        // Design: confirm before logging out
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Log out?'),
+            content: const Text('You can log in again to come back.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Logout', style: TextStyle(color: Color(0xFFB3261E)))),
+            ],
+          ),
+        );
+        if (ok == true) _handleLogout();
+      },
+    );
+  }
+
   Widget _buildProfileScreen() {
     return Scaffold(
       appBar: AppBar(
@@ -1555,7 +1626,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         elevation: 0,
         automaticallyImplyLeading: false,
         actions: [
-          IconButton(
+          IconButton(tooltip: 'Edit profile', 
             icon: const Icon(Icons.edit, color: AppColors.white),
             onPressed: () async {
               await Navigator.push(
@@ -1716,6 +1787,13 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         'onTap': _handleLogout,
         'isDestructive': true,
       },
+      {
+        'title': 'Delete account',
+        'subtitle': 'Permanently remove your account',
+        'icon': Icons.delete_forever_outlined,
+        'onTap': () => confirmAndDeleteAccount(context),
+        'isDestructive': true,
+      },
     ];
 
     return Column(
@@ -1804,78 +1882,45 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildBottomNavigationBar() {
-    // Different navigation items for astrologers vs customers
-    final List<BottomNavigationBarItem> items =
-        _currentUser?.isAstrologer == true
+    // Client design: floating yellow pill; tab order/indices unchanged so existing navigation keeps working
+    final items = _currentUser?.isAstrologer == true
         ? const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.home_outlined),
-              activeIcon: Icon(Icons.home),
-              label: 'Home',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.chat_outlined),
-              activeIcon: Icon(Icons.chat),
-              label: 'Consultations',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.account_balance_wallet_outlined),
-              activeIcon: Icon(Icons.account_balance_wallet),
-              label: 'Wallet',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.person_outline),
-              activeIcon: Icon(Icons.person),
-              label: 'Profile',
-            ),
+            AstroNavItem('Home', Icons.home_outlined),
+            AstroNavItem('Consultations', Icons.chat_bubble_outline),
+            AstroNavItem('Wallet', Icons.account_balance_wallet_outlined),
+            AstroNavItem('Profile', Icons.person_outline),
           ]
         : const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.home_outlined),
-              activeIcon: Icon(Icons.home),
-              label: 'Home',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.call_outlined),
-              activeIcon: Icon(Icons.call),
-              label: 'Call',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.chat_outlined),
-              activeIcon: Icon(Icons.chat),
-              label: 'Chat',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.account_balance_wallet_outlined),
-              activeIcon: Icon(Icons.account_balance_wallet),
-              label: 'Wallet',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.person_outline),
-              activeIcon: Icon(Icons.person),
-              label: 'Profile',
-            ),
+            AstroNavItem('Home', Icons.home_outlined),
+            AstroNavItem('Call', Icons.call_outlined),
+            AstroNavItem('Chat', Icons.chat_bubble_outline),
+            AstroNavItem('Wallet', Icons.account_balance_wallet_outlined),
+            AstroNavItem('Profile', Icons.person_outline),
           ];
-
-    return BottomNavigationBar(
-      currentIndex: _selectedBottomNavIndex,
-      onTap: (index) {
-        setState(() {
-          _selectedBottomNavIndex = index;
-        });
-      },
-      type: BottomNavigationBarType.fixed,
-      selectedItemColor: AppColors.primary,
-      unselectedItemColor: AppColors.textSecondaryLight,
-      backgroundColor: AppColors.white,
-      elevation: 10,
+    return AstroPillNav(
       items: items,
+      currentIndex: _selectedBottomNavIndex,
+      onTap: (index) => setState(() => _selectedBottomNavIndex = index),
     );
   }
 
   // Action handlers
+  Future<void> _openTool(String tool) async {
+    final Widget screen = switch (tool) {
+      'kundli' => const FreeKundliScreen(),
+      'milan' => const KundliMilanScreen(),
+      'panchang' => const PanchangScreen(),
+      'loshu' => const LoShuGridScreen(),
+      'mobile' => const LuckyMobileNumberScreen(),
+      _ => const LuckyNumberScreen(),
+    };
+    final result = await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    // Free Kundli's "Talk to an astrologer" returns 'consult' → open the chat list
+    if (result == 'consult' && mounted) setState(() => _selectedBottomNavIndex = 2);
+  }
+
   void _openNotifications() {
-    // Navigate to notifications screen
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
   }
 
   void _openHelp() {
@@ -1899,7 +1944,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   void _viewFullHoroscope() {
-    // Navigate to full horoscope screen
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const HoroscopeScreen()));
   }
 
   void _viewConsultationHistory() {
@@ -1935,7 +1980,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${astrologer.fullName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Please try again later.',
+              '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Please try again later.',
             ),
             backgroundColor: AppColors.warning,
             duration: const Duration(seconds: 3),
@@ -1984,7 +2029,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Requesting chat with ${astrologer.fullName}...'),
+            content: Text('Requesting chat with ${astrologer.displayName}...'),
             backgroundColor: AppColors.info,
             duration: const Duration(seconds: 5),
           ),
@@ -2024,7 +2069,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${astrologer.fullName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Please try again later.',
+              '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Please try again later.',
             ),
             backgroundColor: AppColors.warning,
             duration: const Duration(seconds: 3),
@@ -2075,7 +2120,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Connecting to ${astrologer.fullName}...'),
+            content: Text('Connecting to ${astrologer.displayName}...'),
             backgroundColor: AppColors.info,
             duration: const Duration(seconds: 1),
           ),
@@ -2110,7 +2155,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                 'session_id': session.id,
                 'call_type': callType == CallType.video ? 'video' : 'voice',
                 'receiver_id': astrologer.id,
-                'receiver_name': astrologer.fullName,
+                'receiver_name': astrologer.displayName,
                 'receiver_profile_image': astrologer.profileImage,
                 'caller_id': _currentUser?.id,
                 'caller_name': _currentUser?.name ?? 'You',
@@ -2715,7 +2760,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             width: double.infinity,
             child: ElevatedButton(
               onPressed: () {
-                Navigator.pushNamed(context, '/profile');
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()));
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.error,
@@ -2801,7 +2846,8 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             width: double.infinity,
             child: ElevatedButton(
               onPressed: () {
-                Navigator.pushNamed(context, '/profile');
+                // There is no '/profile' route; the wizard walks the astrologer through every missing step
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()));
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.warning,
@@ -2826,7 +2872,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         leading: Builder(
-          builder: (context) => IconButton(
+          builder: (context) => IconButton(tooltip: 'Menu', 
             icon: const Icon(Icons.menu, color: AppColors.white),
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
@@ -3292,6 +3338,16 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         'subtitle': 'Manage your consultations',
         'onTap': () => setState(() => _selectedBottomNavIndex = 1),
         'color': AppColors.primary,
+      },
+      {
+        'icon': Icons.event_note,
+        'title': 'Bookings',
+        'subtitle': 'Price plan consultations assigned to you',
+        'onTap': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AstrologerBookingsScreen(name: _currentUser?.publicName ?? _currentUser?.name ?? '')),
+        ),
+        'color': AppColors.warning,
       },
       {
         'icon': Icons.account_balance_wallet,

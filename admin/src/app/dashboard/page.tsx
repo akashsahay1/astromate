@@ -1,244 +1,128 @@
 'use client';
 
-import Header from '@/components/admin/Header';
-import Sidebar from '@/components/admin/Sidebar';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import AdminLayout from '@/components/admin/AdminLayout';
+import {
+  Hero, SectionHeader, MiniStats, Card, DataTable, Button, Person, StatusTag, Tag, Empty, Spinner, inr, fmtDate, type Column,
+} from '@/components/ds';
+import { api, qs } from '@/lib/admin-api';
 
-interface DashboardStats {
-  totalCustomers: number;
-  totalAstrologers: number;
-  totalSessions: number;
-  totalRevenue: number;
-  todaySessions: number;
-  todayRevenue: number;
-}
+type Stats = {
+  totalCustomers: number; totalAstrologers: number; totalPandits: number; totalSessions: number; totalRevenue: number; todaySessions: number; todayRevenue: number;
+  pendingApprovals: number; onlineAstrologers: number; newUsersToday: number; pendingOrders: number; sessionsByType: Record<string, number>;
+  recentCustomers: Customer[];
+};
+type Customer = { _id: string; full_name: string; email_address: string; phone_number?: string; account_status: string; created_at: string };
+type Session = {
+  _id: string; session_id?: string; session_type: string; status: string; customer_name?: string; astrologer_name?: string;
+  total_amount?: number; duration_minutes?: number; created_at?: string;
+};
+type Applicant = { _id: string; full_name: string; email_address: string; profile_image?: string; city?: string; profile_submitted_at?: string; created_at: string };
 
-interface RecentCustomer {
-  _id: string;
-  full_name: string;
-  email_address: string;
-  phone_number: string;
-  account_status: string;
-  created_at: string;
-}
+const n = (v?: number) => (v ?? 0).toLocaleString('en-IN');
+const SESSION_ICON: Record<string, string> = { call: '📞', audio_call: '📞', chat: '💬', video: '🎥', video_call: '🎥' };
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState<DashboardStats>({
-    totalCustomers: 0,
-    totalAstrologers: 0,
-    totalSessions: 0,
-    totalRevenue: 0,
-    todaySessions: 0,
-    todayRevenue: 0
-  });
-  const [recentCustomers, setRecentCustomers] = useState<RecentCustomer[]>([]);
-  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [applicants, setApplicants] = useState<Applicant[] | null>(null);
+  const [me, setMe] = useState('');
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    // Remove the bg-light class for dashboard
-    document.body.className = '';
-
-    // Fetch dashboard data
-    fetchDashboardData();
+    api<Stats>('/api/dashboard/stats').then(setStats).catch(() => setFailed(true));
+    api<{ data: { sessions: Session[] } }>(`/api/sessions?${qs({ limit: 8 })}`).then(r => setSessions(r.data.sessions)).catch(() => setSessions([]));
+    // astrologers, pandits and sellers share the approval queue: newest 5 across all
+    Promise.all(['astrologer', 'pandit', 'merch'].map(type => api<{ data: { users: Applicant[] } }>(`/api/users?${qs({ type, verificationStatus: 'review', limit: 5 })}`)))
+      .then(rs => setApplicants(rs.flatMap(r => r.data.users).sort((a, b) => (b.profile_submitted_at || b.created_at).localeCompare(a.profile_submitted_at || a.created_at)).slice(0, 5)))
+      .catch(() => setApplicants([]));
+    api<{ fullName?: string }>('/api/auth/check').then(d => setMe((d.fullName || '').split(' ')[0])).catch(() => {});
   }, []);
 
-  const fetchDashboardData = async () => {
-    try {
-      const response = await fetch('/api/dashboard/stats');
-      const data = await response.json();
+  const s = stats;
+  const v = (x: React.ReactNode) => (s ? x : failed ? '—' : '…');
+  const t = s?.sessionsByType || {};
+  const go = (href: string) => router.push(href);
 
-      if (response.ok) {
-        // API returns data directly, not in a nested stats object
-        setStats({
-          totalCustomers: data.totalCustomers || 0,
-          totalAstrologers: data.totalAstrologers || 0,
-          totalSessions: data.totalSessions || 0,
-          totalRevenue: data.totalRevenue || 0,
-          todaySessions: data.todaySessions || 0,
-          todayRevenue: data.todayRevenue || 0
-        });
-        setRecentCustomers(data.recentCustomers || []);
-      }
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const customerCols: Column<Customer>[] = [
+    { key: 'name', header: 'Customer', render: c => <Person name={c.full_name} sub={c.email_address || c.phone_number} /> },
+    { key: 'phone', header: 'Phone', render: c => c.phone_number || '—' },
+    { key: 'status', header: 'Status', render: c => <StatusTag status={c.account_status} /> },
+    { key: 'joined', header: 'Joined', render: c => fmtDate(c.created_at) },
+  ];
+  const sessionCols: Column<Session>[] = [
+    { key: 'type', header: 'Type', render: x => <span title={x.session_type}>{SESSION_ICON[x.session_type] ?? '•'} {x.session_type?.replace('_', ' ')}</span> },
+    { key: 'who', header: 'Customer → Astrologer', render: x => <span>{x.customer_name || '—'} <span className="ds-muted">→</span> {x.astrologer_name || '—'}</span> },
+    { key: 'amount', header: 'Amount', align: 'right', render: x => `₹${n(x.total_amount)}` },
+    { key: 'status', header: 'Status', render: x => <StatusTag status={x.status} /> },
+    { key: 'date', header: 'When', render: x => fmtDate(x.created_at, true) },
+  ];
+  const sessionHref = (x: Session) => `/sessions/${x.session_type === 'chat' ? 'chat' : x.session_type?.startsWith('video') ? 'video' : 'call'}`;
 
   return (
-    <div className="dashboard-main-wrapper">
-      <Header />
-      <Sidebar />
+    <AdminLayout pageTitle="Dashboard">
+      <div className="ds-stack">
+        <Hero
+          title={`Welcome back${me ? `, ${me}` : ''} 👋`}
+          subtitle="Here's what's happening on Astromate today."
+          stats={[
+            { label: 'Revenue today', value: v(inr(s?.todayRevenue)), icon: '💰' },
+            { label: 'Sessions today', value: v(n(s?.todaySessions)), icon: '🔮' },
+            { label: 'New registrations today', value: v(n(s?.newUsersToday)), icon: '🆕' },
+            { label: 'Astrologers online now', value: v(n(s?.onlineAstrologers)), icon: '🟢' },
+          ]}
+        />
 
-      {/* Dashboard Content */}
-      <div className="dashboard-wrapper">
-        <div className="dashboard-ecommerce">
-          <div className="container-fluid dashboard-content">
-            {/* Page Header */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="page-header">
-                  <h2 className="pageheader-title">Dashboard</h2>
-                  <p className="pageheader-text">Welcome to the panel!</p>
-                  <div className="page-breadcrumb">
-                    <nav aria-label="breadcrumb">
-                      <ol className="breadcrumb">
-                        <li className="breadcrumb-item">
-                          <Link href="/dashboard" className="breadcrumb-link">Dashboard</Link>
-                        </li>
-                        <li className="breadcrumb-item active" aria-current="page">Overview</li>
-                      </ol>
-                    </nav>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <SectionHeader icon="📊" title="Platform overview" subtitle="All-time totals · click a card to open it" />
+        <MiniStats onSelect={go} items={[
+          { key: '/accounts/astrologers', label: 'Total astrologers', value: v(n(s?.totalAstrologers)), icon: '♉', note: s ? `${n(s.onlineAstrologers)} online now · ${n(s.totalPandits)} pandits` : undefined },
+          { key: '/accounts/customers', label: 'Total customers', value: v(n(s?.totalCustomers)), icon: '👥' },
+          { key: '/accounts/astrologers', label: 'Awaiting approval', value: v(n(s?.pendingApprovals)), icon: '⏳', note: 'Astrologers, pandits & sellers' },
+          { key: '/orders/pending', label: 'Open orders', value: v(n(s?.pendingOrders)), icon: '📦', note: 'Pending / confirmed' },
+          { key: '/finance/transactions', label: 'Session revenue', value: v(inr(s?.totalRevenue)), icon: '💰' },
+        ]} />
 
-            {/* Key Metrics */}
-            <div className="ecommerce-widget">
-              <div className="row">
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-danger shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Customers</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold">
-                            {loading ? '...' : (stats?.totalCustomers || 0).toLocaleString()}
-                          </h1>
-                        </div>
-                        <div className="metric-label text-success font-weight-bold align-self-center">
-                          <span className="icon-shape icon-xs rounded-circle text-success bg-success-light">
-                            <i className="fa fa-fw fa-arrow-up"></i>
-                          </span>
-                          <span className="ml-1">12%</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-danger shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Astrologers</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold">
-                            {loading ? '...' : (stats?.totalAstrologers || 0).toLocaleString()}
-                          </h1>
-                        </div>
-                        <div className="metric-label align-self-center text-success font-weight-bold">
-                          <span className="icon-shape icon-xs rounded-circle text-success bg-success-light">
-                            <i className="fa fa-fw fa-arrow-up"></i>
-                          </span>
-                          <span className="ml-1">8%</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-danger shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Sessions</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold">
-                            {loading ? '...' : (stats?.totalSessions || 0).toLocaleString()}
-                          </h1>
-                          <small className="text-muted">Today: {stats?.todaySessions || 0}</small>
-                        </div>
-                        <div className="metric-label align-self-center text-success font-weight-bold">
-                          <span className="icon-shape icon-xs rounded-circle text-success bg-success-light">
-                            <i className="fa fa-fw fa-arrow-up"></i>
-                          </span>
-                          <span className="ml-1">15%</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12 col-12 mb-4">
-                  <div className="card border-top-danger shadow-sm h-100">
-                    <div className="card-body">
-                      <h5 className="text-muted mb-4">Revenue</h5>
-                      <div className="d-flex justify-content-between">
-                        <div className="metric-value">
-                          <h1 className="font-weight-bold">
-                            ₹{loading ? '...' : (stats?.totalRevenue || 0).toLocaleString()}
-                          </h1>
-                          <small className="text-muted">Today: ₹{(stats?.todayRevenue || 0).toLocaleString()}</small>
-                        </div>
-                        <div className="metric-label align-self-center text-success font-weight-bold">
-                          <span className="icon-shape icon-xs rounded-circle text-success bg-success-light">
-                            <i className="fa fa-fw fa-arrow-up"></i>
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <SectionHeader icon="🔮" title="Sessions" subtitle="Completed sessions by type" />
+        <MiniStats onSelect={go} items={[
+          { key: '/sessions/call', label: 'Completed sessions', value: v(n(s?.totalSessions)), icon: '✅' },
+          { key: '/sessions/call', label: 'Voice calls', value: v(n((t.call || 0) + (t.audio_call || 0))), icon: '📞' },
+          { key: '/sessions/chat', label: 'Chats', value: v(n(t.chat)), icon: '💬' },
+          { key: '/sessions/video', label: 'Video calls', value: v(n((t.video || 0) + (t.video_call || 0))), icon: '🎥' },
+        ]} />
 
-            {/* Recent Customers */}
-            <div className="row">
-              <div className="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <div className="card">
-                  <h5 className="card-header">Recent Customers</h5>
-                  <div className="card-body">
-                    <div className="table-responsive">
-                      <table className="table">
-                        <thead className="bg-light">
-                          <tr className="border-0">
-                            <th className="border-0">#</th>
-                            <th className="border-0">Name</th>
-                            <th className="border-0">Email</th>
-                            <th className="border-0">Phone</th>
-                            <th className="border-0">Status</th>
-                            <th className="border-0">Joined</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {loading ? (
-                            <tr>
-                              <td colSpan={6} className="text-center">Loading...</td>
-                            </tr>
-                          ) : recentCustomers.length > 0 ? (
-                            recentCustomers.map((customer, index) => (
-                              <tr key={customer._id}>
-                                <td>{index + 1}</td>
-                                <td>{customer.full_name}</td>
-                                <td>{customer.email_address}</td>
-                                <td>{customer.phone_number}</td>
-                                <td>
-                                  <span className={`badge ${customer.account_status === 'active' ? 'badge-success' :
-                                      customer.account_status === 'inactive' ? 'badge-warning' :
-                                        'badge-danger'
-                                    }`}>
-                                    {customer.account_status}
-                                  </span>
-                                </td>
-                                <td>{new Date(customer.created_at).toLocaleDateString()}</td>
-                              </tr>
-                            ))
-                          ) : (
-                            <tr>
-                              <td colSpan={6} className="text-center">No customers found</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
+        <div className="ds-row" style={{ alignItems: 'stretch', gap: 20 }}>
+          <div style={{ flex: '2 1 480px', minWidth: 0 }}>
+            <Card flush title="Recent sessions" actions={<Button variant="ghost" size="sm" href="/sessions/call">See all →</Button>}>
+              <DataTable columns={sessionCols} rows={sessions || []} rowKey={x => x._id} loading={!sessions} onRowClick={x => go(sessionHref(x))}
+                empty={{ icon: '🔮', title: 'No sessions yet', text: 'Calls, chats and video sessions appear here.' }} />
+            </Card>
+          </div>
+          <div style={{ flex: '1 1 300px', minWidth: 0 }}>
+            <Card title="Pending approvals" subtitle={s ? `${n(s.pendingApprovals)} astrologer, pandit & seller applications` : undefined}
+              actions={<Button variant="gold" size="sm" href="/accounts/astrologers">Review</Button>}>
+              {!applicants ? <Spinner /> : applicants.length === 0 ? (
+                <Empty icon="✅" title="All caught up" text="No astrologer, pandit or seller applications are waiting." />
+              ) : (
+                <div className="ds-stack" style={{ gap: 12 }}>
+                  {applicants.map(a => (
+                    <div key={a._id} className="ds-row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+                      <Person name={a.full_name} sub={a.city || a.email_address} src={a.profile_image} />
+                      <Tag tone="warning">{fmtDate(a.profile_submitted_at || a.created_at)}</Tag>
                     </div>
-                  </div>
+                  ))}
                 </div>
-              </div>
-            </div>
+              )}
+            </Card>
           </div>
         </div>
+
+        <Card flush title="Recent customers" actions={<Button variant="ghost" size="sm" href="/accounts/customers">See all →</Button>}>
+          <DataTable columns={customerCols} rows={s?.recentCustomers || []} rowKey={c => c._id} loading={!s && !failed}
+            empty={{ icon: '👥', title: 'No customers yet' }} />
+        </Card>
       </div>
-    </div>
+    </AdminLayout>
   );
 }

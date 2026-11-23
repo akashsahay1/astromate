@@ -9,6 +9,7 @@ export async function GET(request: NextRequest) {
     const search = url.searchParams.get('search') || '';
     const dateFrom = url.searchParams.get('date_from') || '';
     const dateTo = url.searchParams.get('date_to') || '';
+    const status = url.searchParams.get('status') || '';
 
     const skip = (page - 1) * limit;
 
@@ -25,7 +26,21 @@ export async function GET(request: NextRequest) {
     // Build query for search - only get astrologers from users collection
     const mongoQuery: Record<string, unknown> = { user_type: 'astrologer' };
     if (search) {
-      mongoQuery.full_name = { $regex: search, $options: 'i' };
+      mongoQuery.$or = [
+        { full_name: { $regex: search, $options: 'i' } },
+        { email_address: { $regex: search, $options: 'i' } }
+      ];
+    }
+    if (status) mongoQuery.account_status = status;
+
+    // created_at is a Date on most sessions but an ISO string on some; match both.
+    const dateMatch: Record<string, unknown> = {};
+    if (dateFrom || dateTo) {
+      const s: Record<string, string> = {};
+      const d: Record<string, Date> = {};
+      if (dateFrom) { s.$gte = dateFrom; d.$gte = new Date(dateFrom); }
+      if (dateTo) { s.$lte = `${dateTo}T23:59:59.999Z`; d.$lte = new Date(`${dateTo}T23:59:59.999Z`); }
+      dateMatch.$or = [{ created_at: s }, { created_at: d }];
     }
 
     // Get astrologers
@@ -44,11 +59,7 @@ export async function GET(request: NextRequest) {
         status: 'completed'
       };
 
-      if (dateFrom || dateTo) {
-        (sessionQuery as Record<string, unknown>).created_at = {};
-        if (dateFrom) ((sessionQuery as Record<string, unknown>).created_at as Record<string, unknown>).$gte = dateFrom;
-        if (dateTo) ((sessionQuery as Record<string, unknown>).created_at as Record<string, unknown>).$lte = dateTo;
-      }
+      Object.assign(sessionQuery, dateMatch);
 
       // Get completed sessions for this astrologer
       const astrologerSessions = await sessionsCollection
@@ -143,9 +154,30 @@ export async function GET(request: NextRequest) {
     const totalPages = Math.ceil(totalCount / limit);
     const hasNextPage = page < totalPages;
     const hasPrevPage = page > 1;
+
+    // Totals across every matching astrologer (not just this page)
+    const all = await usersCollection.find(mongoQuery, { projection: { user_id: 1, commission_percentage: 1 } }).toArray();
+    const rates = new Map(all.map(a => [String(a.user_id), a.commission_percentage as Record<string, number> | undefined]));
+    const groups = await sessionsCollection.aggregate([
+      { $match: { ...dateMatch, status: 'completed', astrologer_id: { $in: [...rates.keys()] } } },
+      { $group: { _id: { a: '$astrologer_id', t: '$session_type' }, count: { $sum: 1 }, revenue: { $sum: { $ifNull: ['$total_amount', 0] } } } }
+    ]).toArray();
+    const kind: Record<string, 'call' | 'chat' | 'video'> = { call: 'call', audio_call: 'call', chat: 'chat', video: 'video', video_call: 'video' };
+    const summary = { totalSessions: 0, totalRevenue: 0, platformCommission: 0, astrologerEarnings: 0 };
+    for (const g of groups) {
+      summary.totalSessions += g.count;
+      const k = kind[g._id.t as string];
+      if (!k) continue;
+      const rate = rates.get(String(g._id.a))?.[k] ?? defaultCommissionRate;
+      summary.totalRevenue += g.revenue;
+      summary.platformCommission += g.revenue * rate / 100;
+    }
+    summary.astrologerEarnings = summary.totalRevenue - summary.platformCommission;
+
     return NextResponse.json({
       success: true,
       data: {
+        summary,
         commissions,
         pagination: {
           currentPage: page,

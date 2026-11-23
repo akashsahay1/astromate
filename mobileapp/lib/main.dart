@@ -18,6 +18,9 @@ import 'screens/auth/signup_completion.dart';
 import 'screens/auth/otp_verification.dart';
 import 'screens/auth/signup.dart';
 import 'screens/home/home.dart';
+import 'screens/pandit/pandit_home.dart';
+import 'screens/seller/seller_home.dart';
+import 'screens/bookings/my_bookings.dart';
 import 'screens/shop/orders_list.dart';
 import 'screens/wallet/wallet.dart';
 import 'screens/consultation/details.dart';
@@ -306,11 +309,17 @@ class _AstromateAppState extends State<AstromateApp> {
 
         // Astrologer signup (simplified quick signup)
         '/astrologer-signup': (context) => const AstrologerSignupScreen(),
+        '/pandit-signup': (context) => const AstrologerSignupScreen(role: 'pandit'),
+        '/seller-signup': (context) => const AstrologerSignupScreen(role: 'merch'),
 
         // Home screens
-        '/home': (context) => const HomeScreen(),
-        '/customer/home': (context) => const HomeScreen(),
-        '/astrologer/dashboard': (context) => const HomeScreen(),
+        // AppHome sends pandits to their dashboard, so every login path can keep using these routes
+        '/home': (context) => const AppHome(),
+        '/customer/home': (context) => const AppHome(),
+        '/astrologer/dashboard': (context) => const AppHome(),
+        '/pandit/home': (context) => const PanditHomeScreen(),
+        '/seller/home': (context) => const SellerHomeScreen(),
+        '/bookings': (context) => const MyBookingsScreen(),
 
         // Other screens
         '/orders': (context) => const OrdersListScreen(),
@@ -337,7 +346,8 @@ class _AstromateAppState extends State<AstromateApp> {
       builder: (context, child) {
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(1.0), // Prevent text scaling
+            // Respect the phone's text size (Apple Dynamic Type), capped so fixed-height cards don't break
+            textScaler: MediaQuery.of(context).textScaler.clamp(minScaleFactor: 1.0, maxScaleFactor: 1.3),
           ),
           child: child!,
         );
@@ -413,7 +423,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
       }
 
       // User is logged in with complete profile, show the home screen
-      return const HomeScreen();
+      return const AppHome();
     }
 
     // User is not logged in
@@ -424,5 +434,17 @@ class _AuthWrapperState extends State<AuthWrapper> {
 
     // Returning user who has seen onboarding - show welcome screen
     return const WelcomeScreen();
+  }
+}
+
+/// Home for the logged-in role: sellers and pandits get their own dashboards; customers and astrologers the shared HomeScreen.
+class AppHome extends StatelessWidget {
+  const AppHome({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final u = getIt<AuthService>().currentUser;
+    if (u?.isMerch == true) return const SellerHomeScreen();
+    return u?.isPandit == true ? const PanditHomeScreen() : const HomeScreen();
   }
 }

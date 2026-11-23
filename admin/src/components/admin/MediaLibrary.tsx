@@ -1,23 +1,22 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import Image from 'next/image';
-import { confirmDialogs, successMessages, errorMessages } from '@/lib/sweetalert';
-import { getCSRFToken } from '@/lib/csrf';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Modal, Tabs, SearchBox, Pills, Button, Tag, DataTable, Pager, Empty, Spinner, KV, confirm, toast, fmtDate, type Column } from '@/components/ds';
+import { api, csrf } from '@/lib/admin-api';
 
 interface MediaFile {
   _id: string;
-  media_id?: string; // Our custom unique ID that persists across exports
+  media_id?: string; // custom id that persists across exports
   file_name: string;
   filename?: string; // backward compatibility
   original_name: string;
   file_path: string;
   file_size: number;
   mime_type: string;
+  file_type?: string;
   created_at: string;
   uploaded_at?: string; // backward compatibility
-  file_exists?: boolean; // Whether physical file exists on disk
-  is_orphaned?: boolean; // Whether this is an orphaned record (file missing)
+  is_orphaned?: boolean; // DB record whose file is missing on disk
 }
 
 interface MediaLibraryProps {
@@ -27,725 +26,251 @@ interface MediaLibraryProps {
   selectedImage?: string;
 }
 
-type ViewMode = 'grid' | 'list';
+type ListRes = {
+  files: MediaFile[];
+  pagination?: { total: number; totalPages: number };
+  statistics?: { file_types?: { _id: string | null; count: number }[]; orphaned_count?: number };
+};
+
+const PAGE_SIZE = 48;
+const MAX_BYTES = 10 * 1024 * 1024;
+const idOf = (f: MediaFile) => f.media_id || String(f._id);
+const fileName = (f: MediaFile) => f.file_name || f.filename || '';
+const fmtSize = (b: number) => {
+  if (!b) return '0 B';
+  const i = Math.min(3, Math.floor(Math.log(b) / Math.log(1024)));
+  return `${parseFloat((b / 1024 ** i).toFixed(1))} ${['B', 'KB', 'MB', 'GB'][i]}`;
+};
+
+/** Upload one file with progress (fetch can't report upload progress). Resolves with the server JSON. */
+function xhrUpload(file: File, token: string | null, onProgress: (pct: number) => void) {
+  return new Promise<{ success?: boolean; file_path?: string; file_id?: string; message?: string }>(resolve => {
+    const xhr = new XMLHttpRequest();
+    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress((e.loaded / e.total) * 100); };
+    xhr.onload = () => { try { resolve(JSON.parse(xhr.responseText)); } catch { resolve({ success: false }); } };
+    xhr.onerror = () => resolve({ success: false, message: 'Network error' });
+    xhr.open('POST', '/api/admin/media/upload');
+    if (token) xhr.setRequestHeader('x-csrf-token', token);
+    const fd = new FormData();
+    fd.append('file', file);
+    xhr.send(fd);
+  });
+}
 
 export default function MediaLibrary({ isOpen, onClose, onSelect, selectedImage }: MediaLibraryProps) {
-  const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
+  const [tab, setTab] = useState<'library' | 'upload'>('library');
+  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const [files, setFiles] = useState<MediaFile[]>([]);
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<string | null>(selectedImage || null);
-  const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadingFiles, setUploadingFiles] = useState<number>(0);
-  const [currentFileIndex, setCurrentFileIndex] = useState<number>(0);
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
-  const [showSidebar, setShowSidebar] = useState(false);
-  const [sidebarFile, setSidebarFile] = useState<MediaFile | null>(null);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [types, setTypes] = useState<string[]>([]);
+  const [type, setType] = useState('');
+  const [orphans, setOrphans] = useState(0);
+  const [q, setQ] = useState('');
+  const [selected, setSelected] = useState<{ url: string; id?: string } | null>(selectedImage ? { url: selectedImage } : null);
+  const [detail, setDetail] = useState<MediaFile | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [upload, setUpload] = useState<{ index: number; count: number; pct: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
 
-  useEffect(() => {
-    if (isOpen) {
-      fetchMediaFiles();
-      // Fetch CSRF token if not already available
-      fetchCSRFToken();
-    }
-  }, [isOpen]);
+  useEffect(() => { setSelected(selectedImage ? { url: selectedImage } : null); }, [selectedImage]);
 
-  useEffect(() => {
-    setSelectedFile(selectedImage || null);
-  }, [selectedImage]);
-
-  const fetchCSRFToken = async () => {
-    try {
-      const response = await fetch('/api/csrf');
-      const data = await response.json();
-      if (data.success && data.csrfToken) {
-        localStorage.setItem('csrf-token', data.csrfToken);
-      }
-    } catch (error) {
-      console.error('Error fetching CSRF token:', error);
-    }
-  };
-
-  // Filter files based on search query
-  const filteredFiles = useMemo(() => {
-    if (!searchQuery.trim()) return mediaFiles;
-    
-    const query = searchQuery.toLowerCase().trim();
-    return mediaFiles.filter(file => 
-      file.original_name.toLowerCase().includes(query) ||
-      (file.file_name || file.filename || '').toLowerCase().includes(query)
-    );
-  }, [mediaFiles, searchQuery]);
-
-  const fetchMediaFiles = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch('/api/admin/media');
-      if (response.ok) {
-        const data = await response.json();
-        setMediaFiles(data.files || []);
-      }
-    } catch (error) {
-      console.error('Error fetching media files:', error);
+      const d = await api<ListRes>(`/api/admin/media?page=${page}&limit=${PAGE_SIZE}${type ? `&file_type=${encodeURIComponent(type)}` : ''}`);
+      setFiles(d.files || []);
+      setPages(d.pagination?.totalPages || 1);
+      setTotal(d.pagination?.total || 0);
+      setTypes((d.statistics?.file_types || []).map(t => t._id).filter((t): t is string => !!t));
+      setOrphans(d.statistics?.orphaned_count || 0);
+    } catch (e) {
+      toast.err(e instanceof Error ? e.message : 'Could not load media');
     }
     setLoading(false);
+  }, [page, type]);
+
+  useEffect(() => { if (isOpen) load(); }, [isOpen, load]);
+
+  // ponytail: the API has no text search, so search filters the loaded page only.
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return s ? files.filter(f => f.original_name.toLowerCase().includes(s) || fileName(f).toLowerCase().includes(s)) : files;
+  }, [files, q]);
+
+  const pick = (f: MediaFile) => { setSelected({ url: f.file_path, id: idOf(f) }); setDetail(f); };
+
+  const uploadFiles = async (list: FileList | null) => {
+    const arr = Array.from(list || []);
+    if (!arr.length || upload) return;
+    const bad = arr.filter(f => !f.type.startsWith('image/'));
+    if (bad.length) return toast.err(`Only images can be uploaded — ${bad.length} other file(s) selected.`);
+    const big = arr.filter(f => f.size > MAX_BYTES);
+    if (big.length) return toast.err(`${big.length} file(s) are over the 10 MB limit.`);
+    const token = await csrf();
+    if (!token) return toast.err('Could not get a security token. Refresh the page and try again.');
+
+    let ok = 0, last: { url: string; id?: string } | null = null;
+    for (let i = 0; i < arr.length; i++) {
+      setUpload({ index: i + 1, count: arr.length, pct: (i * 100) / arr.length });
+      const r = await xhrUpload(arr[i], token, p => setUpload({ index: i + 1, count: arr.length, pct: (i * 100 + p) / arr.length }));
+      if (r.success && r.file_path) { ok++; last = { url: r.file_path, id: r.file_id }; }
+    }
+    setUpload(null);
+    const failed = arr.length - ok;
+    if (ok && !failed) toast.ok(`${ok} file(s) uploaded`);
+    else if (ok) toast.err(`${ok} uploaded, ${failed} failed`);
+    else return toast.err('Upload failed');
+    if (last) { setSelected(last); setDetail(null); }
+    setTab('library');
+    if (page === 1 && !type) load(); else { setType(''); setPage(1); }
   };
 
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-
-    // Convert FileList to Array
-    const fileArray = Array.from(files);
-
-    // Validate all files
-    const invalidFiles = fileArray.filter(file => !file.type.startsWith('image/'));
-    if (invalidFiles.length > 0) {
-      errorMessages.updateFailed(`Please select only image files. ${invalidFiles.length} non-image file(s) detected.`);
-      event.target.value = '';
-      return;
-    }
-
-    // Validate file sizes (max 10MB each)
-    const oversizedFiles = fileArray.filter(file => file.size > 10 * 1024 * 1024);
-    if (oversizedFiles.length > 0) {
-      errorMessages.updateFailed(`${oversizedFiles.length} file(s) exceed 10MB limit`);
-      event.target.value = '';
-      return;
-    }
-
-    // Ensure we have a CSRF token before uploading
-    let csrfToken = getCSRFToken();
-    if (!csrfToken) {
-      try {
-        const csrfResponse = await fetch('/api/csrf');
-        const csrfData = await csrfResponse.json();
-        if (csrfData.success && csrfData.csrfToken) {
-          localStorage.setItem('csrf-token', csrfData.csrfToken);
-          csrfToken = csrfData.csrfToken;
-        } else {
-          errorMessages.updateFailed('Failed to get security token. Please refresh the page.');
-          event.target.value = '';
-          return;
-        }
-      } catch (error) {
-        console.error('Error fetching CSRF token:', error);
-        errorMessages.updateFailed('Failed to get security token. Please refresh the page.');
-        event.target.value = '';
-        return;
-      }
-    }
-
-    setUploading(true);
-    setUploadProgress(0);
-    setUploadingFiles(fileArray.length);
-    setCurrentFileIndex(0);
-
-    let successCount = 0;
-    let failCount = 0;
-    let lastUploadedPath = '';
-    let lastUploadedId = '';
-
-    // Upload files sequentially to show progress
-    for (let i = 0; i < fileArray.length; i++) {
-      setCurrentFileIndex(i + 1);
-      const file = fileArray[i];
-      const formData = new FormData();
-      formData.append('file', file);
-
-      try {
-        const xhr = new XMLHttpRequest();
-
-        // Create a promise for each upload
-        await new Promise<void>((resolve) => {
-          xhr.upload.addEventListener('progress', (e) => {
-            if (e.lengthComputable) {
-              // Calculate overall progress
-              const fileProgress = (e.loaded / e.total) * 100;
-              const overallProgress = ((i * 100) + fileProgress) / fileArray.length;
-              setUploadProgress(overallProgress);
-            }
-          });
-
-          xhr.onload = function() {
-            if (xhr.status === 200 || xhr.status === 201) {
-              const response = JSON.parse(xhr.responseText);
-              if (response.success) {
-                successCount++;
-                lastUploadedPath = response.file_path;
-                lastUploadedId = response.file_id?.toString() || response.file_id;
-              } else {
-                failCount++;
-              }
-            } else {
-              failCount++;
-            }
-            resolve();
-          };
-
-          xhr.onerror = function() {
-            failCount++;
-            resolve();
-          };
-
-          xhr.open('POST', '/api/admin/media/upload');
-
-          // Add CSRF token to request headers
-          if (csrfToken) {
-            xhr.setRequestHeader('x-csrf-token', csrfToken);
-          }
-
-          xhr.send(formData);
-        });
-
-      } catch (error) {
-        console.error('Error uploading file:', error);
-        failCount++;
-      }
-    }
-
-    // Show results
-    if (successCount > 0 && failCount === 0) {
-      successMessages.created(`${successCount} file(s) uploaded successfully`);
-      fetchMediaFiles(); // Refresh the media files
-      // Select the last uploaded file
-      if (lastUploadedPath) {
-        setSelectedFile(lastUploadedPath);
-        setSelectedMediaId(lastUploadedId);
-      }
-    } else if (successCount > 0 && failCount > 0) {
-      errorMessages.updateFailed(`${successCount} file(s) uploaded, ${failCount} failed`);
-      fetchMediaFiles();
-    } else {
-      errorMessages.updateFailed('All uploads failed');
-    }
-
-    setUploading(false);
-    setUploadProgress(0);
-    setUploadingFiles(0);
-    setCurrentFileIndex(0);
-
-    // Reset the input
-    event.target.value = '';
+  const remove = async (targets: MediaFile[]) => {
+    if (!targets.length) return;
+    const label = targets.length === 1 ? `“${targets[0].original_name}”` : `${targets.length} files`;
+    if (!await confirm({ title: `Delete ${label}?`, text: 'The file is removed from the server. Anything still using it will show a broken image.', confirmLabel: 'Delete', danger: true })) return;
+    const res = await Promise.allSettled(targets.map(f => api(`/api/admin/media/${idOf(f)}`, { method: 'DELETE' })));
+    const failed = res.filter(r => r.status === 'rejected').length;
+    if (failed) toast.err(`${failed} of ${targets.length} could not be deleted`);
+    else toast.ok(targets.length === 1 ? 'File deleted' : `${targets.length} files deleted`);
+    const gone = new Set(targets.map(f => f.file_path));
+    if (selected && gone.has(selected.url)) setSelected(null);
+    if (detail && gone.has(detail.file_path)) setDetail(null);
+    setChecked([]);
+    load();
   };
 
-  const handleDeleteFile = async (fileId: string) => {
-    const confirmed = await confirmDialogs.deleteItem('file');
-    if (!confirmed) return;
-
+  const cleanup = async () => {
+    if (!await confirm({ title: 'Remove missing files?', text: `Delete the library records whose image file no longer exists on disk.`, confirmLabel: 'Clean up', danger: true })) return;
     try {
-      // Find the file to get its media_id if available
-      const file = mediaFiles.find(f => f._id === fileId);
-      const deleteId = file?.media_id || fileId;
-
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {};
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const response = await fetch(`/api/admin/media/${deleteId}`, {
-        method: 'DELETE',
-        headers,
-      });
-
-      const data = await response.json();
-
-      if (response.ok && data.success) {
-        fetchMediaFiles();
-        // If the deleted file was selected, clear selection
-        const deletedFile = mediaFiles.find(f => f._id === fileId);
-        if (deletedFile && selectedFile === deletedFile.file_path) {
-          setSelectedFile(null);
-          setSelectedMediaId(null);
-        }
-        // Close sidebar if showing deleted file
-        if (sidebarFile?._id === fileId) {
-          setShowSidebar(false);
-          setSidebarFile(null);
-        }
-        successMessages.deleted('File');
-      } else {
-        console.error('Delete failed:', data);
-        errorMessages.deleteFailed(`file: ${data.message || data.error || 'Unknown error'}`);
-      }
-    } catch (error) {
-      console.error('Error deleting file:', error);
-      errorMessages.deleteFailed('file');
-    }
+      const r = await api<{ message?: string }>('/api/admin/media/cleanup-orphaned', { method: 'POST' });
+      toast.ok(r.message || 'Cleaned up');
+      load();
+    } catch (e) { toast.err(e instanceof Error ? e.message : 'Cleanup failed'); }
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedFiles.size === 0) return;
-
-    const confirmed = await confirmDialogs.deleteItem(`${selectedFiles.size} file(s)`);
-    if (!confirmed) return;
-
-    try {
-      const csrfToken = getCSRFToken();
-      const headers: HeadersInit = {};
-
-      if (csrfToken) {
-        headers['x-csrf-token'] = csrfToken;
-      }
-
-      const deletePromises = Array.from(selectedFiles).map(fileId => {
-        // Find the file to get its media_id if available
-        const file = mediaFiles.find(f => f._id === fileId);
-        const deleteId = file?.media_id || fileId;
-        return fetch(`/api/admin/media/${deleteId}`, {
-          method: 'DELETE',
-          headers,
-        });
-      });
-
-      await Promise.all(deletePromises);
-      fetchMediaFiles();
-      setSelectedFiles(new Set());
-      setShowSidebar(false);
-      setSidebarFile(null);
-      successMessages.deleted(`${selectedFiles.size} file(s)`);
-    } catch (error) {
-      console.error('Error deleting files:', error);
-      errorMessages.deleteFailed('files');
-    }
-  };
-
-  const handleFileClick = (file: MediaFile) => {
-    // Always select the file when clicked
-    setSelectedFile(file.file_path);
-    // Use custom media_id if available, otherwise fallback to _id (ensure it's a string)
-    setSelectedMediaId(file.media_id || file._id?.toString() || file._id);
-    
-    if (viewMode === 'grid') {
-      // In grid view, clicking also opens sidebar for details
-      setSidebarFile(file);
-      setShowSidebar(true);
-    }
-  };
-
-  const handleFileSelect = (fileId: string, isChecked: boolean) => {
-    const newSelected = new Set(selectedFiles);
-    if (isChecked) {
-      newSelected.add(fileId);
-    } else {
-      newSelected.delete(fileId);
-    }
-    setSelectedFiles(newSelected);
-  };
-
-  const handleSelectAllFiles = (isChecked: boolean) => {
-    if (isChecked) {
-      setSelectedFiles(new Set(filteredFiles.map(f => f._id)));
-    } else {
-      setSelectedFiles(new Set());
-    }
-  };
-
-  const handleSelect = () => {
-    if (selectedFile) {
-      onSelect(selectedFile, selectedMediaId || undefined);
-      onClose();
-    }
-  };
-
-
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
-
-  const formatDate = (file: MediaFile) => {
-    const dateString = file.created_at || file.uploaded_at || '';
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+  const copyUrl = (f: MediaFile) => {
+    navigator.clipboard.writeText(`${window.location.origin}${f.file_path}`).then(() => toast.ok('URL copied'), () => toast.err('Could not copy URL'));
   };
 
   if (!isOpen) return null;
 
+  const thumb = (f: MediaFile, size: number | string) => f.is_orphaned
+    ? <div style={{ width: size, height: size, display: 'grid', placeItems: 'center', fontSize: 22 }} aria-label="File missing">🖼</div>
+    // eslint-disable-next-line @next/next/no-img-element
+    : <img src={f.file_path} alt={f.original_name} loading="lazy" style={{ width: size, height: size, objectFit: 'cover', display: 'block' }} />;
+
+  const columns: Column<MediaFile>[] = [
+    { key: 'preview', header: '', width: 64, render: f => <div style={{ width: 48, height: 36, borderRadius: 8, overflow: 'hidden', background: 'var(--am-indigo-soft)' }}>{thumb(f, '100%')}</div> },
+    { key: 'name', header: 'Name', render: f => (
+      <div style={{ minWidth: 0 }}>
+        <strong style={{ color: 'var(--am-ink)' }}>{f.original_name}</strong> {f.is_orphaned && <Tag tone="danger">Missing</Tag>}
+        <div className="ds-muted ds-mono">{fileName(f)}</div>
+      </div>) },
+    { key: 'size', header: 'Size', width: 90, render: f => fmtSize(f.file_size) },
+    { key: 'date', header: 'Uploaded', width: 130, render: f => fmtDate(f.created_at || f.uploaded_at) },
+    { key: 'act', header: '', width: 56, align: 'right', render: f => (
+      <span onClick={e => e.stopPropagation()}><Button variant="icon" size="sm" aria-label={`Delete ${f.original_name}`} onClick={() => remove([f])}>🗑</Button></span>) },
+  ];
+
+  const selectedName = selected && (files.find(f => f.file_path === selected.url)?.original_name || selected.url.split('/').pop());
+
   return (
-    <div className="modal show d-block" tabIndex={-1} style={{ backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1050 }}>
-      <div className="modal-dialog modal-xl" style={{ height: '90vh', margin: '5vh auto', maxHeight: '90vh' }}>
-        <div className="modal-content" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-          <div className="modal-header" style={{ flexShrink: 0 }}>
-            <h5 className="modal-title">Media Library</h5>
-            <button
-              type="button"
-              className="close"
-              onClick={onClose}
-            >
-              <span>&times;</span>
-            </button>
-          </div>
-          
-          <div className="modal-body p-0" style={{ flex: 1, overflowY: 'hidden', display: 'flex' }}>
-            {/* Main content area */}
-            <div style={{ flex: showSidebar ? '1 1 70%' : '1 1 100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              {/* Toolbar */}
-              <div className="p-3 border-bottom">
-                <div className="row align-items-center">
-                  <div className="col-md-4">
-                    <label className="btn btn-primary btn-sm">
-                      <i className="fas fa-upload"></i> Upload Images
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleFileUpload}
-                        style={{ display: 'none' }}
-                        disabled={uploading}
-                      />
-                    </label>
-                    {viewMode === 'list' && selectedFiles.size > 0 && (
-                      <button
-                        className="btn btn-danger btn-sm ml-2"
-                        onClick={handleBulkDelete}
-                      >
-                        <i className="fas fa-trash"></i> Delete Selected ({selectedFiles.size})
-                      </button>
-                    )}
-                  </div>
-                  <div className="col-md-4">
-                    <input
-                      type="text"
-                      className="form-control form-control-sm"
-                      placeholder="Search files..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                  </div>
-                  <div className="col-md-4 text-right">
-                    <div className="d-flex align-items-center justify-content-end">
-                      <button
-                        type="button"
-                        className={`btn btn-link p-2 ${viewMode === 'grid' ? 'text-primary' : 'text-muted'}`}
-                        onClick={() => setViewMode('grid')}
-                        title="Grid View"
-                      >
-                        <i className="fas fa-th fa-lg"></i>
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-link p-2 ${viewMode === 'list' ? 'text-primary' : 'text-muted'}`}
-                        onClick={() => setViewMode('list')}
-                        title="List View"
-                      >
-                        <i className="fas fa-list fa-lg"></i>
-                      </button>
-                    </div>
-                  </div>
+    <Modal title="Media library" subtitle={`${total.toLocaleString('en-IN')} file(s)`} icon="🖼" large onClose={onClose}
+      footer={<>
+        <span className="ds-muted" style={{ marginRight: 'auto', alignSelf: 'center', fontSize: 12.5, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {selected ? `Selected: ${selectedName}` : 'Click an image to select it'}
+        </span>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button disabled={!selected} onClick={() => { if (selected) { onSelect(selected.url, selected.id); onClose(); } }}>Select image</Button>
+      </>}>
+      <div className="ds-stack" style={{ gap: 14 }}>
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'library', label: 'Library' }, { value: 'upload', label: upload ? `Uploading ${upload.index}/${upload.count}…` : 'Upload' }]} />
+
+        {tab === 'upload' ? (
+          <label onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+            onDrop={e => { e.preventDefault(); setDragOver(false); uploadFiles(e.dataTransfer.files); }}
+            className="ds-empty" style={{ display: 'block', cursor: upload ? 'default' : 'pointer', borderRadius: 16, border: `2px dashed ${dragOver ? 'var(--am-indigo)' : 'var(--am-line)'}`, background: dragOver ? 'var(--am-indigo-soft)' : 'transparent' }}>
+            <input type="file" accept="image/*" multiple disabled={!!upload} className="ds-sr" onChange={e => { uploadFiles(e.target.files); e.target.value = ''; }} />
+            <div className="ds-empty-icon" aria-hidden>☁️</div>
+            {upload ? (
+              <>
+                <h5>Uploading {upload.count > 1 ? `file ${upload.index} of ${upload.count}` : '…'} {Math.round(upload.pct)}%</h5>
+                <div role="progressbar" aria-valuenow={Math.round(upload.pct)} aria-valuemin={0} aria-valuemax={100}
+                  style={{ height: 6, maxWidth: 320, margin: '12px auto 0', borderRadius: 3, background: 'var(--am-line)', overflow: 'hidden' }}>
+                  <div style={{ width: `${upload.pct}%`, height: '100%', background: 'var(--am-indigo)', transition: 'width .2s' }} />
                 </div>
-
-                {/* Upload Progress */}
-                {uploading && (
-                  <div className="mt-3">
-                    {uploadingFiles > 1 && (
-                      <div className="mb-1">
-                        <small className="text-muted">
-                          Uploading file {currentFileIndex} of {uploadingFiles}
-                        </small>
-                      </div>
-                    )}
-                    <div className="progress" style={{ height: '6px' }}>
-                      <div 
-                        className="progress-bar progress-bar-striped progress-bar-animated" 
-                        role="progressbar" 
-                        style={{ width: `${uploadProgress}%` }}
-                      >
-                      </div>
-                    </div>
-                    <small className="text-muted">Uploading... {Math.round(uploadProgress)}%</small>
-                  </div>
-                )}
-              </div>
-
-              {/* Media content */}
-              <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
-                {loading ? (
-                  <div className="text-center py-5">
-                    <i className="fa fa-circle-notch fa-spin fa-2x text-primary"></i>
-                  </div>
-                ) : filteredFiles.length === 0 ? (
-                  <div className="text-center py-5">
-                    <p className="text-muted">
-                      {searchQuery ? 'No files match your search criteria.' : 'No images uploaded yet. Upload your first image to get started.'}
-                    </p>
-                  </div>
-                ) : viewMode === 'grid' ? (
-                  /* Grid View - 6 images per row, no buttons */
-                  <div className="row">
-                    {filteredFiles.map((file) => (
-                      <div key={file._id} className="col-xl-2 col-lg-3 col-md-4 col-sm-6 col-12 mb-3">
-                        <div 
-                          className={`card h-100 ${selectedFile === file.file_path ? 'border-primary' : ''} ${sidebarFile?._id === file._id ? 'shadow-sm border-info' : ''}`}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => handleFileClick(file)}
-                        >
-                          <div
-                            className="card-img-top d-flex align-items-center justify-content-center"
-                            style={{ height: '120px', overflow: 'hidden', backgroundColor: '#f8f9fa', position: 'relative' }}
-                          >
-                            {file.is_orphaned ? (
-                              <div className="d-flex flex-column align-items-center justify-content-center" style={{ height: '100%', color: '#dc3545' }}>
-                                <i className="fas fa-file-image fa-3x mb-2" style={{ opacity: 0.3 }}></i>
-                                <span className="badge bg-danger">File Missing</span>
-                              </div>
-                            ) : (
-                              <Image
-                                src={file.file_path}
-                                alt={file.original_name}
-                                style={{ objectFit: 'cover' }}
-                                fill
-                                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 16vw"
-                                unoptimized={file.is_orphaned}
-                              />
-                            )}
-                          </div>
-                          <div className="card-body p-2">
-                            <h6 className="card-title text-truncate mb-1 small" title={file.original_name}>
-                              {file.original_name}
-                              {file.is_orphaned && (
-                                <span className="badge bg-danger ms-1" style={{ fontSize: '0.6rem' }}>Orphaned</span>
-                              )}
-                            </h6>
-                            <small className="text-muted d-block">
-                              {formatFileSize(file.file_size)}
-                            </small>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  /* List View - with checkboxes and bulk actions */
-                  <div className="table-responsive">
-                    <table className="table table-sm table-hover">
-                      <thead>
-                        <tr>
-                          <th style={{ width: '40px' }} className="align-middle text-center">
-                            <input
-                              type="checkbox"
-                              checked={selectedFiles.size === filteredFiles.length && filteredFiles.length > 0}
-                              onChange={(e) => handleSelectAllFiles(e.target.checked)}
-                            />
-                          </th>
-                          <th style={{ width: '80px' }}>Preview</th>
-                          <th>Name</th>
-                          <th style={{ width: '100px' }}>Size</th>
-                          <th style={{ width: '150px' }}>Date</th>
-                          <th style={{ width: '80px' }}>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredFiles.map((file) => (
-                          <tr key={file._id} className={selectedFile === file.file_path ? 'table-active' : ''}>
-                            <td className="align-middle text-center">
-                              <input
-                                type="checkbox"
-                                checked={selectedFiles.has(file._id)}
-                                onChange={(e) => handleFileSelect(file._id, e.target.checked)}
-                              />
-                            </td>
-                            <td>
-                              <div style={{ width: '60px', height: '40px', position: 'relative', overflow: 'hidden', borderRadius: '4px', backgroundColor: '#f8f9fa' }} className="d-flex align-items-center justify-content-center">
-                                {file.is_orphaned ? (
-                                  <i className="fas fa-file-image text-danger" style={{ opacity: 0.5 }}></i>
-                                ) : (
-                                  <Image
-                                    src={file.file_path}
-                                    alt={file.original_name}
-                                    style={{ objectFit: 'cover' }}
-                                    fill
-                                    sizes="60px"
-                                    unoptimized={file.is_orphaned}
-                                  />
-                                )}
-                              </div>
-                            </td>
-                            <td>
-                              <div
-                                style={{ cursor: 'pointer' }}
-                                onClick={() => handleFileClick(file)}
-                              >
-                                <strong>{file.original_name}</strong>
-                                {file.is_orphaned && (
-                                  <span className="badge bg-danger ms-2" style={{ fontSize: '0.65rem' }}>Orphaned</span>
-                                )}
-                                <br />
-                                <small className="text-muted">{file.file_name || file.filename}</small>
-                              </div>
-                            </td>
-                            <td className="align-middle">{formatFileSize(file.file_size)}</td>
-                            <td className="align-middle">
-                              <small>{formatDate(file)}</small>
-                            </td>
-                            <td className="media-actions-cell">
-                              <button
-                                className="btn btn-outline-danger btn-sm"
-                                onClick={() => handleDeleteFile(file._id)}
-                                title="Delete"
-                              >
-                                <i className="fas fa-trash"></i>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              </>
+            ) : (
+              <><h5>Drop images here or click to browse</h5><p>Images only, up to 10 MB each. You can pick several at once.</p></>
+            )}
+          </label>
+        ) : (
+          <>
+            <div className="ds-row">
+              <SearchBox value={q} onChange={setQ} placeholder="Search this page…" />
+              <Pills value={view} onChange={setView} options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }]} />
             </div>
-
-            {/* Sidebar */}
-            {showSidebar && sidebarFile && (
-              <div style={{ flex: '0 0 30%', borderLeft: '1px solid #dee2e6', display: 'flex', flexDirection: 'column' }}>
-                <div className="p-3 border-bottom d-flex justify-content-between align-items-center">
-                  <h6 className="mb-0">File Details</h6>
-                  <button 
-                    type="button" 
-                    className="btn btn-sm btn-outline-secondary" 
-                    onClick={() => setShowSidebar(false)}
-                    title="Close"
-                  >
-                    <i className="fas fa-times"></i>
-                  </button>
-                </div>
-                <div style={{ flex: 1, overflowY: 'auto' }}>
-                  {/* Image Preview */}
-                  <div className="p-3 text-center" style={{ borderBottom: '1px solid #dee2e6' }}>
-                    <div style={{ position: 'relative', width: '200px', height: '150px', margin: '0 auto', borderRadius: '8px', overflow: 'hidden' }}>
-                      <Image
-                        src={sidebarFile.file_path}
-                        alt={sidebarFile.original_name}
-                        style={{ objectFit: 'cover' }}
-                        fill
-                        sizes="200px"
-                      />
-                    </div>
-                  </div>
-                  
-                  {/* File Details */}
-                  <div className="p-3">
-                    <div className="mb-3">
-                      <label className="form-label small text-muted mb-1">File Name</label>
-                      <p className="mb-0 small">{sidebarFile.original_name}</p>
-                    </div>
-                    
-                    <div className="mb-3">
-                      <label className="form-label small text-muted mb-1">File Size</label>
-                      <p className="mb-0 small">{formatFileSize(sidebarFile.file_size)}</p>
-                    </div>
-                    
-                    <div className="mb-3">
-                      <label className="form-label small text-muted mb-1">Type</label>
-                      <p className="mb-0 small">{sidebarFile.mime_type}</p>
-                    </div>
-                    
-                    <div className="mb-3">
-                      <label className="form-label small text-muted mb-1">Uploaded</label>
-                      <p className="mb-0 small">{formatDate(sidebarFile)}</p>
-                    </div>
-                    
-                    <div className="mb-3">
-                      <label className="form-label small text-muted mb-1">File Path</label>
-                      <p className="mb-0 small text-break">{sidebarFile.file_path}</p>
-                    </div>
-                    
-                    <div className="mb-3">
-                      <label className="form-label small text-muted mb-1">Full URL</label>
-                      <div className="d-flex align-items-center">
-                        <p className="mb-0 small text-break flex-grow-1" style={{ wordBreak: 'break-all' }}>
-                          {window.location.origin}{sidebarFile.file_path}
-                        </p>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-link text-primary p-1 ml-2"
-                          onClick={() => {
-                            const fullUrl = `${window.location.origin}${sidebarFile.file_path}`;
-                            navigator.clipboard.writeText(fullUrl).then(() => {
-                              // Show a brief success indicator
-                              const btn = document.activeElement as HTMLButtonElement;
-                              const originalHTML = btn.innerHTML;
-                              btn.innerHTML = '<i class="fas fa-check text-success fa-xs"></i>';
-                              setTimeout(() => {
-                                btn.innerHTML = originalHTML;
-                              }, 1500);
-                            }).catch(err => {
-                              console.error('Failed to copy URL:', err);
-                              // Fallback for older browsers
-                              const textArea = document.createElement('textarea');
-                              textArea.value = fullUrl;
-                              document.body.appendChild(textArea);
-                              textArea.select();
-                              document.execCommand('copy');
-                              document.body.removeChild(textArea);
-                            });
-                          }}
-                          title="Copy URL"
-                        >
-                          <i className="fas fa-copy fa-xs"></i>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                
-                {/* Sidebar Actions */}
-                <div className="p-3 border-top">
-                  <button
-                    type="button"
-                    className="btn btn-outline-danger btn-sm w-100"
-                    onClick={() => handleDeleteFile(sidebarFile._id)}
-                  >
-                    <i className="fas fa-trash"></i> Delete File
-                  </button>
-                </div>
+            {(types.length > 0 || orphans > 0 || checked.length > 0) && (
+              <div className="ds-row">
+                {types.length > 0 && <Pills value={type} onChange={v => { setType(v); setPage(1); }}
+                  options={[{ value: '', label: 'All types' }, ...types.map(t => ({ value: t, label: t.replace(/_/g, ' ') }))]} />}
+                <span className="ds-spacer" />
+                {view === 'list' && checked.length > 0 && <Button variant="danger" size="sm" onClick={() => remove(files.filter(f => checked.includes(String(f._id))))}>Delete selected ({checked.length})</Button>}
+                {orphans > 0 && <Button variant="ghost" size="sm" onClick={cleanup}>Clean up {orphans} missing</Button>}
               </div>
             )}
-          </div>
-          
-          <div className="modal-footer" style={{ flexShrink: 0, borderTop: '1px solid #dee2e6' }}>
-            <div className="d-flex justify-content-between align-items-center w-100">
-              <div>
-                {selectedFile && (
-                  <small className="text-muted">
-                    Selected: {mediaFiles.find(f => f.file_path === selectedFile)?.original_name}
-                  </small>
+
+            {view === 'list' ? (
+              <div className="ds-card"><DataTable columns={columns} rows={shown} rowKey={f => String(f._id)} loading={loading} onRowClick={pick}
+                selectable selected={checked} onSelect={setChecked}
+                empty={{ icon: '🖼', title: q ? 'No files match your search' : 'No images yet', text: q ? undefined : 'Upload your first image to get started.' }} /></div>
+            ) : loading ? <Spinner /> : shown.length === 0 ? (
+              <Empty icon="🖼" title={q ? 'No files match your search' : 'No images yet'} text={q ? undefined : 'Upload your first image to get started.'}
+                action={!q && <Button variant="soft" size="sm" onClick={() => setTab('upload')}>Upload images</Button>} />
+            ) : (
+              <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 380px', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 10 }}>
+                  {shown.map(f => {
+                    const on = selected?.url === f.file_path;
+                    return (
+                      <button key={String(f._id)} type="button" onClick={() => pick(f)} aria-pressed={on} title={f.original_name}
+                        className="ds-tile" style={{ padding: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit', outline: on ? '3px solid var(--am-indigo)' : undefined, outlineOffset: -1 }}>
+                        <div className="ds-tile-media" style={{ aspectRatio: '1' }}>
+                          {thumb(f, '100%')}
+                          {f.is_orphaned && <span style={{ position: 'absolute', top: 6, left: 6 }}><Tag tone="danger">Missing</Tag></span>}
+                          {on && <span style={{ position: 'absolute', top: 6, right: 6 }}><Tag tone="indigo">✓</Tag></span>}
+                        </div>
+                        <div style={{ padding: '6px 8px', fontSize: 11.5, color: 'var(--am-ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.original_name}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {detail && (
+                  <aside className="ds-card" style={{ flex: '0 1 240px', minWidth: 220, padding: 14 }}>
+                    <div style={{ borderRadius: 12, overflow: 'hidden', background: 'var(--am-indigo-soft)', aspectRatio: '4 / 3' }}>{thumb(detail, '100%')}</div>
+                    <KV stacked rows={[
+                      ['Name', detail.original_name],
+                      ['Size', fmtSize(detail.file_size)],
+                      ['Type', detail.mime_type],
+                      ['Uploaded', fmtDate(detail.created_at || detail.uploaded_at, true)],
+                      ['Path', <span key="p" className="ds-mono" style={{ wordBreak: 'break-all' }}>{detail.file_path}</span>],
+                    ]} />
+                    <div className="ds-row" style={{ marginTop: 10 }}>
+                      <Button variant="soft" size="sm" onClick={() => copyUrl(detail)}>Copy URL</Button>
+                      <Button variant="danger" size="sm" onClick={() => remove([detail])}>Delete</Button>
+                    </div>
+                  </aside>
                 )}
               </div>
-              <div className="modal-footer-buttons">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={onClose}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleSelect}
-                  disabled={!selectedFile}
-                >
-                  Select Image
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+            )}
+            <Pager page={page} totalPages={pages} total={total} onPage={p => { setPage(p); setChecked([]); }} />
+          </>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

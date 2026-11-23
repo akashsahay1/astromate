@@ -3,6 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../socket/socket_service.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../../config/config.dart';
+import '../auth/auth_service.dart';
 import '../service_locator.dart';
 
 enum CallState {
@@ -638,10 +642,32 @@ class WebRTCService extends ChangeNotifier {
   }
 
   /// Create peer connection
+  /// Adds our TURN relay (short-lived credentials from the API) so calls connect on mobile data / strict NATs.
+  /// Falls back to the STUN-only defaults if the request fails.
+  Future<void> _loadIceServers() async {
+    try {
+      final token = getIt<AuthService>().authToken;
+      if (token == null) return;
+      final res = await http
+          .get(Uri.parse('${await Config.baseUrl}/webrtc/ice-servers'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final servers = json.decode(res.body)['data']?['iceServers'];
+        if (servers is List && servers.isNotEmpty) {
+          _configuration['iceServers'] = servers;
+          debugPrint('🔗 ICE servers loaded (${servers.length}, TURN included)');
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Could not load ICE servers, using STUN only: $e');
+    }
+  }
+
   Future<void> _createPeerConnection() async {
     try {
       debugPrint('🔗 Creating peer connection...');
-      
+      await _loadIceServers();
+
       _peerConnection = await createPeerConnection(_configuration, _constraints).timeout(
         const Duration(seconds: 10),
         onTimeout: () {

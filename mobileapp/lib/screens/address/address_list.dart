@@ -209,7 +209,7 @@ class _AddressListScreenState extends State<AddressListScreen> {
         ),
         backgroundColor: AppColors.primary,
         elevation: 0,
-        leading: IconButton(
+        leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back, color: AppColors.white),
           onPressed: () => Navigator.pop(context),
         ),

@@ -437,6 +437,10 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
           // Navigate based on role and profile completion
           if (user.isCustomer) {
             Navigator.pushReplacementNamed(context, '/customer/home');
+          } else if (user.isPandit) {
+            Navigator.pushReplacementNamed(context, '/pandit/home');
+          } else if (user.isMerch) {
+            Navigator.pushReplacementNamed(context, '/seller/home');
           } else if (user.isAstrologer) {
             if (user.verificationStatus == VerificationStatus.verified) {
               Navigator.pushReplacementNamed(context, '/astrologer/dashboard');

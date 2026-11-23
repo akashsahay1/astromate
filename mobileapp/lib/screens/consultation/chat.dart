@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -394,7 +396,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     // Show the other person's info (astrologer for customer, customer for astrologer)
     final otherPersonName = _isAstrologer
         ? widget.chatSession.user.name
-        : widget.chatSession.astrologer.fullName;
+        : widget.chatSession.astrologer.displayName;
     final otherPersonImage = _isAstrologer
         ? widget.chatSession.user.profilePicture
         : widget.chatSession.astrologer.profileImage;
@@ -404,7 +406,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
     return AppBar(
       backgroundColor: AppColors.primary,
-      leading: IconButton(
+      leading: IconButton(tooltip: 'Back', 
         icon: const Icon(Icons.arrow_back, color: AppColors.white),
         onPressed: () => Navigator.of(context).pop(),
       ),
@@ -451,11 +453,11 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         ],
       ),
       actions: [
-        IconButton(
+        IconButton(tooltip: 'Call', 
           icon: const Icon(Icons.call, color: AppColors.white),
           onPressed: _startCall,
         ),
-        IconButton(
+        IconButton(tooltip: 'More options', 
           icon: const Icon(Icons.more_vert, color: AppColors.white),
           onPressed: _showMoreOptions,
         ),
@@ -575,7 +577,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           ),
           const SizedBox(height: Dimensions.spacingSm),
           Text(
-            'Send a message to ${widget.chatSession.astrologer.fullName}',
+            'Send a message to ${widget.chatSession.astrologer.displayName}',
             style: AppTextStyles.bodyMedium.copyWith(
               color: AppColors.textSecondaryLight,
             ),
@@ -774,7 +776,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           appBar: AppBar(
             backgroundColor: Colors.transparent,
             elevation: 0,
-            leading: IconButton(
+            leading: IconButton(tooltip: 'Close', 
               icon: const Icon(Icons.close, color: Colors.white),
               onPressed: () => Navigator.pop(context),
             ),
@@ -837,7 +839,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     // Show the chat partner's avatar (the other person)
     final otherPersonName = _isAstrologer
         ? widget.chatSession.user.name
-        : widget.chatSession.astrologer.fullName;
+        : widget.chatSession.astrologer.displayName;
     final otherPersonImage = _isAstrologer
         ? widget.chatSession.user.profilePicture
         : widget.chatSession.astrologer.profileImage;
@@ -979,7 +981,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         child: Row(
           children: [
             // Attachment button
-            IconButton(
+            IconButton(tooltip: 'Attach file', 
               onPressed: _isUploadingAttachment ? null : _showAttachmentOptions,
               icon: _isUploadingAttachment
                   ? const SizedBox(
@@ -1033,7 +1035,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                 color: AppColors.primary,
                 shape: BoxShape.circle,
               ),
-              child: IconButton(
+              child: IconButton(tooltip: 'Send', 
                 onPressed: _sendMessage,
                 icon: const Icon(
                   Icons.send,
@@ -1241,9 +1243,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       final callData = {
         'session_id': callSession.id, // Use the NEW call session ID
         'receiver_id': widget.chatSession.astrologer.id, // WebRTC target — the call never connected without it
-        'receiver_name': widget.chatSession.astrologer.fullName,
+        'receiver_name': widget.chatSession.astrologer.displayName,
         'astrologer_id': widget.chatSession.astrologer.id,
-        'astrologer_name': widget.chatSession.astrologer.fullName,
+        'astrologer_name': widget.chatSession.astrologer.displayName,
         'astrologer_image': widget.chatSession.astrologer.profileImage,
         'customer_id': widget.chatSession.user.id,
         'customer_name': widget.chatSession.user.name,
@@ -1476,12 +1478,76 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     );
   }
 
-  void _reportIssue() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Report feature coming soon!'),
-        backgroundColor: AppColors.info,
+  /// Report this chat (App Store / Play requirement for user-to-user messaging). POST /chat/{id}/report.
+  Future<void> _reportIssue() async {
+    const reasons = {
+      'abusive': 'Abusive or threatening',
+      'inappropriate': 'Inappropriate content',
+      'spam': 'Spam or advertising',
+      'fraud': 'Fraud or asking for money outside the app',
+      'other': 'Something else',
+    };
+    String reason = 'abusive';
+    final details = TextEditingController();
+    final send = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
+          child: SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Report this chat', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              const Text('Our team reviews every report within 24 hours. The recent messages are shared with the report.',
+                  style: TextStyle(fontSize: 13, color: Colors.black54)),
+              const SizedBox(height: 8),
+              RadioGroup<String>(
+                groupValue: reason,
+                onChanged: (v) => setSheet(() => reason = v ?? reason),
+                child: Column(children: [
+                  for (final e in reasons.entries)
+                    RadioListTile<String>(value: e.key, title: Text(e.value), dense: true, contentPadding: EdgeInsets.zero),
+                ]),
+              ),
+              TextField(
+                controller: details,
+                maxLines: 3,
+                maxLength: 1000,
+                decoration: const InputDecoration(hintText: 'Add details (optional)', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel'))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: AppColors.white),
+                    child: const Text('Send report'),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ),
       ),
     );
+    if (send != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final res = await http.post(
+        Uri.parse('${await Config.baseUrl}/chat/${widget.chatSession.id}/report'),
+        headers: {'Authorization': 'Bearer ${getIt<AuthService>().authToken}', 'Content-Type': 'application/json'},
+        body: json.encode({'reason': reason, 'details': details.text.trim()}),
+      ).timeout(const Duration(seconds: 15));
+      final body = json.decode(res.body);
+      messenger.showSnackBar(SnackBar(
+        content: Text(res.statusCode == 200 ? (body['message'] ?? 'Report sent') : (body['message'] ?? 'Could not send the report')),
+        backgroundColor: res.statusCode == 200 ? AppColors.success : AppColors.error,
+      ));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Could not send the report. Check your connection and try again.'), backgroundColor: AppColors.error));
+    }
   }
 }
