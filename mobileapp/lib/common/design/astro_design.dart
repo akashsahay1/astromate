@@ -1,32 +1,33 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'brand.dart';
 
 /// Client design system (Lovable "astromate app" reference, _context/astromate app.zip).
 /// Colours are the design's OKLCH tokens converted to sRGB.
 class AD {
   AD._();
 
-  static const ink = Color(0xFF131426); // --foreground
-  static const astro = Color(0xFF141654); // --astro: deep indigo (buttons, headings, active nav)
-  static const primary = Color(0xFFF92048); // --primary: pink-red accents
-  static const gold = Color(0xFFF6B900); // --gold: nav bar, yellow buttons
-  static const offer = Color(0xFFE60B1D); // --offer: red header
-  static const offerLight = Color(0xFFF2252B);
-  static const offerDark = Color(0xFFC80012);
-  static const offerDeep = Color(0xFF9B0007);
-  static const muted = Color(0xFFF3F3F7);
-  static const mutedFg = Color(0xFF666875);
-  static const border = Color(0xFFDDDDE3);
-  static const canvas = Color(0xFFF1F1F4);
+  static const ink = B.ink;
+  static const astro = B.ink; // was indigo; brand has none (headings, dark buttons)
+  static const primary = B.red;
+  static const gold = B.yellow;
+  static const offer = B.red;
+  static const offerLight = Color(0xFFEA1A1F);
+  static const offerDark = B.red600;
+  static const offerDeep = B.red700;
+  static const muted = B.fill;
+  static const mutedFg = B.mute;
+  static const border = B.line;
+  static const canvas = B.bg;
   static const brandSoft = Color(0xFFE98888);
-  static const service = Color(0xFFF2F5FD);
-  static const success = Color(0xFF1F9D55);
+  static const service = B.yellow50;
+  static const success = B.success;
   static const white = Colors.white;
 
   // Calling screen
-  static const callBase = Color(0xFF3B2A63);
-  static const callViolet = Color(0xFF7A3FA8);
-  static const callGreen = Color(0xFF24AD48);
-  static const callRed = Color(0xFFE0262C);
+  static const callBase = B.night;
+  static const callViolet = B.nightRed;
+  static const callGreen = B.success;
+  static const callRed = B.red;
 
   static const radiusCard = 22.0; // 1.35rem
 
@@ -79,7 +80,7 @@ class AstroNavItem {
   const AstroNavItem(this.label, this.icon);
 }
 
-/// Floating yellow pill bottom bar; the active item becomes an indigo chip with its label.
+/// Floating yellow pill bottom bar; the active item becomes a red chip with its label.
 class AstroPillNav extends StatelessWidget {
   final List<AstroNavItem> items;
   final int currentIndex;
@@ -95,7 +96,7 @@ class AstroPillNav extends StatelessWidget {
         height: 64,
         margin: const EdgeInsets.symmetric(horizontal: 16),
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(color: AD.gold, borderRadius: BorderRadius.circular(32), boxShadow: AD.shadowNav),
+        decoration: BoxDecoration(color: B.yellow, borderRadius: BorderRadius.circular(32), boxShadow: B.sh2),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -112,13 +113,13 @@ class AstroPillNav extends StatelessWidget {
                     height: 48,
                     padding: EdgeInsets.symmetric(horizontal: i == currentIndex ? 18 : 12),
                     decoration: BoxDecoration(
-                      color: i == currentIndex ? AD.astro : Colors.transparent,
+                      color: i == currentIndex ? B.red : Colors.transparent,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(items[i].icon, size: 24, color: i == currentIndex ? AD.white : AD.astro),
+                        Icon(items[i].icon, size: 24, color: i == currentIndex ? AD.white : B.ink.withValues(alpha: 0.72)),
                         if (i == currentIndex) ...[
                           const SizedBox(width: 8),
                           Text(items[i].label, style: const TextStyle(color: AD.white, fontWeight: FontWeight.w700, fontSize: 14)),

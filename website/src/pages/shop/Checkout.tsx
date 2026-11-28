@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, MapPin, Plus } from "lucide-react";
@@ -10,8 +10,8 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
-import { api } from "@/lib/api";
-import { payWithRazorpay } from "@/lib/razorpay";
+import { api, type AppConfigResponse } from "@/lib/api";
+import { payWithRazorpay, type RazorpayOrderResponse } from "@/lib/razorpay";
 import { cart, inr, shippingFor, useCartItems, useProductText } from "@/lib/cart";
 
 // Same flow as the app (mobileapp/lib/screens/shop/checkout.dart): POST /orders (server prices it) →
@@ -33,7 +33,7 @@ const Checkout = () => {
   const { items, valid, subtotal, ok, loading } = useCartItems();
 
   const addresses = useQuery({ queryKey: ["addresses"], queryFn: async () => (await api<{ addresses: Address[] }>("/addresses")).addresses, enabled: !!user });
-  const config = useQuery({ queryKey: ["app-config"], queryFn: async () => (await api("/app-config")).config, enabled: !!user, staleTime: 10 * 60_000 });
+  const config = useQuery({ queryKey: ["app-config"], queryFn: async () => (await api<AppConfigResponse>("/app-config")).config, enabled: !!user, staleTime: 10 * 60_000 });
 
   const [addrId, setAddrId] = useState<string>("");
   const [adding, setAdding] = useState(false);
@@ -45,7 +45,7 @@ const Checkout = () => {
   const [pending, setPending] = useState<{ key: string; order: Order } | null>(null);
   const [done, setDone] = useState<{ order: Order; verified: boolean } | null>(null);
 
-  const list = addresses.data ?? [];
+  const list = useMemo(() => addresses.data ?? [], [addresses.data]);
   useEffect(() => {
     if (!addresses.isSuccess) return;
     if (!list.length) setAdding(true);
@@ -108,8 +108,8 @@ const Checkout = () => {
       setAddrId(r.address_id);
       setAdding(false);
       setForm({ ...EMPTY, full_name: form.full_name, phone_number: form.phone_number });
-    } catch (err: any) {
-      toast({ title: t("Could not save address", "पता सेव नहीं हो सका"), description: err.message, variant: "destructive" });
+    } catch (err) {
+      toast({ title: t("Could not save address", "पता सेव नहीं हो सका"), description: (err as Error).message, variant: "destructive" });
     } finally { setSaving(false); }
   };
 
@@ -138,10 +138,10 @@ const Checkout = () => {
       }
 
       setPending({ key, order });
-      const rp = await api("/payments/razorpay/create-order", {
+      const rp = await api<RazorpayOrderResponse>("/payments/razorpay/create-order", {
         body: { purpose: "product_purchase", order_type: "order", order_id: order._id, receipt: `order_${order.order_number}`.slice(0, 40) },
       });
-      const keyId = config.data?.razorpay?.keyId || (await api("/app-config")).config?.razorpay?.keyId;
+      const keyId = config.data?.razorpay?.keyId || (await api<AppConfigResponse>("/app-config")).config?.razorpay?.keyId;
       if (!keyId) throw new Error(t("Online payment is not available right now.", "ऑनलाइन भुगतान अभी उपलब्ध नहीं है।"));
       const paid = await payWithRazorpay({
         key: keyId, orderId: rp.data.id, amountPaise: rp.data.amount,
@@ -160,8 +160,8 @@ const Checkout = () => {
       cart.clear();
       setPending(null);
       setDone({ order: { ...order, payment_status: verified ? "paid" : order.payment_status }, verified });
-    } catch (err: any) {
-      toast({ title: t("Could not place order", "ऑर्डर नहीं हो सका"), description: err.message, variant: "destructive" });
+    } catch (err) {
+      toast({ title: t("Could not place order", "ऑर्डर नहीं हो सका"), description: (err as Error).message, variant: "destructive" });
     } finally { setBusy(false); }
   };
 

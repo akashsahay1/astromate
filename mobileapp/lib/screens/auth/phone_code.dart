@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../models/enums.dart';
+import 'auth_kit.dart';
 import '../../models/user.dart' as app_user;
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
@@ -26,14 +28,15 @@ void routeAfterLogin(BuildContext context, app_user.User user, {required bool is
   }
 }
 
-/// 6-digit SMS code from Firebase phone auth (design: indigo sheet like the login screen).
+/// 6-digit SMS code from Firebase phone auth.
 class PhoneCodeScreen extends StatefulWidget {
   final String phone; // E.164
   final String verificationId;
   final int? resendToken;
   final String userType; // 'customer' | 'astrologer' | 'pandit' | 'merch'
   final String? fullName;
-  const PhoneCodeScreen({super.key, required this.phone, required this.verificationId, this.resendToken, this.userType = 'customer', this.fullName});
+  final String? username; // expert sign-up: public username to save on the new account
+  const PhoneCodeScreen({super.key, required this.phone, required this.verificationId, this.resendToken, this.userType = 'customer', this.fullName, this.username});
 
   @override
   State<PhoneCodeScreen> createState() => _PhoneCodeScreenState();
@@ -83,6 +86,12 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
           verificationId: _verificationId, code: _code.text, userType: widget.userType, fullName: widget.fullName);
       if (!mounted) return;
       if (const [UserRole.astrologer, UserRole.customer, UserRole.pandit, UserRole.merch].contains(r.user.role)) {
+        if (r.isNew && (widget.username ?? '').isNotEmpty) {
+          try {
+            await _auth.updateUserProfile({'username': widget.username});
+          } catch (_) {/* keeps the automatic username; editable later in the profile */}
+          if (!mounted) return;
+        }
         routeAfterLogin(context, r.user, isNew: r.isNew);
       } else {
         await _auth.signOut();
@@ -101,41 +110,67 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
     try {
       _verificationId = await _auth.startFirebasePhone(widget.phone, resendToken: _resendToken, onResendToken: (t) => _resendToken = t);
       _tick();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A new code has been sent')));
+      if (mounted) showAmToast(context, 'A new code has been sent');
     } catch (e) {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
+  String get _prettyPhone {
+    final p = widget.phone;
+    if (p.startsWith('+91') && p.length == 13) return '+91 ${p.substring(3, 8)} ${p.substring(8)}';
+    return p;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final dim = AD.white.withValues(alpha: 0.75);
+    final n = _code.text.length;
     return Scaffold(
-      backgroundColor: AD.astro,
-      appBar: AppBar(backgroundColor: AD.astro, foregroundColor: AD.white, elevation: 0),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 24), children: [
-          const Text('OTP Verification', style: TextStyle(color: AD.white, fontSize: 24, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
-          Text('Enter the 6-digit code sent to ${widget.phone}', style: TextStyle(color: dim, fontSize: 14)),
-          const SizedBox(height: 28),
-          Center(
-            child: SizedBox(
-              width: 260,
+      backgroundColor: B.bg,
+      appBar: AppBar(backgroundColor: B.bg, foregroundColor: B.ink, elevation: 0, scrolledUnderElevation: 0),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+        const Text('Enter the code', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: B.ink)),
+        const SizedBox(height: 6),
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Text('We sent a 6-digit code to ', style: TextStyle(fontSize: 14, color: B.mute)),
+          Text(_prettyPhone, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.ink)),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: const Text('Change', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.red)),
+          ),
+        ]),
+        const SizedBox(height: 24),
+        // One hidden field drives six boxes, so iOS/Android SMS autofill still fills the whole code
+        Stack(alignment: Alignment.center, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < 6; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Container(
+                width: 46,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: i == n ? B.surface : B.fill,
+                  borderRadius: BorderRadius.circular(12),
+                  border: i == n ? Border.all(color: B.ink, width: 1.5) : null,
+                ),
+                child: Text(i < n ? _code.text[i] : '', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: B.ink)),
+              ),
+            ],
+          ]),
+          Positioned.fill(
+            child: Opacity(
+              opacity: 0,
               child: TextField(
                 controller: _code,
                 autofocus: true,
+                showCursor: false,
+                enabled: !_busy,
                 keyboardType: TextInputType.number,
                 autofillHints: const [AutofillHints.oneTimeCode],
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 28, letterSpacing: 12, fontWeight: FontWeight.w700, color: AD.ink),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: AD.white,
-                  hintText: '••••••',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-                ),
+                decoration: const InputDecoration(border: InputBorder.none, counterText: ''),
                 onChanged: (v) {
                   setState(() {});
                   if (v.length == 6) _verify();
@@ -143,50 +178,21 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
               ),
             ),
           ),
-          if (_error != null) ...[
-            const SizedBox(height: 14),
-            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AD.gold, fontSize: 13)),
-          ],
-          const SizedBox(height: 22),
-          SizedBox(
-            height: 48,
-            child: ElevatedButton(
-              onPressed: _code.text.length == 6 && !_busy ? _verify : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AD.gold,
-                foregroundColor: AD.astro,
-                disabledBackgroundColor: AD.gold.withValues(alpha: 0.5),
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-              child: _busy
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: AD.astro))
-                  : const Text('VERIFY OTP', style: TextStyle(fontWeight: FontWeight.w700)),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text("Didn't receive a code? ", style: TextStyle(color: dim, fontSize: 14)),
-            TextButton(
-              onPressed: _wait > 0 ? null : _resend,
-              child: Text(_wait > 0 ? 'Resend in ${_wait}s' : 'Resend',
-                  style: TextStyle(color: _wait > 0 ? dim : AD.gold, fontWeight: FontWeight.w700)),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.smartphone, size: 18),
-            label: const Text('Change Mobile Number'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AD.white,
-              side: BorderSide(color: AD.white.withValues(alpha: 0.6)),
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-          ),
         ]),
-      ),
+        if (_error != null) Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: B.red, fontSize: 13, fontWeight: FontWeight.w500, height: 2.4)),
+        const SizedBox(height: 16),
+        Center(
+          child: _wait > 0
+              ? Text('Resend code in 0:${_wait.toString().padLeft(2, '0')}', style: const TextStyle(fontSize: 13, color: B.mute))
+              : TextButton(
+                  onPressed: _resend,
+                  child: const Text('Resend code', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.red)),
+                ),
+        ),
+      ]),
+      bottomNavigationBar: keyboardDock(context, [
+        AmButton('Verify', loading: _busy, onPressed: n == 6 ? _verify : null),
+      ]),
     );
   }
 }

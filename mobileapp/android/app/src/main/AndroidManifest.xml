@@ -40,6 +40,12 @@
         android:icon="@mipmap/launcher_icon"
         android:usesCleartextTraffic="true">
         
+        <!-- Photo crop screen (image_cropper / uCrop) -->
+        <activity
+            android:name="com.yalantis.ucrop.UCropActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar"/>
+
         <!-- Main Flutter Activity -->
         <activity
             android:name=".MainActivity"

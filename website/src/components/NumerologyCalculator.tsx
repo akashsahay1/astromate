@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Calculator, Sparkles, AlertCircle, Lightbulb, CheckCircle, XCircle, Star, Phone, Briefcase, DollarSign, AlertTriangle, History, Trash2, ArrowLeft } from 'lucide-react';
 import { getComboInfo, type ComboInfo } from '@/data/numerologyCombos';
@@ -639,7 +639,7 @@ function DetailedRecommendations({ moolank, bhagyank, currentResults }: { moolan
       commonFriends: commonFriends,
       allCombinations: allCombinations
     };
-  }, [moolank, bhagyank, lang]);
+  }, [moolank, bhagyank, t]);
 
   const currentCombo = `${currentResults.pos7}${currentResults.pos8}${currentResults.pos9}${currentResults.pos10}`;
   const selectedCombo = rec.allCombinations[selectedComboIndex] || { pos7: 1, pos8: 1, pos9: 1, pos10: 1 };
@@ -1014,17 +1014,18 @@ export default function NumerologyCalculator() {
   const [currentView, setCurrentView] = useState<'calculator' | 'reports'>('calculator');
 
   // Pre-fill from URL params and auto-calculate
-  const [autoCalculated, setAutoCalculated] = useState(false);
+  // Runs only when the URL changes; fills empty fields without clobbering what the user typed.
+  const autoCalculated = useRef(false);
   useEffect(() => {
     const paramName = searchParams.get('name');
     const paramDob = searchParams.get('dob');
     const paramMobile = searchParams.get('mobile');
-    if (paramName && !name) setName(paramName);
-    if (paramDob && !dob) setDob(paramDob);
-    if (paramMobile && !mobile) setMobile(paramMobile);
-    
-    if (paramName && paramDob && paramMobile && !autoCalculated) {
-      setAutoCalculated(true);
+    if (paramName) setName((v) => v || paramName);
+    if (paramDob) setDob((v) => v || paramDob);
+    if (paramMobile) setMobile((v) => v || paramMobile);
+
+    if (paramName && paramDob && paramMobile && !autoCalculated.current) {
+      autoCalculated.current = true;
       setTimeout(() => {
         document.getElementById('numerology-calculate-btn')?.click();
       }, 200);

@@ -1,13 +1,13 @@
 import { useNavigate } from "react-router-dom";
-import { usePoojaServices } from "@/hooks/useSupabaseData";
+import { usePoojaServices, type PoojaService } from "@/hooks/useSupabaseData";
 import { poojaImages } from "@/data/poojaImages";
-import { useBookingFlow } from "@/components/BookingFlowProvider";
+import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useT, usePick } from "@/hooks/useLang";
 import { useState } from "react";
 
-const PoojaCard = ({ pooja }: { pooja: any }) => {
+const PoojaCard = ({ pooja }: { pooja: PoojaService }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();

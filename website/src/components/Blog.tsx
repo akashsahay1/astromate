@@ -2,12 +2,12 @@ import { useState } from "react";
 import { Clock, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { useBlogPosts } from "@/hooks/useSupabaseData";
+import { useBlogPosts, type BlogPost } from "@/hooks/useSupabaseData";
 import { usePick, useT } from "@/hooks/useLang";
 
 const Blog = () => {
   const { data: blogPosts, loading } = useBlogPosts();
-  const [selectedPost, setSelectedPost] = useState<any | null>(null);
+  const [selectedPost, setSelectedPost] = useState<BlogPost | null>(null);
   const t = useT();
   const pick = usePick();
 

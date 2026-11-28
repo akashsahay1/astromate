@@ -2,13 +2,6 @@ import { Loader2, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/useLang";
 
-export const rupees = (n?: number) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-
-export const when = (d?: string) => {
-  const date = d ? new Date(d) : null;
-  return date && !isNaN(+date) ? date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "";
-};
-
 export const Panel = ({ title, children, action }: { title?: string; children: React.ReactNode; action?: React.ReactNode }) => (
   <div className="bg-card rounded-2xl p-5 lg:p-6 shadow-lg border">
     {(title || action) && (
@@ -27,16 +20,6 @@ export const ListState = ({ isLoading, error, empty, emptyText }: { isLoading: b
   : error ? <p className="py-8 text-center text-destructive text-sm">{(error as Error).message}</p>
   : empty ? <p className="py-8 text-center text-muted-foreground text-sm">{emptyText}</p>
   : null;
-
-const STATUS: Record<string, [string, string]> = {
-  pending: ["Pending", "लंबित"], confirmed: ["Confirmed", "कन्फ़र्म"], processing: ["Processing", "तैयार हो रहा है"],
-  shipped: ["Shipped", "भेज दिया गया"], out_for_delivery: ["Out for delivery", "डिलीवरी के लिए निकला"], delivered: ["Delivered", "डिलीवर हो गया"],
-  cancelled: ["Cancelled", "रद्द"], refunded: ["Refunded", "रिफ़ंड हो गया"], payment_failed: ["Payment failed", "भुगतान विफल"],
-  failed: ["Failed", "विफल"], awaiting_payment: ["Awaiting payment", "भुगतान बाकी"], paid: ["Paid", "भुगतान हो गया"], completed: ["Completed", "पूरा हुआ"],
-};
-/** Translated label for an API status value (falls back to the raw value). */
-export const statusLabel = (t: (en: string, hi: string) => string, s?: string) =>
-  s && STATUS[s] ? t(...STATUS[s]) : (s || "").replace(/_/g, " ");
 
 /** Chat and calls happen in the app; the website points customers there. */
 export const AppCta = () => {

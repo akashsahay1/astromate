@@ -63,7 +63,7 @@ export default function LoginPage() {
         <div className={s.inner}>
           <div className={s.logo}>
             <Image src="/logo-mark.png" alt="" width={40} height={30} />
-            <Image src="/logo-wordmark-indigo.png" alt="Astromate" width={142} height={18} />
+            <Image src="/logo-wordmark.png" alt="Astromate" width={142} height={18} />
           </div>
 
           <div className={s.roles} role="tablist" aria-label="Sign in as">

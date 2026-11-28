@@ -2,7 +2,7 @@ import { nakshatraIcon } from "@/data/signImages";
 import { useState } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { useNakshatras } from "@/hooks/useSupabaseData";
+import { useNakshatras, type Nakshatra as NakshatraRow } from "@/hooks/useSupabaseData";
 import { ArrowLeft, Sparkles, Briefcase, Heart, Activity, Coins } from "lucide-react";
 import { usePick, useT } from "@/hooks/useLang";
 
@@ -12,7 +12,7 @@ const Nakshatra = () => {
   const { data, loading } = useNakshatras();
   const t = useT();
   const pick = usePick();
-  const [selected, setSelected] = useState<any>(null);
+  const [selected, setSelected] = useState<NakshatraRow | null>(null);
   const [filter, setFilter] = useState("All");
 
   const filtered = filter === "All" ? data : data.filter((n) => n.nature === filter);

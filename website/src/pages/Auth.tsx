@@ -7,21 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { api, ApiError } from "@/lib/api";
-import { useAuth, type AuthUser } from "@/hooks/useAuth";
+import { api, ApiError, type Tokens } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+import { homeFor, passwordRules } from "@/lib/auth";
 import { useT } from "@/hooks/useLang";
 
-// Where a logged-in user belongs.
-export const homeFor = (u: AuthUser) => (u.user_type === "astrologer" ? "/astrologer" : "/account");
-
-// Same rules as the backend (PasswordSecurity.validatePasswordStrength).
-export const passwordRules = (p: string) => [
-  { ok: p.length >= 8, en: "At least 8 characters", hi: "कम से कम 8 अक्षर" },
-  { ok: /[A-Z]/.test(p), en: "An uppercase letter", hi: "एक बड़ा अक्षर (A-Z)" },
-  { ok: /[a-z]/.test(p), en: "A lowercase letter", hi: "एक छोटा अक्षर (a-z)" },
-  { ok: /\d/.test(p), en: "A number", hi: "एक अंक" },
-  { ok: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(p), en: "A special character (e.g. @ # !)", hi: "एक विशेष चिह्न (जैसे @ # !)" },
-];
+/** POST /auth/login and /auth/register: tokens at the top level or under data. */
+type AuthResponse = Tokens & { data?: Tokens };
 
 export const PasswordInput = ({ id, value, onChange, autoComplete }: { id: string; value: string; onChange: (v: string) => void; autoComplete: string }) => {
   const [show, setShow] = useState(false);
@@ -79,10 +71,10 @@ const Auth = () => {
     setBusy(true); setError("");
     try {
       if (mode === "login") {
-        const j = await api("/auth/login", { body: { identifier: email.trim().toLowerCase(), auth_type: "email", password } });
+        const j = await api<AuthResponse>("/auth/login", { body: { identifier: email.trim().toLowerCase(), auth_type: "email", password } });
         await finish(j.data ?? j);
       } else {
-        const j = await api("/auth/register", {
+        const j = await api<AuthResponse>("/auth/register", {
           body: {
             full_name: name.trim(), email_address: email.trim().toLowerCase(), password, user_type: role, auth_type: "email",
             ...(phone10 && { phone_number: phone10, country_code: "+91" }),

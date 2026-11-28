@@ -151,7 +151,7 @@ export default function ReportsPage() {
                     <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
                     <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={12} />
                     <Tooltip cursor={{ fill: 'rgba(175,171,218,.25)' }} formatter={(v: number) => [v, 'Errors']} />
-                    <Bar dataKey="count" fill="#312e81" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="count" fill="#DB0007" radius={[6, 6, 0, 0]} maxBarSize={36} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

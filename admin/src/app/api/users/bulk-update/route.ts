@@ -57,6 +57,14 @@ export const PATCH = withSecurity(async (request: AuthenticatedNextRequest) => {
     // MongoDB ObjectIds are 24 hex characters, custom IDs are different
     const isObjectId = userIds[0].length === 24 && /^[0-9a-fA-F]{24}$/.test(userIds[0]);
 
+    // Only one featured expert at a time (Home's featured card)
+    if (updates.is_featured === true && userIds.length > 1) {
+      return NextResponse.json({ error: 'Only one expert can be featured at a time. Select just one.' }, { status: 400 });
+    }
+    if (updates.is_featured === true) {
+      await usersCollection.updateMany({ is_featured: true }, { $set: { is_featured: false, updated_at: new Date() } });
+    }
+
     // Prepare update document with timestamp
     const updateDoc = {
       ...updates,

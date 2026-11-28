@@ -22,7 +22,7 @@ class ChatApiService {
         queryParameters: {
           'userId': userId,
           'userType': userType,
-          if (status != null) 'status': status,
+          'status': ?status,
           'limit': limit,
           'page': page,
         },
@@ -207,8 +207,8 @@ class ChatApiService {
           'sender_name': senderName,
           'sender_type': senderType,
           'message_type': messageType,
-          if (content != null) 'content': content,
-          if (imageUrl != null) 'image_url': imageUrl,
+          'content': ?content,
+          'image_url': ?imageUrl,
         },
       );
 

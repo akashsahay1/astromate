@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { useT } from "@/hooks/useLang";
-import { PasswordInput, passwordRules } from "@/pages/Auth";
+import { PasswordInput } from "@/pages/Auth";
+import { passwordRules } from "@/lib/auth";
 
 const Shell = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="min-h-screen bg-background flex flex-col">

@@ -3,12 +3,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowUpRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
-import { payWithRazorpay } from "@/lib/razorpay";
+import { api, type AppConfigResponse } from "@/lib/api";
+import { payWithRazorpay, type RazorpayOrderResponse } from "@/lib/razorpay";
 import { useAuth } from "@/hooks/useAuth";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
-import { ListState, Panel, rupees, statusLabel, when } from "./shared";
+import { ListState, Panel } from "./shared";
+import { rupees, statusLabel, when } from "./format";
 
 // Limits enforced by POST /payments/razorpay/create-order.
 const MIN = 10, MAX = 50000;
@@ -27,7 +28,7 @@ const Wallet = () => {
   // ponytail: first 50 transactions only; add "load more" (offset param) when someone needs older ones
   const txns = useQuery({
     queryKey: ["account", "transactions"],
-    queryFn: async () => (await api("/customers/wallet/transactions?limit=50")).data.transactions as Txn[],
+    queryFn: async () => (await api<{ data: { transactions: Txn[] } }>("/customers/wallet/transactions?limit=50")).data.transactions,
   });
 
   const recharge = async () => {
@@ -38,8 +39,8 @@ const Wallet = () => {
     setPaying(true);
     try {
       const [cfg, order] = await Promise.all([
-        api("/app-config"),
-        api("/payments/razorpay/create-order", { body: { amount: amt, currency: "INR", purpose: "wallet_recharge", order_type: "wallet" } }),
+        api<AppConfigResponse>("/app-config"),
+        api<RazorpayOrderResponse>("/payments/razorpay/create-order", { body: { amount: amt, currency: "INR", purpose: "wallet_recharge", order_type: "wallet" } }),
       ]);
       const key = cfg.config?.razorpay?.keyId;
       if (!key) throw new Error(t("Payments are unavailable right now", "अभी भुगतान उपलब्ध नहीं है"));

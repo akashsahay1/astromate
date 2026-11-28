@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
 
     // Get astrologers with their profile data
     const astrologers = await usersCollection.find(query)
-      .sort({ is_online: -1, created_at: -1 }) // Online first, then newest
+      .sort({ is_featured: -1, is_online: -1, created_at: -1 }) // the one featured expert first, then online, then newest
       .skip(offset)
       .limit(limit)
       .toArray();
@@ -104,6 +104,7 @@ export async function GET(request: NextRequest) {
           languages: astrologer.languages || ['Hindi', 'English'],
           experience_years: astrologer.experience_years ?? 0,
           is_online: astrologer.is_online || false,
+          is_featured: astrologer.is_featured === true,
           account_status: astrologer.account_status,
           verification_status: astrologer.verification_status || 'pending', // Include verification status
           rating: astrologer.rating ?? 0, // real rating only; new astrologers have none

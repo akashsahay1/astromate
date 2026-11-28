@@ -1,14 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../common/utils/photo_crop.dart';
 import 'package:astromate/models/user.dart' as app_user;
 import 'dart:io';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import '../../models/enums.dart';
 import '../../config/config.dart';
-import 'widgets/profile_section_card.dart';
 import 'edit_personal_info.dart';
 import 'edit_birth_info.dart';
 import 'edit_professional_info.dart';
@@ -63,73 +63,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final ImagePicker picker = ImagePicker();
 
-      final ImageSource? source = await showModalBottomSheet<ImageSource>(
-        context: context,
-        backgroundColor: AppColors.white,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (context) => Container(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.grey300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Select Profile Photo',
-                style: AppTextStyles.heading5.copyWith(color: AppColors.textPrimaryLight),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildImageSourceOption(
-                      icon: Icons.camera_alt,
-                      label: 'Camera',
-                      source: ImageSource.camera,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _buildImageSourceOption(
-                      icon: Icons.photo_library,
-                      label: 'Gallery',
-                      source: ImageSource.gallery,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-            ],
-          ),
-        ),
+      final ImageSource? source = await showAmSheet<ImageSource>(
+        context,
+        title: 'Profile photo',
+        child: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+          AmRow(icon: Icons.photo_camera_outlined, title: 'Take a photo', onTap: () => Navigator.pop(ctx, ImageSource.camera)),
+          AmRow(icon: Icons.photo_library_outlined, title: 'Choose from gallery', onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
+        ]),
       );
 
       if (source != null) {
         final XFile? image = await picker.pickImage(
           source: source,
-          maxWidth: 512,
-          maxHeight: 512,
-          imageQuality: 80,
+          maxWidth: 2048,
+          maxHeight: 2048,
+          imageQuality: 90,
         );
+        // Let the expert zoom/drag the photo into a square before it is uploaded
+        final cropped = image == null ? null : await cropProfilePhoto(image.path);
 
-        if (image != null) {
+        if (cropped != null) {
           setState(() {
-            _selectedProfileImage = File(image.path);
+            _selectedProfileImage = File(cropped);
           });
           await _uploadProfileImage();
         }
       }
     } catch (e) {
-      _showErrorSnackBar('Failed to pick image: ${e.toString()}');
+      _toastError('Failed to pick image: ${e.toString()}');
     }
   }
 
@@ -152,9 +113,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _selectedProfileImage = null;
       });
 
-      _showSuccessSnackBar('Profile image updated successfully!');
+      _toastSuccess('Profile image updated successfully!');
     } catch (e) {
-      _showErrorSnackBar('Failed to update profile image');
+      _toastError('Failed to update profile image');
       setState(() {
         _selectedProfileImage = null;
       });
@@ -165,53 +126,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Widget _buildImageSourceOption({
-    required IconData icon,
-    required String label,
-    required ImageSource source,
-  }) {
-    return InkWell(
-      onTap: () => Navigator.pop(context, source),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: BoxDecoration(
-          border: Border.all(color: AppColors.borderLight),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 32, color: AppColors.primary),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textPrimaryLight),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showErrorSnackBar(String message) {
+  void _toastError(String message) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      showAmToast(context, message, tone: AmTone.danger);
     }
   }
 
-  void _showSuccessSnackBar(String message) {
+  void _toastSuccess(String message) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: AppColors.success,
-        ),
-      );
+      showAmToast(context, message, tone: AmTone.success);
     }
   }
 
@@ -238,37 +161,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return baseUrl + imageUrl;
   }
 
+  static const double _av = 64;
+
   Widget _buildProfileImage() {
     if (_selectedProfileImage != null) {
-      return Image.file(
-        _selectedProfileImage!,
-        width: 120,
-        height: 120,
-        fit: BoxFit.cover,
-      );
+      return Image.file(_selectedProfileImage!, width: _av, height: _av, fit: BoxFit.cover);
     }
 
     final profilePicture = _currentUser?.profilePicture;
     if (profilePicture != null && profilePicture.isNotEmpty) {
       return Image.network(
         _buildImageUrl(profilePicture),
-        width: 120,
-        height: 120,
+        width: _av,
+        height: _av,
         fit: BoxFit.cover,
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return Container(
-            width: 120,
-            height: 120,
-            color: AppColors.grey100,
-            child: const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          );
-        },
-        errorBuilder: (context, error, stackTrace) {
-          return _buildFallbackAvatar();
-        },
+        loadingBuilder: (context, child, loadingProgress) =>
+            loadingProgress == null ? child : Container(width: _av, height: _av, color: B.fill),
+        errorBuilder: (context, error, stackTrace) => _buildFallbackAvatar(),
       );
     }
 
@@ -276,248 +185,180 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildFallbackAvatar() {
-    final name = _currentUser?.name ?? 'User';
+    final name = _currentUser?.publicName ?? 'User';
     final initials = name.split(' ').map((e) => e.isNotEmpty ? e[0] : '').take(2).join().toUpperCase();
-
     return Container(
-      width: 120,
-      height: 120,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.primary,
-            AppColors.primary.withValues(alpha: 0.7),
-          ],
-        ),
-      ),
-      child: Center(
-        child: Text(
-          initials.isEmpty ? 'U' : initials,
-          style: const TextStyle(
-            color: AppColors.white,
-            fontSize: 40,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
+      width: _av,
+      height: _av,
+      color: B.yellow,
+      alignment: Alignment.center,
+      child: Text(initials.isEmpty ? 'U' : initials, style: const TextStyle(color: B.ink, fontSize: 22, fontWeight: FontWeight.w700)),
     );
   }
+
+  /// Approval badge for experts and sellers; customers get none.
+  Widget? _statusBadge(app_user.User u) {
+    if (u.isCustomer) return null;
+    return switch (u.verificationStatus) {
+      VerificationStatus.verified => const AmBadge('Approved', tone: AmTone.success),
+      VerificationStatus.rejected => const AmBadge('Changes needed', tone: AmTone.danger),
+      VerificationStatus.pending => const AmBadge('In review', tone: AmTone.warn),
+    };
+  }
+
+  String _rupees(double? v) => v == null ? '–' : '₹${v % 1 == 0 ? v.toInt() : v.toStringAsFixed(1)}';
 
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator(color: B.red)));
     }
 
-    final isAstrologer = _currentUser?.isAstrologer == true || _currentUser?.isPandit == true; // expert profile (pandits too)
-    final isMerch = _currentUser?.isMerch == true;
+    final u = _currentUser;
+    final isAstrologer = u?.isAstrologer == true || u?.isPandit == true; // expert profile (pandits too)
+    final isMerch = u?.isMerch == true;
+    final approved = u?.isAdminVerified == true && (isAstrologer || isMerch);
+    final isGoogle = u?.authType == AuthType.google;
+    final handle = (u?.username ?? '').isNotEmpty ? '@${u!.username}' : null;
+    final sub = [handle ?? u?.phone ?? u?.email, u?.displayId].whereType<String>().where((e) => e.isNotEmpty).join(' · ');
+    final skills = u?.skills ?? const <String>[];
+    final years = u?.experienceYears;
+    final profSub = [
+      if (skills.isNotEmpty) skills.take(2).join(', '),
+      if (years != null && years > 0) '$years yrs',
+    ].join(' · ');
+    final hasRates = u?.chatRate != null || u?.callRate != null || u?.videoRate != null;
+    final place = [u?.city, u?.state].whereType<String>().where((e) => e.isNotEmpty).join(', ');
+    final acct = u?.accountNumber ?? '';
+    final bankSub = [
+      if ((u?.bankName ?? '').isNotEmpty) u!.bankName!,
+      if (acct.length >= 4) '••${acct.substring(acct.length - 4)}',
+    ].join(' ');
+    const lock = Icon(Icons.lock_outline, size: 18, color: B.faint);
 
     return Scaffold(
-      backgroundColor: AppColors.grey50,
-      appBar: AppBar(
-        title: Text(
-          'Profile',
-          style: AppTextStyles.heading4.copyWith(color: AppColors.white),
-        ),
-        backgroundColor: AppColors.primary,
-        elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: SingleChildScrollView(
-        child: Column(
+      backgroundColor: B.bg,
+      appBar: AppBar(title: const Text('Profile')),
+      body: RefreshIndicator(
+        color: B.red,
+        onRefresh: _loadUserProfile,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
-            // Profile Header Section
-            Container(
-              color: AppColors.primary,
-              padding: const EdgeInsets.only(top: 20, bottom: 40),
-              child: Center(
-                child: Column(
-                  children: [
-                    // Profile Image
-                    Stack(
-                      children: [
-                        Container(
-                          width: 120,
-                          height: 120,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.white, width: 4),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.2),
-                                blurRadius: 15,
-                                offset: const Offset(0, 5),
-                              ),
-                            ],
-                          ),
-                          child: ClipOval(
-                            child: _isUploadingImage
-                                ? Container(
-                                    color: AppColors.grey100,
-                                    child: const Center(
-                                      child: CircularProgressIndicator(strokeWidth: 2),
-                                    ),
-                                  )
-                                : _buildProfileImage(),
-                          ),
-                        ),
-                        // Camera icon for changing profile image (not for Google users)
-                        if (_currentUser?.authType != AuthType.google)
-                          Positioned(
-                            bottom: 0,
-                            right: 0,
-                            child: GestureDetector(
-                              onTap: _isUploadingImage ? null : _pickImage,
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: AppColors.white,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: AppColors.primary, width: 2),
-                                ),
-                                child: const Icon(
-                                  Icons.camera_alt,
-                                  color: AppColors.primary,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ),
-                        // Info icon for Google users
-                        if (_currentUser?.authType == AuthType.google)
-                          Positioned(
-                            bottom: 0,
-                            right: 0,
-                            child: GestureDetector(
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Profile picture is managed by Google'),
-                                    duration: Duration(seconds: 2),
-                                  ),
-                                );
-                              },
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: AppColors.white,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: AppColors.primary, width: 2),
-                                ),
-                                child: const Icon(
-                                  Icons.info_outline,
-                                  color: AppColors.primary,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+            Row(children: [
+              Semantics(
+                button: true,
+                label: isGoogle ? 'Profile picture is managed by Google' : 'Change profile photo',
+                child: GestureDetector(
+                  onTap: _isUploadingImage
+                      ? null
+                      : isGoogle
+                          ? () => showAmToast(context, 'Profile picture is managed by Google', duration: Duration(seconds: 2))
+                          : _pickImage,
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    ClipOval(
+                      child: _isUploadingImage
+                          ? Container(
+                              width: _av,
+                              height: _av,
+                              color: B.fill,
+                              alignment: Alignment.center,
+                              child: const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: B.red)),
+                            )
+                          : _buildProfileImage(),
                     ),
-                    const SizedBox(height: 16),
-                    // User name
-                    Text(
-                      _currentUser?.name ?? 'User',
-                      style: AppTextStyles.heading5.copyWith(
-                        color: AppColors.white,
-                        fontWeight: FontWeight.bold,
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(color: B.ink, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2)),
+                        child: Icon(isGoogle ? Icons.info_outline : Icons.photo_camera_outlined, size: 12, color: Colors.white),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    // User role badge
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        _currentUser?.displayRole ?? 'Customer',
-                        style: AppTextStyles.bodySmall.copyWith(
-                          color: AppColors.white,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ]),
                 ),
               ),
-            ),
-
-            // Section Cards
-            const SizedBox(height: 16),
-
-            // Personal Information - for all users
-            ProfileSectionCard(
-              icon: Icons.person_outline,
-              title: 'Personal Information',
-              subtitle: 'Name, Email, Phone',
-              onTap: () => _navigateToEditScreen(const EditPersonalInfoScreen()),
-            ),
-
-            // Birth Information - for customers only
-            if (!isAstrologer && !isMerch)
-              ProfileSectionCard(
-                icon: Icons.cake_outlined,
-                title: 'Birth Information',
-                subtitle: 'Date, Time, Place of Birth',
-                onTap: () => _navigateToEditScreen(const EditBirthInfoScreen()),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(u?.name ?? 'User', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink)),
+                  Text(sub.isEmpty ? (u?.displayRole ?? 'Customer') : sub,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.mute)),
+                ]),
               ),
-
-            // Professional Information - for astrologers only
-            if (isAstrologer)
-              ProfileSectionCard(
-                icon: Icons.work_outline,
-                title: 'Professional Information',
-                subtitle: 'Bio, Experience, Skills',
-                onTap: () => _navigateToEditScreen(const EditProfessionalInfoScreen()),
+              if (u != null && _statusBadge(u) != null) _statusBadge(u)!,
+            ]),
+            const SizedBox(height: 20),
+            AmGroup(children: [
+              // Personal details - for all users
+              AmRow(
+                icon: Icons.person_outline,
+                iconTone: AmTone.danger,
+                title: 'Personal details',
+                subtitle: isAstrologer ? 'Name, username, email, phone' : 'Name, email, phone',
+                onTap: () => _navigateToEditScreen(const EditPersonalInfoScreen()),
               ),
-
-            // Session Rates - for astrologers only (pandits have no consultation rates)
-            if (_currentUser?.isAstrologer == true)
-              ProfileSectionCard(
-                icon: Icons.attach_money,
-                title: 'Session Rates',
-                subtitle: 'Chat, Call, Video rates (/min)',
-                onTap: () => _navigateToEditScreen(const EditSessionRatesScreen()),
+              // Birth details - customers only
+              if (!isAstrologer && !isMerch)
+                AmRow(
+                  icon: Icons.cake_outlined,
+                  iconTone: AmTone.warn,
+                  title: 'Birth details',
+                  subtitle: 'Date, time and place of birth',
+                  onTap: () => _navigateToEditScreen(const EditBirthInfoScreen()),
+                ),
+              // Professional details - astrologers and pandits
+              if (isAstrologer)
+                AmRow(
+                  icon: Icons.auto_awesome_outlined,
+                  iconTone: AmTone.warn,
+                  title: 'Professional details',
+                  subtitle: profSub.isEmpty ? 'Bio, experience, skills' : profSub,
+                  onTap: () => _navigateToEditScreen(const EditProfessionalInfoScreen()),
+                ),
+              // Consultation rates - astrologers only (pandits have no consultation rates)
+              if (u?.isAstrologer == true)
+                AmRow(
+                  icon: Icons.currency_rupee,
+                  iconTone: AmTone.success,
+                  title: 'Consultation rates',
+                  subtitle: hasRates
+                      ? 'Chat ${_rupees(u?.chatRate)} · Call ${_rupees(u?.callRate)} · Video ${_rupees(u?.videoRate)}'
+                      : 'Chat, call and video (per minute)',
+                  onTap: () => _navigateToEditScreen(const EditSessionRatesScreen()),
+                ),
+              // Business details - sellers only
+              if (isMerch)
+                AmRow(
+                  icon: Icons.storefront_outlined,
+                  iconTone: AmTone.warn,
+                  title: 'Business details',
+                  subtitle: (u?.businessName ?? '').isNotEmpty ? u!.businessName! : 'Business name, GST number',
+                  onTap: () => _navigateToEditScreen(const EditBusinessInfoScreen()),
+                ),
+              // Address - for all users
+              AmRow(
+                icon: Icons.location_on_outlined,
+                title: 'Address',
+                subtitle: place.isEmpty ? 'Address, city, state' : place,
+                onTap: () => _navigateToEditScreen(const EditAddressScreen()),
               ),
-
-            // Business info - sellers only
-            if (isMerch)
-              ProfileSectionCard(
-                icon: Icons.storefront_outlined,
-                title: 'Business Information',
-                subtitle: 'Business name, GST number',
-                onTap: () => _navigateToEditScreen(const EditBusinessInfoScreen()),
-              ),
-
-            // Bank Details - for astrologers, pandits and sellers
-            if (isAstrologer || isMerch)
-              ProfileSectionCard(
-                icon: Icons.account_balance_outlined,
-                title: 'Bank Details',
-                subtitle: 'Account info, PAN card',
-                onTap: () => _navigateToEditScreen(const EditBankDetailsScreen()),
-              ),
-
-            // Address - for all users
-            ProfileSectionCard(
-              icon: Icons.location_on_outlined,
-              title: 'Address',
-              subtitle: 'Address, City, State, Country',
-              onTap: () => _navigateToEditScreen(const EditAddressScreen()),
-            ),
-
-            const SizedBox(height: 24),
+              // Bank & PAN - astrologers, pandits and sellers
+              if (isAstrologer || isMerch)
+                AmRow(
+                  icon: Icons.account_balance_outlined,
+                  title: 'Bank & PAN',
+                  subtitle: bankSub.isEmpty ? 'Account details, PAN card' : bankSub,
+                  trailing: approved ? lock : null,
+                  onTap: () => _navigateToEditScreen(const EditBankDetailsScreen()),
+                ),
+            ]),
+            if (approved) ...[
+              const SizedBox(height: 14),
+              const AmNote('Name, bank and PAN are locked after approval. Write to support to change them.', tone: AmTone.neutral),
+            ],
           ],
         ),
       ),

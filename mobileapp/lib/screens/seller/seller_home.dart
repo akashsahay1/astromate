@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
-import '../../common/design/account_widgets.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/am_widgets.dart';
 import '../../common/design/astro_design.dart';
+import '../../common/design/brand.dart';
 import '../../common/widgets/delete_account.dart';
 import '../../config/config.dart';
 import '../../models/enums.dart';
@@ -8,7 +9,7 @@ import '../../models/user.dart' as app_user;
 import '../../services/api/seller_api_service.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
-import '../bookings/puja_services.dart' show BookingsMessage, rupees;
+import '../bookings/puja_services.dart' show rupees;
 import '../profile/profile.dart';
 import '../profile/profile_completion_wizard.dart';
 import '../support/help.dart';
@@ -45,7 +46,7 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
   Widget build(BuildContext context) {
     final approved = _user?.isAdminVerified == true && _user?.isActive == true;
     return Scaffold(
-      backgroundColor: AC.sheet,
+      backgroundColor: B.bg,
       body: switch (_tab) {
         3 => _SellerProfile(user: _user, onChanged: _refreshUser),
         _ when !approved => _ReviewState(user: _user, onRefresh: _refreshUser),
@@ -67,40 +68,138 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
   }
 }
 
-/// Red gradient header used on every seller tab.
+/// Plain page title used on the seller list tabs (Products, Orders).
 class SellerHeader extends StatelessWidget {
   final String title;
   final String subtitle;
   const SellerHeader({super.key, required this.title, required this.subtitle});
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 16, 20, 22),
-        decoration: const BoxDecoration(gradient: AD.offerGradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(24))),
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 14, 16, 4),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: const TextStyle(color: AD.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          Text(title, style: const TextStyle(color: B.ink, fontSize: 22, fontWeight: FontWeight.w700)),
           const SizedBox(height: 2),
-          Text(subtitle, style: TextStyle(color: AD.white.withValues(alpha: 0.85), fontSize: 13)),
+          Text(subtitle, style: const TextStyle(color: B.mute, fontSize: 13)),
         ]),
       );
+}
+
+/// Avatar + small overline + bold name (+ trailing badge/icon). Shared by the seller and pandit apps.
+class RoleHeader extends StatelessWidget {
+  final String name;
+  final String overline;
+  final String? photo;
+  final Widget? trailing;
+  const RoleHeader({super.key, required this.name, required this.overline, this.photo, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final initials = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 14, 16, 4),
+      child: Row(children: [
+        CircleAvatar(
+          radius: 24,
+          backgroundColor: B.yellow,
+          foregroundImage: (photo ?? '').isEmpty ? null : NetworkImage(photo!),
+          child: Text(initials, style: const TextStyle(color: B.ink, fontWeight: FontWeight.w700)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(overline, style: const TextStyle(fontSize: 12, color: B.mute)),
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: B.ink)),
+          ]),
+        ),
+        ?trailing,
+      ]),
+    );
+  }
+}
+
+/// Status badge for an expert/seller account.
+AmBadge accountBadge(app_user.User u) => u.isAdminVerified
+    ? const AmBadge('Approved', tone: AmTone.success)
+    : u.verificationStatus == VerificationStatus.rejected
+        ? const AmBadge('Changes needed', tone: AmTone.danger)
+        : u.isProfileComplete
+            ? const AmBadge('Under review', tone: AmTone.warn)
+            : const AmBadge('Incomplete', tone: AmTone.neutral);
+
+/// The not-yet-approved card: icon tile, title (+ badge), text, the reviewer's quoted note, main action and "Check approval status".
+class ApprovalStateCard extends StatelessWidget {
+  final IconData icon;
+  final bool problem;
+  final String title;
+  final String text;
+  final String? badge;
+  final String? quote;
+  final String? action;
+  final VoidCallback? onAction;
+  final Future<void> Function() onRefresh;
+  const ApprovalStateCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.text,
+    required this.onRefresh,
+    this.problem = false,
+    this.badge,
+    this.quote,
+    this.action,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(color: problem ? B.red50 : B.yellow, borderRadius: BorderRadius.circular(14)),
+              child: Icon(icon, color: problem ? B.red : B.ink),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink))),
+              if (badge != null) AmBadge(badge!, tone: AmTone.warn),
+            ]),
+            const SizedBox(height: 6),
+            Text(text, style: const TextStyle(fontSize: 13.5, height: 1.45, color: B.mute)),
+            if (quote != null) ...[
+              const SizedBox(height: 12),
+              AmNote('"$quote"', icon: Icons.chat_bubble_outline, tone: AmTone.danger),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 14),
+        if (action != null) ...[
+          AmButton(action!, icon: Icon(problem ? Icons.edit_outlined : Icons.arrow_forward), onPressed: onAction),
+          const SizedBox(height: 10),
+        ],
+        AmButton('Check approval status', kind: AmButtonKind.outline, icon: const Icon(Icons.refresh), onPressed: onRefresh),
+      ]);
 }
 
 /// Error body for a seller list: "waiting for approval" for SELLER_NOT_APPROVED, else the message + retry.
 Widget sellerErrorView(Object error, {required VoidCallback onRetry, required VoidCallback onNotApproved}) {
   final notApproved = error is SellerApiError && error.notApproved;
-  return SizedBox(
-    height: 340,
-    child: BookingsMessage(
-      icon: notApproved ? Icons.hourglass_top_rounded : Icons.wifi_off,
-      text: notApproved ? 'Waiting for approval. $error' : '$error',
-      action: notApproved ? 'Check again' : 'Try again',
-      onAction: notApproved ? onNotApproved : onRetry,
-    ),
+  return AmEmpty(
+    icon: notApproved ? Icons.hourglass_top_rounded : Icons.wifi_off,
+    title: notApproved ? 'Waiting for approval' : 'Something went wrong',
+    text: '$error',
+    action: AmButton(notApproved ? 'Check again' : 'Try again', kind: AmButtonKind.outline, small: true, expand: false,
+        onPressed: notApproved ? onNotApproved : onRetry),
   );
 }
 
 String _shopName(app_user.User? u) => (u?.businessName ?? '').trim().isNotEmpty ? u!.businessName!.trim() : (u?.name ?? 'Your shop');
+
+String _overline(app_user.User? u) => ['Seller', if ((u?.displayId ?? '').isNotEmpty) u!.displayId!].join(' · ');
 
 /// Not approved yet: what to do next.
 class _ReviewState extends StatelessWidget {
@@ -114,65 +213,56 @@ class _ReviewState extends StatelessWidget {
     final rejected = u?.verificationStatus == VerificationStatus.rejected;
     final complete = u?.isProfileComplete ?? false;
     final inactive = u?.isAdminVerified == true; // verified but the account isn't active
-    final (IconData icon, Color color, String title, String text, String? action, Widget? screen) = inactive
-        ? (Icons.block, AD.primary, 'Account not active', 'Your seller account is not active right now. Please contact ${Config.supportEmail}.', null, null)
+    final reason = (u?.rejectionReason ?? '').trim();
+    Future<void> open(Widget screen) async {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+      await onRefresh();
+    }
+
+    final card = inactive
+        ? ApprovalStateCard(
+            icon: Icons.block,
+            problem: true,
+            title: 'Account not active',
+            text: 'Your seller account is not active right now. Please contact ${Config.supportEmail}.',
+            onRefresh: onRefresh,
+          )
         : rejected
-            ? (
-                Icons.error_outline,
-                AD.primary,
-                'Application needs changes',
-                'Reason: ${(u?.rejectionReason ?? '').trim().isEmpty ? 'not given' : u!.rejectionReason}.\n'
-                    'Fix the details below — saving any section sends your application for review again.',
-                'Fix & resubmit',
-                const ProfileScreen(),
+            ? ApprovalStateCard(
+                icon: Icons.error_outline,
+                problem: true,
+                title: 'Changes needed',
+                text: 'Fix the details our team asked for. Saving any section sends your application for review again.',
+                quote: reason.isEmpty ? 'No reason given' : reason,
+                action: 'Fix my profile',
+                onAction: () => open(const ProfileScreen()),
+                onRefresh: onRefresh,
               )
             : !complete
-                ? (
-                    Icons.storefront_outlined,
-                    const Color(0xFFB7791F),
-                    'Complete your seller profile',
-                    'Add your business name, contact details, address, bank account and PAN card. '
+                ? ApprovalStateCard(
+                    icon: Icons.storefront_outlined,
+                    title: 'Complete your seller profile',
+                    text: 'Add your business name, contact details, address, bank account and PAN card. '
                         'Our team reviews it before you can list products.',
-                    'Complete profile',
-                    const ProfileCompletionWizard(),
+                    action: 'Complete profile',
+                    onAction: () => open(const ProfileCompletionWizard()),
+                    onRefresh: onRefresh,
                   )
-                : (
-                    Icons.hourglass_top_rounded,
-                    AD.astro,
-                    'Under review',
-                    'Thanks! Our team is reviewing your seller profile. You can add products and receive orders once you are approved. '
-                        'Pull down to refresh.',
-                    null,
-                    null,
+                : ApprovalStateCard(
+                    icon: Icons.schedule,
+                    title: 'Under review',
+                    badge: '1–2 days',
+                    text: 'Thank you. Our team is checking your seller profile. You can add products and receive orders once you are approved.',
+                    onRefresh: onRefresh,
                   );
     return RefreshIndicator(
-      color: AD.offer,
+      color: B.red,
       onRefresh: onRefresh,
       child: ListView(padding: EdgeInsets.zero, physics: const AlwaysScrollableScrollPhysics(), children: [
-        SellerHeader(title: _shopName(u), subtitle: 'Seller account'),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: AD.card(radius: 18, borderColor: color.withValues(alpha: 0.35)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(icon, color: color, size: 28),
-                const SizedBox(width: 10),
-                Expanded(child: Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color))),
-              ]),
-              const SizedBox(height: 8),
-              Text(text, style: const TextStyle(fontSize: 14, height: 1.4, color: AD.ink)),
-              if (action != null) ...[
-                const SizedBox(height: 14),
-                AstroButton(action, height: 46, color: color, onPressed: () async {
-                  await Navigator.push(context, MaterialPageRoute(builder: (_) => screen!));
-                  await onRefresh();
-                }),
-              ],
-            ]),
-          ),
-        ),
+        RoleHeader(name: _shopName(u), overline: _overline(u), photo: u?.profilePicture),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), child: card),
+        if (!inactive)
+          const Center(child: Text('Need help? ${Config.supportEmail}', style: TextStyle(fontSize: 12.5, color: B.mute))),
       ]),
     );
   }
@@ -199,53 +289,69 @@ class _DashboardState extends State<_Dashboard> {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      color: AD.offer,
+      color: B.red,
       onRefresh: _refresh,
       child: ListView(padding: EdgeInsets.zero, physics: const AlwaysScrollableScrollPhysics(), children: [
-        SellerHeader(title: _shopName(widget.user), subtitle: 'Your products and orders'),
+        RoleHeader(name: _shopName(widget.user), overline: _overline(widget.user), photo: widget.user.profilePicture),
         FutureBuilder<Map<String, dynamic>>(
           future: _future,
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done) {
-              return const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(color: AD.astro)));
+              return const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(color: B.red)));
             }
             if (snap.hasError) return sellerErrorView(snap.error!, onRetry: _refresh, onNotApproved: widget.onNotApproved);
             final d = snap.data!;
             int n(String group, String key) => ((d[group] as Map?)?[key] as num?)?.toInt() ?? 0;
             final revenue = ((d['revenue'] as Map?)?['delivered_total'] as num?)?.toDouble() ?? 0;
+            final toShip = n('orders', 'to_fulfil'), pending = n('products', 'pending'), rejected = n('products', 'rejected');
             return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Wrap(spacing: 10, runSpacing: 10, children: [
-                  _tile('To ship', '${n('orders', 'to_fulfil')}', Icons.local_shipping_outlined),
-                  _tile('Total orders', '${n('orders', 'total')}', Icons.receipt_long_outlined),
-                  _tile('Live products', '${n('products', 'live')}', Icons.storefront_outlined),
-                  _tile('In review', '${n('products', 'pending')}', Icons.hourglass_top_rounded),
-                  if (n('products', 'rejected') > 0) _tile('Need changes', '${n('products', 'rejected')}', Icons.error_outline),
-                  _tile('Delivered sales', rupees(revenue), Icons.currency_rupee),
+                Row(children: [
+                  Expanded(child: _stat('To ship', '$toShip')),
+                  const SizedBox(width: 10),
+                  Expanded(child: _stat('Delivered sales', rupees(revenue))),
                 ]),
-                const SizedBox(height: 18),
-                AstroButton('Add a product', icon: Icons.add, onPressed: () async {
-                  final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const SellerProductForm()));
-                  if (saved == true) _refresh();
-                }),
                 const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () => widget.goTo(2),
-                  icon: const Icon(Icons.local_shipping_outlined, size: 18),
-                  label: Text(n('orders', 'to_fulfil') > 0 ? 'Ship ${n('orders', 'to_fulfil')} pending order(s)' : 'View orders',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AD.astro,
-                    side: const BorderSide(color: AD.border),
-                    minimumSize: const Size.fromHeight(46),
-                    shape: const StadiumBorder(),
+                Row(children: [
+                  Expanded(child: _stat('Live products', '${n('products', 'live')}')),
+                  const SizedBox(width: 10),
+                  Expanded(child: _stat('Total orders', '${n('orders', 'total')}')),
+                ]),
+                if (pending > 0) ...[
+                  const SizedBox(height: 12),
+                  AmNote('$pending product${pending == 1 ? ' is' : 's are'} waiting for approval.', icon: Icons.inventory_2_outlined),
+                ],
+                if (rejected > 0) ...[
+                  const SizedBox(height: 12),
+                  AmNote('$rejected product${rejected == 1 ? ' needs' : 's need'} changes. Open Products to fix ${rejected == 1 ? 'it' : 'them'}.',
+                      icon: Icons.error_outline, tone: AmTone.danger),
+                ],
+                const SizedBox(height: 18),
+                AmGroup(header: 'To do', children: [
+                  AmRow(
+                    icon: Icons.local_shipping_outlined,
+                    iconTone: toShip > 0 ? AmTone.warn : AmTone.neutral,
+                    title: toShip > 0 ? 'Ship $toShip pending order${toShip == 1 ? '' : 's'}' : 'View orders',
+                    subtitle: 'Pack, ship and deliver',
+                    trailing: toShip > 0 ? const AmBadge('Pack', tone: AmTone.warn) : null,
+                    onTap: () => widget.goTo(2),
                   ),
-                ),
+                  AmRow(
+                    icon: Icons.add,
+                    iconTone: AmTone.danger,
+                    title: 'Add a product',
+                    subtitle: 'Every product is reviewed before it goes live',
+                    onTap: () async {
+                      final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const SellerProductForm()));
+                      if (saved == true) _refresh();
+                    },
+                  ),
+                ]),
                 const SizedBox(height: 14),
                 const Text('New products and changes to name, price or photos are reviewed by our team before they appear in the shop. '
                     'Sales shown are the value of your delivered items; payouts are settled by Astromate.',
-                    style: TextStyle(fontSize: 12, color: AD.mutedFg, height: 1.4)),
+                    style: TextStyle(fontSize: 12, color: B.mute, height: 1.4)),
               ]),
             );
           },
@@ -254,27 +360,14 @@ class _DashboardState extends State<_Dashboard> {
     );
   }
 
-  Widget _tile(String label, String value, IconData icon) => Builder(
-        builder: (context) => Container(
-          width: (MediaQuery.of(context).size.width - 32 - 10) / 2, // two per row
-          padding: const EdgeInsets.all(14),
-          decoration: AD.card(radius: 16),
-          child: Row(children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(color: AD.muted, borderRadius: BorderRadius.circular(12)),
-              child: Icon(icon, color: AD.astro, size: 20),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AD.astro)),
-                Text(label, style: const TextStyle(fontSize: 12, color: AD.mutedFg)),
-              ]),
-            ),
-          ]),
-        ),
+  Widget _stat(String label, String value) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(fontSize: 12, color: B.mute)),
+          const SizedBox(height: 2),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: B.ink)),
+        ]),
       );
 }
 
@@ -287,79 +380,47 @@ class _SellerProfile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = user;
-    final status = u == null
-        ? ''
-        : u.isAdminVerified
-            ? 'Approved seller'
-            : u.verificationStatus == VerificationStatus.rejected
-                ? 'Changes requested'
-                : (u.isProfileComplete ? 'Under review' : 'Profile incomplete');
     Future<void> push(Widget w) async {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => w));
       await onChanged();
     }
 
     return ListView(padding: EdgeInsets.zero, children: [
-      SellerHeader(title: _shopName(u), subtitle: [if ((u?.name ?? '').isNotEmpty) u!.name, status].join(' · ')),
+      RoleHeader(
+        name: _shopName(u),
+        overline: [_overline(u), if ((u?.name ?? '').isNotEmpty) u!.name].join(' · '),
+        photo: u?.profilePicture,
+        trailing: u == null ? null : accountBadge(u),
+      ),
       Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          Container(
-            decoration: AD.card(radius: 18),
-            child: Column(children: [
-              _row(Icons.person_outline, 'My profile', 'Business, contact, address, bank & PAN', () => push(const ProfileScreen())),
-              if (u != null && !u.isAdminVerified) ...[
-                const Divider(height: 1, color: AC.line),
-                _row(Icons.checklist, 'Complete profile', 'Step-by-step setup for approval', () => push(const ProfileCompletionWizard())),
-              ],
-              const Divider(height: 1, color: AC.line),
-              _row(Icons.help_outline, 'Help & support', 'FAQs and contact', () => push(const HelpScreen())),
-            ]),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: OutlinedButton(
-              onPressed: () => _logout(context),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFB3261E),
-                side: const BorderSide(color: Color(0xFFEFC9C6)),
-                shape: const StadiumBorder(),
-              ),
-              child: const Text('Logout', style: TextStyle(fontWeight: FontWeight.w600)),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AmGroup(children: [
+            AmRow(icon: Icons.person_outline, iconTone: AmTone.danger, title: 'My profile', subtitle: 'Business, contact, address, bank & PAN',
+                onTap: () => push(const ProfileScreen())),
+            if (u != null && !u.isAdminVerified)
+              AmRow(icon: Icons.checklist, iconTone: AmTone.warn, title: 'Complete profile', subtitle: 'Step-by-step setup for approval',
+                  onTap: () => push(const ProfileCompletionWizard())),
+          ]),
+          const SizedBox(height: 14),
+          AmGroup(children: [
+            AmRow(icon: Icons.help_outline, title: 'Help & support', subtitle: 'Common answers and contact', onTap: () => push(const HelpScreen())),
+            AmRow(icon: Icons.logout, title: 'Log out', trailing: const SizedBox.shrink(), onTap: () => _logout(context)),
+          ]),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: () => confirmAndDeleteAccount(context),
+              child: const Text('Delete account', style: TextStyle(color: B.mute, fontSize: 13, decoration: TextDecoration.underline)),
             ),
           ),
-          TextButton(
-            onPressed: () => confirmAndDeleteAccount(context),
-            child: const Text('Delete account', style: TextStyle(color: AC.mute, fontSize: 13, decoration: TextDecoration.underline)),
-          ),
-          const SizedBox(height: 90),
         ]),
       ),
     ]);
   }
 
-  Widget _row(IconData icon, String title, String sub, VoidCallback onTap) => ListTile(
-        onTap: onTap,
-        leading: Icon(icon, color: AD.astro),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, color: AD.ink)),
-        subtitle: Text(sub, style: const TextStyle(fontSize: 12, color: AD.mutedFg)),
-        trailing: const Icon(Icons.chevron_right, color: AD.mutedFg),
-      );
-
   Future<void> _logout(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text('You can log in again to come back.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Logout', style: TextStyle(color: Color(0xFFB3261E)))),
-        ],
-      ),
-    );
+    final ok = await amConfirm(context, title: 'Log out?', message: 'You can log in again to come back.', confirm: 'Log out', icon: Icons.logout);
     if (ok != true) return;
     await getIt<AuthService>().signOut();
     if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/onboarding', (r) => false);

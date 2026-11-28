@@ -1,13 +1,16 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../common/utils/photo_crop.dart';
 import 'package:intl/intl.dart';
-import '../../common/design/account_widgets.dart';
+import '../../common/design/am_widgets.dart';
 import '../../common/design/astro_design.dart';
+import '../../common/design/brand.dart';
 import '../../common/widgets/google_places_address_field.dart';
 import '../../common/utils/error_handler.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
+import 'edit_birth_info.dart' show showBirthDateSheet, showBirthTimeSheet;
 
 /// Customer "Edit Profile" in the client design (Lovable profile "edit" sheet): one form for
 /// photo, name, gender and birth details. Mobile/email are shown read-only (they are login identities).
@@ -59,40 +62,35 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Wrap(children: [
-          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take photo'), onTap: () => Navigator.pop(c, ImageSource.camera)),
-          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(c, ImageSource.gallery)),
-        ]),
-      ),
+    final source = await showAmSheet<ImageSource>(
+      context,
+      title: 'Profile photo',
+      child: (c) => AmGroup(children: [
+        AmRow(icon: Icons.photo_camera_outlined, title: 'Take photo', onTap: () => Navigator.pop(c, ImageSource.camera)),
+        AmRow(icon: Icons.photo_library_outlined, title: 'Choose from gallery', onTap: () => Navigator.pop(c, ImageSource.gallery)),
+      ]),
     );
     if (source == null) return;
     try {
-      final img = await ImagePicker().pickImage(source: source, maxWidth: 1024, imageQuality: 85);
-      if (img != null) setState(() => _photo = img);
+      final img = await ImagePicker().pickImage(source: source, maxWidth: 2048, imageQuality: 90);
+      final cropped = img == null ? null : await cropProfilePhoto(img.path); // square crop with zoom
+      if (cropped != null) setState(() => _photo = XFile(cropped));
     } catch (e) {
       if (mounted) _toast('Could not open the ${source == ImageSource.camera ? 'camera' : 'photo library'}');
     }
   }
 
   Future<void> _pickDate() async {
-    final d = await showDatePicker(
-      context: context,
-      initialDate: _dob ?? DateTime(2000, 1, 1),
-      firstDate: DateTime(1900),
-      lastDate: DateTime.now(),
-    );
+    final d = await showBirthDateSheet(context, initial: _dob);
     if (d != null) setState(() => _dob = d);
   }
 
   Future<void> _pickTime() async {
-    final t = await showTimePicker(context: context, initialTime: _tob ?? const TimeOfDay(hour: 6, minute: 0));
+    final t = await showBirthTimeSheet(context, initial: _tob);
     if (t != null) setState(() => _tob = t);
   }
 
-  void _toast(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), behavior: SnackBarBehavior.floating));
+  void _toast(String m) => showAmToast(context, m);
 
   Future<void> _save() async {
     if (_name.text.trim().length < 2) return _toast('Please enter your full name');
@@ -126,77 +124,79 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
     final ImageProvider? avatar = _photo != null
         ? FileImage(File(_photo!.path))
         : (current != null && current.isNotEmpty ? NetworkImage(current) : null);
-    Widget readOnly(String v) => TextField(
+    Widget field(String label, String v, {String? helper, Widget? prefix}) => AmField(
+          label: label,
           controller: TextEditingController(text: v.isEmpty ? '—' : v),
-          enabled: false,
-          style: const TextStyle(color: AC.mute, fontSize: 14),
-          decoration: AC.input().copyWith(fillColor: AC.sheet),
+          locked: true,
+          helper: helper,
+          prefix: prefix,
         );
-    Widget picker(String text, bool empty, VoidCallback onTap, IconData icon) => InkWell(
+    Widget picker(String label, String? text, VoidCallback onTap, IconData icon) => AmField(
+          label: label,
+          controller: TextEditingController(text: text ?? ''),
+          hint: 'Select',
+          readOnly: true,
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: InputDecorator(
-            decoration: AC.input(suffix: Icon(icon, size: 18, color: AC.mute)),
-            child: Text(text, style: TextStyle(fontSize: 14, color: empty ? AC.mute : AC.ink)),
-          ),
+          suffix: Icon(icon, size: 18, color: B.faint),
         );
+    const gap = SizedBox(height: 14);
 
-    return AccountScaffold(title: 'Profile', children: [
-      AccountPanel(children: [
-        Row(children: [
-          CircleAvatar(
-            radius: 34,
-            backgroundColor: AD.muted,
-            backgroundImage: avatar,
-            child: avatar == null ? DesignImage(_gender == 'female' ? 'female' : 'male', width: 68, height: 68) : null,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Profile photo', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AC.accent)),
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                onPressed: _pickPhoto,
-                icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                label: Text(_photo == null ? 'Change photo' : 'Photo selected'),
-                style: OutlinedButton.styleFrom(foregroundColor: AC.accent, side: const BorderSide(color: AC.line)),
-              ),
-            ]),
-          ),
-        ]),
-        AccountField(
-          label: 'Full name',
-          child: TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: AC.input(hint: 'Your name')),
-        ),
-        AccountField(
-          label: 'Mobile number',
-          hint: 'To change your mobile number, please contact support.',
-          child: readOnly(u?.phone ?? ''),
-        ),
-        AccountField(
-          label: 'Gender',
-          child: AccountSegments(
-            options: const ['male', 'female', 'other'],
-            labels: const ['Male', 'Female', 'Other'],
-            value: _gender,
-            onChanged: (v) => setState(() => _gender = v),
+    return Scaffold(
+      backgroundColor: B.bg,
+      appBar: AppBar(title: const Text('Edit profile')),
+      bottomNavigationBar: AmDock(children: [AmButton('Save changes', loading: _saving, onPressed: _save)]),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+        Center(
+          child: Semantics(
+            button: true,
+            label: 'Change profile photo',
+            child: GestureDetector(
+              onTap: _pickPhoto,
+              child: Stack(clipBehavior: Clip.none, children: [
+                CircleAvatar(
+                  radius: 44,
+                  backgroundColor: B.yellow100,
+                  backgroundImage: avatar,
+                  child: avatar == null ? ClipOval(child: DesignImage(_gender == 'female' ? 'female' : 'male', width: 88, height: 88)) : null,
+                ),
+                Positioned(
+                  right: -2,
+                  bottom: -2,
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(color: B.ink, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2)),
+                    child: const Icon(Icons.photo_camera_outlined, size: 15, color: Colors.white),
+                  ),
+                ),
+              ]),
+            ),
           ),
         ),
-        AccountField(
-          label: 'Date of birth',
-          child: picker(_dob == null ? 'DD/MM/YYYY' : DateFormat('dd/MM/yyyy').format(_dob!), _dob == null, _pickDate, Icons.calendar_today_outlined),
+        const SizedBox(height: 20),
+        AmField(label: 'Full name', controller: _name, hint: 'Your name', textCapitalization: TextCapitalization.words),
+        gap,
+        field('Email', u?.email ?? '', helper: 'Your login email. Contact support to change it.'),
+        gap,
+        field('Mobile number', u?.phone ?? '',
+            prefix: AmPrefixText(u?.countryCode ?? '+91'), helper: 'Your login number. Contact support to change it.'),
+        gap,
+        AmSegmented<String?>(
+          options: const [('male', 'Male'), ('female', 'Female'), ('other', 'Other')],
+          value: _gender,
+          onChanged: (v) => setState(() => _gender = v),
         ),
-        AccountField(
-          label: 'Birth time',
-          child: picker(_tob == null ? '--:--' : _tob!.format(context), _tob == null, _pickTime, Icons.schedule),
+        const SizedBox(height: 20),
+        picker('Date of birth', _dob == null ? null : DateFormat('d MMM yyyy').format(_dob!), _pickDate, Icons.calendar_today_outlined),
+        gap,
+        picker('Time of birth', _tob?.format(context), _pickTime, Icons.schedule),
+        gap,
+        const Padding(
+          padding: EdgeInsets.only(left: 2, bottom: 6),
+          child: Text('Place of birth', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
         ),
-        AccountField(
-          label: 'Birth place',
-          child: GooglePlacesAddressField(addressController: _place, label: '', hint: 'e.g. Ranchi, Jharkhand', restrictToCountry: false),
-        ),
-        AccountField(label: 'Email / Login ID', child: readOnly(u?.email ?? '')),
-        AccountPrimaryButton('Update Profile', onPressed: _save, busy: _saving),
+        GooglePlacesAddressField(addressController: _place, label: '', hint: 'e.g. Ranchi, Jharkhand', restrictToCountry: false),
       ]),
-    ]);
+    );
   }
 }

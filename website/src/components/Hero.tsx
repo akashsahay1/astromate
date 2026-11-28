@@ -2,6 +2,7 @@ import { Sparkles, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useT } from "@/hooks/useLang";
+import { useLiveStats } from "@/hooks/useAstrologers";
 
 import astro1 from "@/assets/astro-1.webp";
 import astro3 from "@/assets/astro-3.webp";
@@ -17,22 +18,19 @@ const heroImages = [
   { src: astro5, alt: "महिला ज्योतिषी – कुंडली विशेषज्ञ", altEn: "Female astrologer – Kundli expert" },
 ];
 
-// दिन के अनुसार ऑनलाइन ज्योतिषी संख्या (रवि→शनि)
-const DAY_COUNTS = ["856+", "356+", "522+", "412+", "298+", "651+", "575+"];
-
-const stats = [
-  { value: "09", label: "भाषाओं+", labelEn: "Languages+" },
-  { value: "100%", label: "Private consultation", labelEn: "Private consultation" },
-  { value: "100+", label: "विशेषज्ञ ज्योतिषी", labelEn: "Expert astrologers" },
-  { value: "4.9★", label: "रेटिंग", labelEn: "Rating" },
-];
 
 
 const Hero = () => {
   const navigate = useNavigate();
   const t = useT();
   const [active, setActive] = useState(0);
-  const onlineCount = DAY_COUNTS[new Date().getDay()];
+  const live = useLiveStats();
+  const stats = [
+    { value: "09", label: "भाषाओं+", labelEn: "Languages+" },
+    { value: "100%", label: "Private consultation", labelEn: "Private consultation" },
+    ...(live.total ? [{ value: String(live.total), label: "प्रमाणित ज्योतिषी", labelEn: "Verified astrologers" }] : []),
+    ...(live.rating ? [{ value: `${live.rating.toFixed(1)}★`, label: "रेटिंग", labelEn: "Rating" }] : []),
+  ];
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -50,16 +48,16 @@ const Hero = () => {
           {/* Left content */}
           <div className="py-10 lg:py-16 text-center lg:text-left">
             {/* Live astrologers online */}
-            <div className="flex items-center justify-center lg:justify-start">
+            {live.online > 0 && <div className="flex items-center justify-center lg:justify-start">
 
               <span className="inline-flex items-center gap-2 rounded-full border border-[hsl(142_71%_45%/0.3)] bg-[hsl(142_71%_45%/0.08)] px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-[hsl(142_71%_30%)]">
                 <span className="relative flex h-2.5 w-2.5">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[hsl(142_71%_45%)] opacity-75" />
                   <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[hsl(142_71%_45%)]" />
                 </span>
-                {onlineCount} Top Rated astrologers online now
+                {live.online} {t(live.online === 1 ? "astrologer online now" : "astrologers online now", "ज्योतिषी अभी ऑनलाइन")}
               </span>
-            </div>
+            </div>}
 
 
             {/* Heading */}
@@ -100,7 +98,7 @@ const Hero = () => {
             </div>
 
             {/* Stats */}
-            <div className="mt-10 grid grid-cols-4 gap-3 max-w-lg mx-auto lg:mx-0">
+            <div className="mt-10 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-lg mx-auto lg:mx-0">
               {stats.map((s) => (
                 <div key={s.label} className="text-center lg:text-left">
                   <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-primary">

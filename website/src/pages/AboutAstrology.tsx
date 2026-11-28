@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { useAstrologyArticles } from "@/hooks/useSupabaseData";
+import { useAstrologyArticles, type AstrologyArticle } from "@/hooks/useSupabaseData";
 import { ArrowLeft, Sparkles, ArrowRight, Check } from "lucide-react";
 import { usePick, useT } from "@/hooks/useLang";
 
@@ -9,7 +9,7 @@ const AboutAstrology = () => {
   const { data, loading } = useAstrologyArticles();
   const tr = useT();
   const pick = usePick();
-  const [selected, setSelected] = useState<any>(null);
+  const [selected, setSelected] = useState<AstrologyArticle | null>(null);
 
   if (selected) {
     const a = selected;
@@ -30,7 +30,7 @@ const AboutAstrology = () => {
 
           {pick(a, "section_a") && <h2 className="mt-8 text-xl font-semibold text-foreground">{pick(a, "section_a")}</h2>}
           <div className="mt-4 grid sm:grid-cols-2 gap-4">
-            {(pick(a, "grid_cards") || []).map((c: any, i: number) => (
+            {(pick(a, "grid_cards") || []).map((c, i) => (
               <div key={i} className="rounded-xl border border-border bg-card p-5">
                 <h3 className="font-semibold text-foreground">{c.title}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">{c.desc}</p>
@@ -40,7 +40,7 @@ const AboutAstrology = () => {
 
           {pick(a, "section_b") && <h2 className="mt-8 text-xl font-semibold text-foreground">{pick(a, "section_b")}</h2>}
           <div className="mt-4 space-y-3">
-            {(pick(a, "spreads") || []).map((s: any, i: number) => (
+            {(pick(a, "spreads") || []).map((s, i) => (
               <div key={i} className="rounded-xl border border-border bg-card p-5 flex gap-4">
                 <div className="h-8 w-8 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold">{i + 1}</div>
                 <div>

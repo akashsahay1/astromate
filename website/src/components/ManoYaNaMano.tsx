@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { fetchSite } from "@/hooks/useSupabaseData";
+import { fetchSite, type BeliefPoint as Point, type ManoBelief } from "@/hooks/useSupabaseData";
 import { usePick, useT } from "@/hooks/useLang";
 
-type Point = { heading: string; text: string };
 type Belief = { id?: string; title: string; title_en?: string; points: Point[]; points_en?: Point[] };
 
 const FALLBACK: Belief[] = [
@@ -29,9 +28,9 @@ const ManoYaNaMano = () => {
 
   useEffect(() => {
     (async () => {
-      const data = await fetchSite<any[]>("mano_beliefs").catch(() => null);
+      const data = await fetchSite<ManoBelief[]>("mano_beliefs").catch(() => null);
       if (data && data.length) {
-        setBeliefs(data.map((r: any) => ({ id: r.id, title: r.title, title_en: r.title_en, points: (r.points as Point[]) || [], points_en: r.points_en as Point[] | undefined })));
+        setBeliefs(data.map((r) => ({ id: r.id, title: r.title, title_en: r.title_en, points: r.points || [], points_en: r.points_en })));
       }
     })();
   }, []);

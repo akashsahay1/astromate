@@ -1,9 +1,10 @@
 import '../profile/profile_completion_wizard.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../common/themes/app_colors.dart';
 import '../../common/design/astro_design.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import 'customer_home_view.dart';
 import 'customer_profile_view.dart';
 import '../../common/widgets/delete_account.dart';
@@ -19,18 +20,16 @@ import '../tools/lucky_mobile_number.dart';
 import '../../models/booking.dart' show PujaService;
 import '../../models/site_content.dart';
 import '../../services/api/bookings_api_service.dart';
-import '../../common/themes/text_styles.dart';
-import '../../common/constants/dimensions.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/api/user_api_service.dart';
+import '../../services/api/products_api_service.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/service_locator.dart';
 import '../../models/user.dart' as app_user;
 import '../../models/astrologer.dart';
 import '../../models/product.dart';
 import '../../models/enums.dart';
 import '../../config/config.dart';
-import '../../common/widgets/astrologer_call_card.dart';
-import '../../common/widgets/product_card.dart';
 import '../profile/profile.dart';
 import '../astrologer/astrologer_details.dart';
 import '../astrologer/astrologers_call.dart';
@@ -95,22 +94,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   bool _isLoading = true;
   bool _isLoadingAstrologers = true;
-  bool _isLoadingProducts = true;
   int _selectedBottomNavIndex = 0;
-
-  // Carousel state
-  late PageController _carouselController;
-  int _currentCarouselIndex = 0;
-  final List<String> _carouselImages = [
-    'assets/images/slide1.png',
-    'assets/images/slide2.png',
-    'assets/images/slide3.png',
-    'assets/images/slide4.png',
-  ];
-
-  // Infinite scroll setup
-  final int _infinitePageCount = 10000;
-  late int _initialPage;
 
   // Track if IncomingCallScreen is showing (to prevent CallKit race condition)
   bool _isIncomingCallScreenShowing = false;
@@ -145,13 +129,11 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
     // Listen to cart changes to update cart icon badge
     _cartService.addListener(_onCartChanged);
+    _walletService.addListener(_onWalletChanged);
 
     // Initialize notifications
     _initializeNotifications();
 
-    // Initialize carousel with infinite scroll
-    _initialPage = (_infinitePageCount / 2).floor();
-    _carouselController = PageController(initialPage: _initialPage);
 
     _loadData();
   }
@@ -170,10 +152,10 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     _chatRejectedSubscription?.cancel();
 
     _cartService.removeListener(_onCartChanged);
+    _walletService.removeListener(_onWalletChanged);
     _socketService.off('chat_initiated');
     _socketService.off('chat_error');
     _socketService.disconnect();
-    _carouselController.dispose();
     super.dispose();
   }
 
@@ -337,7 +319,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         _isLoading = false;
         _isLoadingDashboard = false;
         _isLoadingAstrologers = false;
-        _isLoadingProducts = false;
       });
     }
   }
@@ -397,58 +378,13 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   /// Show simple profile complete success popup
   void _showProfileCompletePopup() {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) {
-        return Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.check_circle,
-                  color: AppColors.success,
-                  size: 56,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Profile complete!',
-                  style: AppTextStyles.heading4.copyWith(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'You\'re all set to explore',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(
-                      'Close',
-                      style: AppTextStyles.bodyLarge.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    showAmDialog(
+      context,
+      icon: Icons.check_rounded,
+      tone: AmTone.success,
+      title: 'Profile complete',
+      message: "You're all set to explore.",
+      primary: 'Close',
     );
   }
 
@@ -515,12 +451,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       debugPrint('❌ Call rejected from stream: $data');
       if (mounted) {
         final reason = data['reason'] ?? 'Call rejected';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Call rejected: $reason'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Call rejected: $reason', tone: AmTone.danger);
       }
     });
 
@@ -557,13 +488,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(context).clearSnackBars();
 
         final astrologerName = data['astrologerName'] ?? 'The astrologer';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$astrologerName declined your chat request'),
-            backgroundColor: AppColors.error,
-            duration: const Duration(seconds: 4),
-          ),
-        );
+        showAmToast(context, '$astrologerName declined your chat request', tone: AmTone.danger, duration: const Duration(seconds: 4));
       }
     });
 
@@ -581,23 +506,10 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
         if (status == 'ringing' || status == 'pending') {
           // New chat request - waiting for astrologer to accept
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Waiting for $astrologerName to accept...'),
-              backgroundColor: AppColors.info,
-              duration: const Duration(seconds: 30),
-            ),
-          );
+          showAmToast(context, 'Waiting for $astrologerName to accept…', tone: AmTone.warn, duration: const Duration(seconds: 30));
         } else if (status == 'active' && sessionId != null) {
           // Session already exists and is active - navigate directly to chat
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Resuming existing chat session...'),
-              backgroundColor: Colors.green,
-              duration: Duration(seconds: 2),
-            ),
-          );
+          showAmToast(context, 'Resuming your chat…', tone: AmTone.success, duration: const Duration(seconds: 2));
           _navigateToChatScreen(sessionId, chatData);
         }
       }
@@ -608,12 +520,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       debugPrint('❌ Chat error: $data');
       if (data is Map && mounted) {
         final error = data['error'] ?? 'Failed to start chat';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString()),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, error.toString(), tone: AmTone.danger);
       }
     });
   }
@@ -741,9 +648,11 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadFeaturedAstrologers() async {
     try {
+      // All verified astrologers; the server puts the admin's one featured astrologer first (Home's big card)
       final astrologersData = await _userApiService.getAvailableAstrologers(
         limit: 20,
         onlineOnly: false,
+        featuredOnly: false,
       );
 
       final astrologersList = astrologersData['astrologers'] as List<dynamic>;
@@ -785,13 +694,8 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
       setState(() {
         _featuredProducts = products;
-        _isLoadingProducts = false;
       });
-    } catch (e) {
-      setState(() {
-        _isLoadingProducts = false;
-      });
-    }
+    } catch (_) {}
   }
 
   @override
@@ -838,7 +742,8 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // Client design (customer_home_view.dart); behaviour stays in this State
     return CustomerHomeView(
       userName: _currentUser?.name ?? 'there',
-      walletBalance: _walletService.currentBalance > 0 ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
+      userImage: (_authService.currentUser ?? _currentUser)?.profilePicture, // live: picks up a photo changed in Profile
+      walletBalance: _walletService.loaded ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
       astrologers: _featuredAstrologers,
       products: _featuredProducts,
       plans: _plans,
@@ -852,7 +757,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       onOpenAstrologer: _navigateToAstrologerDetails,
       onCallList: () => setState(() => _selectedBottomNavIndex = 1),
       onChatList: () => setState(() => _selectedBottomNavIndex = 2),
-      onWallet: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
+      onWallet: () => _openWallet(),
+      onAddMoney: () => _openWallet(addMoney: true),
+      onBannerTap: _openBannerTarget,
       onStore: _viewAllProducts,
       onCart: _openCart,
       onProfile: () => setState(() => _selectedBottomNavIndex = 4),
@@ -861,625 +768,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       onProduct: _viewProduct,
       onTool: _openTool,
       onPuja: (type) => Navigator.push(context, MaterialPageRoute(builder: (_) => PujaServicesScreen(initialType: type))),
-    );
-  }
-
-  PreferredSizeWidget _buildNewAppBar() {
-    return AppBar(
-      backgroundColor: AppColors.primary,
-      elevation: 0,
-      leading: Builder(
-        builder: (context) => IconButton(tooltip: 'Menu', 
-          icon: const Icon(Icons.menu, color: AppColors.white),
-          onPressed: () => Scaffold.of(context).openDrawer(),
-        ),
-      ),
-      title: Text(
-        'Astromate',
-        style: AppTextStyles.heading4.copyWith(color: AppColors.white),
-      ),
-      centerTitle: false,
-      actions: [
-        // Cart icon with badge
-        GestureDetector(
-          onTap: () {
-            debugPrint(
-              '🛒 Cart area tapped on home screen - navigating to cart',
-            );
-            _openCart();
-          },
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              IconButton(tooltip: 'Cart', 
-                icon: const Icon(
-                  Icons.shopping_cart_outlined,
-                  color: AppColors.white,
-                ),
-                onPressed: () {
-                  debugPrint('🛒 Cart icon button tapped on home screen');
-                  _openCart();
-                },
-              ),
-              if (_cartService.totalItems > 0)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: AppColors.error,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Center(
-                        child: Text(
-                          '${_cartService.totalItems}',
-                          style: const TextStyle(
-                            color: AppColors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        IconButton(tooltip: 'Wallet', 
-          icon: const Icon(
-            Icons.account_balance_wallet,
-            color: AppColors.white,
-          ),
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const WalletScreen()),
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDrawer() {
-    return Drawer(
-      child: Column(
-        children: [
-          Container(
-            alignment: Alignment.center,
-            width: double.infinity,
-            height: 260,
-            decoration: const BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.zero,
-            ),
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Profile Picture with Google Image
-                    Container(
-                      width: 70,
-                      height: 70,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.white, width: 2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: ClipOval(child: _buildProfileImage()),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // User Name
-                    Text(
-                      _currentUser?.name ?? 'User',
-                      style: AppTextStyles.heading5.copyWith(
-                        color: AppColors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-
-                    const SizedBox(height: 4),
-
-                    // User Email or Phone (prefer email if available)
-                    Text(
-                      _currentUser?.email?.isNotEmpty == true
-                        ? _currentUser!.email!
-                        : (_currentUser?.phone ?? ''),
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.white.withValues(alpha: 0.9),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.home),
-            title: const Text('Home', style: TextStyle(fontSize: 14.0)),
-            onTap: () {
-              Navigator.pop(context);
-              setState(() {
-                _selectedBottomNavIndex = 0;
-              });
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.person),
-            title: const Text('Profile', style: TextStyle(fontSize: 14.0)),
-            onTap: () {
-              Navigator.pop(context);
-              setState(() {
-                _selectedBottomNavIndex = 4; // Profile is index 4 for customers
-              });
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.account_balance_wallet),
-            title: const Text('Wallet', style: TextStyle(fontSize: 14.0)),
-            onTap: () {
-              Navigator.pop(context);
-              setState(() {
-                _selectedBottomNavIndex = 3; // Wallet is index 3 for customers
-              });
-            },
-          ),
-          // Only show My Orders for customers (not astrologers)
-          if (_currentUser?.isCustomer == true)
-            ListTile(
-              leading: const Icon(Icons.shopping_bag),
-              title: const Text('My Orders', style: TextStyle(fontSize: 14.0)),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const OrdersListScreen(),
-                  ),
-                );
-              },
-            ),
-          ListTile(
-            leading: const Icon(Icons.history),
-            title: const Text('History', style: TextStyle(fontSize: 14.0)),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const HistoryScreen()),
-              );
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.help),
-            title: const Text('Help', style: TextStyle(fontSize: 14.0)),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const HelpScreen()),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWelcomeCard() {
-    final greeting = _getGreeting();
-    final firstName = _currentUser?.name.split(' ').first ?? 'User';
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        Dimensions.paddingMd,
-        Dimensions.paddingLg,
-        Dimensions.paddingMd,
-        0,
-      ),
-      padding: const EdgeInsets.all(Dimensions.paddingLg),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.8)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(Dimensions.radiusLg),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  greeting,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.white.withValues(alpha: 0.9),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Welcome, $firstName!',
-                  style: AppTextStyles.heading5.copyWith(
-                    color: AppColors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Discover your destiny with expert astrologers',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.white.withValues(alpha: 0.8),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.white.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.star, color: AppColors.white, size: 32),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _getGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) {
-      return 'Good Morning';
-    } else if (hour < 17) {
-      return 'Good Afternoon';
-    } else {
-      return 'Good Evening';
-    }
-  }
-
-  Widget _buildImageCarousel() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        Dimensions.paddingMd,
-        Dimensions.paddingLg,
-        Dimensions.paddingMd,
-        Dimensions.paddingLg,
-      ),
-      child: Column(
-        children: [
-          // Carousel
-          SizedBox(
-            height: 150,
-            child: PageView.builder(
-              controller: _carouselController,
-              onPageChanged: (index) {
-                setState(() {
-                  _currentCarouselIndex = index % _carouselImages.length;
-                });
-              },
-              itemCount: _infinitePageCount,
-              itemBuilder: (context, index) {
-                final imageIndex = index % _carouselImages.length;
-                return Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(Dimensions.radiusLg),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.white.withValues(alpha: 0.1),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(Dimensions.radiusLg),
-                    child: Image.asset(
-                      _carouselImages[imageIndex],
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: Dimensions.spacingMd),
-
-          // Pagination dots
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: _carouselImages.asMap().entries.map((entry) {
-              int index = entry.key;
-              return GestureDetector(
-                onTap: () {
-                  final currentPage =
-                      _carouselController.page?.round() ?? _initialPage;
-                  final currentImageIndex =
-                      currentPage % _carouselImages.length;
-                  final targetPage = currentPage + (index - currentImageIndex);
-
-                  _carouselController.animateToPage(
-                    targetPage,
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.ease,
-                  );
-                },
-                child: Container(
-                  width: _currentCarouselIndex == index ? 12 : 8,
-                  height: _currentCarouselIndex == index ? 12 : 8,
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _currentCarouselIndex == index
-                        ? AppColors.primary
-                        : AppColors.primary.withValues(alpha: 0.3),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFeaturedAstrologers() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Dimensions.paddingMd),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Featured Astrologers',
-                style: AppTextStyles.heading5.copyWith(
-                  color: AppColors.textPrimaryLight,
-                ),
-              ),
-              TextButton(
-                onPressed: _viewAllAstrologers,
-                child: Text(
-                  'View All',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: Dimensions.spacingMd),
-        _isLoadingAstrologers
-            ? const Padding(
-                padding: EdgeInsets.all(Dimensions.paddingLg),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : _featuredAstrologers.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(Dimensions.paddingLg),
-                child: Center(
-                  child: Text(
-                    'No astrologers available at the moment',
-                    style: TextStyle(color: AppColors.textSecondaryLight),
-                  ),
-                ),
-              )
-            : ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Dimensions.paddingMd,
-                ),
-                itemCount: _featuredAstrologers.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(height: Dimensions.spacingMd),
-                itemBuilder: (context, index) => AstrologerCallCard(
-                  astrologer: _featuredAstrologers[index],
-                  onTap: () =>
-                      _navigateToAstrologerDetails(_featuredAstrologers[index]),
-                  onStartCall: () =>
-                      _startCallWithAstrologer(_featuredAstrologers[index]),
-                ),
-              ),
-      ],
-    );
-  }
-
-  Widget _buildFeaturedProducts() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Dimensions.paddingMd),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Featured Products',
-                style: AppTextStyles.heading5.copyWith(
-                  color: AppColors.textPrimaryLight,
-                ),
-              ),
-              TextButton(
-                onPressed: _viewAllProducts,
-                child: Text(
-                  'View All',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: Dimensions.spacingMd),
-        _isLoadingProducts
-            ? const Padding(
-                padding: EdgeInsets.all(Dimensions.paddingLg),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : _featuredProducts.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(Dimensions.paddingLg),
-                child: Center(
-                  child: Text(
-                    'No products available at the moment',
-                    style: TextStyle(color: AppColors.textSecondaryLight),
-                  ),
-                ),
-              )
-            : SizedBox(
-                height: 310,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: Dimensions.paddingMd,
-                  ),
-                  itemCount: _featuredProducts.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(width: Dimensions.spacingMd),
-                  itemBuilder: (context, index) => SizedBox(
-                    width: 200,
-                    child: ProductCard(
-                      product: _featuredProducts[index],
-                      onTap: () => _viewProduct(_featuredProducts[index]),
-                      isGridView: true,
-                      isHorizontalScroll: true,
-                    ),
-                  ),
-                ),
-              ),
-      ],
-    );
-  }
-
-  Widget _buildHoroscopeSection() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Dimensions.paddingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Daily Horoscope',
-                style: AppTextStyles.heading5.copyWith(
-                  color: AppColors.textPrimaryLight,
-                ),
-              ),
-              TextButton(
-                onPressed: _viewFullHoroscope,
-                child: Text(
-                  'View All',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Dimensions.spacingMd),
-          Container(
-            padding: const EdgeInsets.all(Dimensions.paddingLg),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  AppColors.warning.withValues(alpha: 0.1),
-                  AppColors.primary.withValues(alpha: 0.1),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(Dimensions.radiusMd),
-              border: Border.all(color: AppColors.borderLight),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(Dimensions.paddingSm),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.2),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.star_outline,
-                        color: AppColors.primary,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: Dimensions.spacingMd),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Today\'s Fortune',
-                          style: AppTextStyles.bodyLarge.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimaryLight,
-                          ),
-                        ),
-                        Text(
-                          'Aries - ${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}',
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: AppColors.textSecondaryLight,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Dimensions.spacingMd),
-                Text(
-                  'Today brings opportunities for growth and positive changes. Trust your intuition and take calculated risks.',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textPrimaryLight,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1497,14 +785,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             // Show "Return to Call" button when there's an active call
             return FloatingActionButton.extended(
               onPressed: _returnToActiveCall,
-              icon: const Icon(Icons.phone, color: AppColors.white),
-              label: Text(
-                'Return to Call',
-                style: AppTextStyles.buttonMedium.copyWith(
-                  color: AppColors.white,
-                ),
-              ),
-              backgroundColor: AppColors.success,
+              icon: const Icon(Icons.phone, color: Colors.white),
+              label: Text('Return to Call', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              backgroundColor: B.success,
             );
           } else {
             // Show "Call History" button when no active call
@@ -1517,14 +800,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                   ),
                 ); // Index 1 = Calls tab
               },
-              icon: const Icon(Icons.history, color: AppColors.white),
-              label: Text(
-                'Call History',
-                style: AppTextStyles.buttonMedium.copyWith(
-                  color: AppColors.white,
-                ),
-              ),
-              backgroundColor: AppColors.primary,
+              icon: const Icon(Icons.history, color: Colors.white),
+              label: Text('Call History', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              backgroundColor: B.red,
             );
           }
         },
@@ -1546,14 +824,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             // Show "Return to Call" button when there's an active call
             return FloatingActionButton.extended(
               onPressed: _returnToActiveCall,
-              icon: const Icon(Icons.phone, color: AppColors.white),
-              label: Text(
-                'Return to Call',
-                style: AppTextStyles.buttonMedium.copyWith(
-                  color: AppColors.white,
-                ),
-              ),
-              backgroundColor: AppColors.success,
+              icon: const Icon(Icons.phone, color: Colors.white),
+              label: Text('Return to Call', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              backgroundColor: B.success,
             );
           } else {
             // Show "My Chats" button when no active call
@@ -1566,17 +839,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                   ),
                 ); // Index 2 = Chats tab
               },
-              icon: const Icon(
-                Icons.chat_bubble_outline,
-                color: AppColors.white,
-              ),
-              label: Text(
-                'My Chats',
-                style: AppTextStyles.buttonMedium.copyWith(
-                  color: AppColors.white,
-                ),
-              ),
-              backgroundColor: AppColors.primary,
+              icon: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+              label: Text('My Chats', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              backgroundColor: B.red,
             );
           }
         },
@@ -1587,7 +852,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   Widget _buildCustomerProfile() {
     return CustomerProfileView(
       user: _currentUser,
-      walletBalance: _walletService.currentBalance > 0 ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
+      walletBalance: _walletService.loaded ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
       onAddFund: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
       onEditProfile: () async {
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerEditProfileScreen()));
@@ -1599,283 +864,93 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       onDeleteAccount: () => confirmAndDeleteAccount(context),
       onLogout: () async {
         // Design: confirm before logging out
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: const Text('Log out?'),
-            content: const Text('You can log in again to come back.'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Logout', style: TextStyle(color: Color(0xFFB3261E)))),
-            ],
-          ),
-        );
-        if (ok == true) _handleLogout();
+        final ok = await amConfirm(context, title: 'Log out?', message: 'You can log in again to come back.', confirm: 'Log out', icon: Icons.logout_rounded);
+        if (ok) _handleLogout();
       },
     );
   }
 
+  /// Astrologer Profile tab: summary card + grouped actions.
   Widget _buildProfileScreen() {
+    Future<void> editProfile() async {
+      await Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
+      // Always refresh user data when returning from profile screen
+      if (mounted) await refreshUserData();
+    }
+
+    final contact = _currentUser?.email?.isNotEmpty == true ? _currentUser!.email! : (_currentUser?.phone ?? '');
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Profile',
-          style: AppTextStyles.heading4.copyWith(color: AppColors.white),
-        ),
-        backgroundColor: AppColors.primary,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(tooltip: 'Edit profile', 
-            icon: const Icon(Icons.edit, color: AppColors.white),
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const ProfileScreen()),
-              );
-              // Always refresh user data when returning from profile screen
-              if (mounted) {
-                await refreshUserData();
-              }
-            },
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              // Profile Summary Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.black.withValues(alpha: 0.08),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
+      backgroundColor: B.bg,
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            const Text('Profile', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: B.ink)),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+              child: Row(
+                children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
+                    child: ClipOval(child: _buildProfileImage()),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_currentUser?.name ?? 'User',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                        if (contact.isNotEmpty)
+                          Text(contact, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.mute)),
+                        if (_currentUser?.createdAt != null) ...[
+                          const SizedBox(height: 6),
+                          AmBadge('Member for ${DateTime.now().difference(_currentUser!.createdAt).inDays} days', tone: AmTone.warn),
+                        ],
+                      ],
                     ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    // Profile Image
-                    Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.primary, width: 3),
-                      ),
-                      child: ClipOval(child: _buildProfileImage()),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      _currentUser?.name ?? 'User',
-                      style: AppTextStyles.heading5.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimaryLight,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    // User Email or Phone (prefer email if available)
-                    Text(
-                      _currentUser?.email?.isNotEmpty == true
-                        ? _currentUser!.email!
-                        : (_currentUser?.phone ?? ''),
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: AppColors.textSecondaryLight,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildProfileStat(
-                      'Member Since',
-                      _currentUser?.createdAt != null
-                          ? '${DateTime.now().difference(_currentUser!.createdAt).inDays} days'
-                          : 'N/A',
-                    ),
-                  ],
-                ),
+                  ),
+                  IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.edit_outlined, color: B.ink), onPressed: editProfile),
+                ],
               ),
-              const SizedBox(height: 24),
-
-              // Quick Actions
-              _buildQuickActionsList(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildProfileStat(String label, String value) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: AppTextStyles.bodyLarge.copyWith(
-            fontWeight: FontWeight.bold,
-            color: AppColors.primary,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: AppTextStyles.bodySmall.copyWith(
-            color: AppColors.textSecondaryLight,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildQuickActionsList() {
-    final actions = <Map<String, dynamic>>[
-      {
-        'icon': Icons.edit,
-        'title': 'Edit Profile',
-        'subtitle': 'Update your personal information',
-        'onTap': () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const ProfileScreen()),
-          );
-          // Always refresh user data when returning from profile screen
-          if (mounted) {
-            await refreshUserData();
-          }
-        },
-      },
-      {
-        'icon': Icons.account_balance_wallet,
-        'title': 'Wallet',
-        'subtitle': 'Manage your wallet and transactions',
-        'onTap': () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const WalletScreen()),
-          );
-        },
-      },
-      // Only show My Orders for customers (astrologers don't buy products)
-      if (_currentUser?.isCustomer == true)
-        {
-          'icon': Icons.shopping_bag,
-          'title': 'My Orders',
-          'subtitle': 'View your order history',
-          'onTap': () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const OrdersListScreen()),
-            );
-          },
-        },
-      {
-        'icon': Icons.history,
-        'title': 'History',
-        'subtitle': 'View your past consultations',
-        'onTap': _viewConsultationHistory,
-      },
-      {
-        'icon': Icons.logout,
-        'title': 'Logout',
-        'subtitle': 'Sign out of your account',
-        'onTap': _handleLogout,
-        'isDestructive': true,
-      },
-      {
-        'title': 'Delete account',
-        'subtitle': 'Permanently remove your account',
-        'icon': Icons.delete_forever_outlined,
-        'onTap': () => confirmAndDeleteAccount(context),
-        'isDestructive': true,
-      },
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Quick Actions',
-          style: AppTextStyles.heading6.copyWith(
-            color: AppColors.textPrimaryLight,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 16),
-        ...actions.map((action) => _buildQuickActionItem(action)),
-      ],
-    );
-  }
-
-  Widget _buildQuickActionItem(Map<String, dynamic> action) {
-    final isDestructive = action['isDestructive'] == true;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        elevation: 2,
-        shadowColor: AppColors.black.withValues(alpha: 0.08),
-        child: InkWell(
-          onTap: action['onTap'],
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: isDestructive
-                        ? AppColors.error.withValues(alpha: 0.1)
-                        : AppColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    action['icon'],
-                    color: isDestructive ? AppColors.error : AppColors.primary,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        action['title'],
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: isDestructive
-                              ? AppColors.error
-                              : AppColors.textPrimaryLight,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        action['subtitle'],
-                        style: AppTextStyles.bodySmall.copyWith(
-                          color: AppColors.textSecondaryLight,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.arrow_forward_ios,
-                  size: 16,
-                  color: AppColors.textSecondaryLight,
-                ),
-              ],
             ),
-          ),
+            const SizedBox(height: 18),
+            AmGroup(children: [
+              AmRow(icon: Icons.person_outline, title: 'Edit profile', subtitle: 'Update your personal information', onTap: editProfile),
+              AmRow(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'Wallet',
+                subtitle: 'Manage your wallet and transactions',
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const WalletScreen())),
+              ),
+              // Only customers buy products
+              if (_currentUser?.isCustomer == true)
+                AmRow(
+                  icon: Icons.shopping_bag_outlined,
+                  title: 'My orders',
+                  subtitle: 'View your order history',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const OrdersListScreen())),
+                ),
+              AmRow(icon: Icons.history, title: 'History', subtitle: 'View your past consultations', onTap: _viewConsultationHistory),
+            ]),
+            const SizedBox(height: 18),
+            AmGroup(children: [
+              AmRow(icon: Icons.logout, iconTone: AmTone.danger, title: 'Log out', onTap: _handleLogout),
+              AmRow(
+                icon: Icons.delete_forever_outlined,
+                iconTone: AmTone.danger,
+                title: 'Delete account',
+                subtitle: 'Permanently remove your account',
+                onTap: () => confirmAndDeleteAccount(context),
+              ),
+            ]),
+          ],
         ),
       ),
     );
@@ -1937,14 +1012,10 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _viewAllAstrologers() {
-    setState(() {
-      _selectedBottomNavIndex = 1; // Switch to Call tab
-    });
-  }
-
-  void _viewFullHoroscope() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const HoroscopeScreen()));
+  Future<void> _viewFullHoroscope() async {
+    final result = await Navigator.push(context, MaterialPageRoute(builder: (_) => const HoroscopeScreen()));
+    // "Ask an astrologer" returns 'consult' → open the chat list
+    if (result == 'consult' && mounted) setState(() => _selectedBottomNavIndex = 2);
   }
 
   void _viewConsultationHistory() {
@@ -1977,15 +1048,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // Check if astrologer is online and available for chats
     if (!astrologer.isOnline || !astrologer.isAvailable) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Please try again later.',
-            ),
-            backgroundColor: AppColors.warning,
-            duration: const Duration(seconds: 3),
-          ),
-        );
+        showAmToast(context, '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Try again later.', tone: AmTone.warn, duration: const Duration(seconds: 3));
       }
       return;
     }
@@ -2027,13 +1090,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
       // Show waiting indicator
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Requesting chat with ${astrologer.displayName}...'),
-            backgroundColor: AppColors.info,
-            duration: const Duration(seconds: 5),
-          ),
-        );
+        showAmToast(context, 'Requesting chat with ${astrologer.displayName}…', duration: const Duration(seconds: 5));
       }
 
       // Send chat initiation request via socket
@@ -2046,12 +1103,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       debugPrint('💬 Chat request sent to ${astrologer.fullName} (${astrologer.id})');
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to start chat: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to start chat: $e', tone: AmTone.danger);
       }
     }
   }
@@ -2066,15 +1118,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // Check if astrologer is online and available for calls
     if (!astrologer.isOnline || !astrologer.isAvailable) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Please try again later.',
-            ),
-            backgroundColor: AppColors.warning,
-            duration: const Duration(seconds: 3),
-          ),
-        );
+        showAmToast(context, '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Try again later.', tone: AmTone.warn, duration: const Duration(seconds: 3));
       }
       return;
     }
@@ -2118,13 +1162,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
       // Show brief loading message
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Connecting to ${astrologer.displayName}...'),
-            backgroundColor: AppColors.info,
-            duration: const Duration(seconds: 1),
-          ),
-        );
+        showAmToast(context, 'Connecting to ${astrologer.displayName}…', duration: const Duration(seconds: 1));
       }
 
       // Basic validation - user should always be available at this point
@@ -2170,15 +1208,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       debugPrint('❌ Failed to start call: $e');
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Failed to start call: ${e.toString().replaceAll('Exception: ', '')}',
-            ),
-            backgroundColor: AppColors.error,
-            duration: const Duration(seconds: 3),
-          ),
-        );
+        showAmToast(context, 'Failed to start call: ${e.toString().replaceAll('Exception: ', '')}', tone: AmTone.danger, duration: const Duration(seconds: 3));
       }
     }
   }
@@ -2200,124 +1230,73 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     final nameController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.white,
-        surfaceTintColor: AppColors.white,
-        title: Row(
+    final result = await showAmSheet<bool>(
+      context,
+      title: 'Add your name',
+      child: (dialogContext) => Form(
+        key: formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.person_outline, color: AppColors.primary),
-            const SizedBox(width: 8),
-            Text(
-              'Update Your Name',
-              style: AppTextStyles.heading5.copyWith(
-                color: AppColors.textPrimaryLight,
-              ),
+            const Text('Enter your name to continue.', style: TextStyle(fontSize: 14, color: B.mute)),
+            const SizedBox(height: 16),
+            AmField(
+              label: 'Your name',
+              controller: nameController,
+              autofocus: true,
+              hint: 'Full name',
+              textCapitalization: TextCapitalization.words,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Name is required';
+                }
+                if (value.trim().length < 2) {
+                  return 'Name must be at least 2 characters';
+                }
+                if (value.trim().toLowerCase() == 'guest') {
+                  return 'Please enter your real name';
+                }
+                return null;
+              },
             ),
+            const SizedBox(height: 20),
+            AmButton(
+              'Save',
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) {
+                  return;
+                }
+
+                final newName = nameController.text.trim();
+                final navigator = Navigator.of(dialogContext);
+
+                try {
+                  // Update name via auth service
+                  await _authService.updateUserProfile({'full_name': newName});
+                  await _authService.refreshCurrentUser();
+
+                  // Update local user state
+                  setState(() {
+                    _currentUser = _authService.currentUser;
+                  });
+
+                  if (mounted) {
+                    showAmToast(context, 'Name updated to $newName', tone: AmTone.success);
+                  }
+
+                  navigator.pop(true);
+                } catch (e) {
+                  if (mounted) {
+                    showAmToast(context, 'Could not update name: ${e.toString()}', tone: AmTone.danger);
+                  }
+                }
+              },
+            ),
+            const SizedBox(height: 6),
+            AmButton('Cancel', kind: AmButtonKind.text, onPressed: () => Navigator.of(dialogContext).pop(false)),
           ],
         ),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Please enter your name to continue with this session.',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondaryLight,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: nameController,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: 'Your Name',
-                  hintText: 'Enter your full name',
-                  prefixIcon: Icon(Icons.person, color: AppColors.primary),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.primary, width: 2),
-                  ),
-                ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Name is required';
-                  }
-                  if (value.trim().length < 2) {
-                    return 'Name must be at least 2 characters';
-                  }
-                  if (value.trim().toLowerCase() == 'guest') {
-                    return 'Please enter your actual name';
-                  }
-                  return null;
-                },
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.textSecondaryLight),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) {
-                return;
-              }
-
-              final newName = nameController.text.trim();
-              final messenger = ScaffoldMessenger.of(context);
-              final navigator = Navigator.of(dialogContext);
-
-              try {
-                // Update name via auth service
-                await _authService.updateUserProfile({'full_name': newName});
-                await _authService.refreshCurrentUser();
-
-                // Update local user state
-                setState(() {
-                  _currentUser = _authService.currentUser;
-                });
-
-                if (mounted) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Name updated successfully to $newName'),
-                      backgroundColor: AppColors.success,
-                    ),
-                  );
-                }
-
-                navigator.pop(true);
-              } catch (e) {
-                if (mounted) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to update name: ${e.toString()}'),
-                      backgroundColor: AppColors.error,
-                    ),
-                  );
-                }
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.white,
-            ),
-            child: const Text('Update'),
-          ),
-        ],
       ),
     );
 
@@ -2326,102 +1305,99 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   Future<CallType?> _showCallTypeDialog() async {
-    return showDialog<CallType>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.white,
-        surfaceTintColor: AppColors.white,
-        title: Text(
-          'Select Call Type',
-          style: AppTextStyles.heading5.copyWith(
-            color: AppColors.textPrimaryLight,
-          ),
-        ),
-        content: Text(
-          'Choose the type of call you want to make:',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.textSecondaryLight,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(CallType.voice),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.phone, color: AppColors.primary),
-                const SizedBox(width: 8),
-                Text('Voice Call', style: TextStyle(color: AppColors.primary)),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(CallType.video),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.videocam, color: AppColors.primary),
-                const SizedBox(width: 8),
-                Text('Video Call', style: TextStyle(color: AppColors.primary)),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return showAmSheet<CallType>(
+      context,
+      title: 'Voice or video call?',
+      child: (ctx) => AmGroup(children: [
+        AmRow(icon: Icons.phone_rounded, title: 'Voice call', subtitle: 'Talk on the phone', onTap: () => Navigator.of(ctx).pop(CallType.voice)),
+        AmRow(icon: Icons.videocam_rounded, title: 'Video call', subtitle: 'See each other face to face', onTap: () => Navigator.of(ctx).pop(CallType.video)),
+      ]),
     );
   }
 
   // Show dialog for insufficient wallet balance
   Future<bool?> _showInsufficientBalanceDialog(String message) async {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        title: Row(
-          children: [
-            Icon(Icons.account_balance_wallet, color: AppColors.error),
-            const SizedBox(width: 8),
-            const Text(
-              'Insufficient Balance',
-              style: TextStyle(
-                color: Colors.black87,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          message,
-          style: TextStyle(color: Colors.black87, fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text('Cancel', style: TextStyle(color: Colors.grey[600])),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.white,
-              elevation: 2,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.add, size: 16),
-                const SizedBox(width: 4),
-                const Text(
-                  'Recharge Wallet',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return showAmDialog(
+      context,
+      icon: Icons.account_balance_wallet_rounded,
+      tone: AmTone.warn,
+      title: 'Low balance',
+      message: message,
+      primary: 'Add money',
+      secondary: 'Cancel',
     );
+  }
+
+
+  /// Wallet push; on return the home rebuilds with the new balance (which also refetches the banner).
+  void _onWalletChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openWallet({bool addMoney = false}) async {
+    // topUpAmount opens Add money straight away (500 = its usual prefill)
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(topUpAmount: addMoney ? 500 : null)));
+    if (mounted) setState(() {});
+  }
+
+  /// Home banner tap: admin target {type:'screen', screen, id?} or {type:'url', url}.
+  Future<void> _openBannerTarget(Map<String, dynamic> t) async {
+    if (t['type'] == 'url') {
+      final uri = Uri.tryParse('${t['url'] ?? ''}');
+      if (uri != null && uri.hasScheme) await launchUrl(uri, mode: LaunchMode.externalApplication);
+      return;
+    }
+    final id = t['id']?.toString();
+    void push(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+    Future<void> service(String type) async {
+      final list = await BookingsApi.services(type).catchError((_) => <PujaService>[]);
+      if (!mounted) return;
+      final s = list.where((x) => x.id == id).firstOrNull;
+      push(s != null ? PujaDetailScreen(service: s) : PujaServicesScreen(initialType: type));
+    }
+
+    switch (t['screen']) {
+      case 'wallet':
+        await _openWallet();
+      case 'wallet_add_money':
+        await _openWallet(addMoney: true);
+      case 'free_kundli':
+        await _openTool('kundli');
+      case 'kundli_milan':
+        await _openTool('milan');
+      case 'lucky_number':
+        await _openTool('lucky');
+      case 'lucky_mobile':
+        await _openTool('mobile');
+      case 'lo_shu':
+        await _openTool('loshu');
+      case 'panchang':
+        await _openTool('panchang');
+      case 'horoscope':
+        await _viewFullHoroscope();
+      case 'call_list':
+        setState(() => _selectedBottomNavIndex = 1);
+      case 'chat_list':
+        setState(() => _selectedBottomNavIndex = 2);
+      case 'shop':
+        _viewAllProducts();
+      case 'product':
+        final r = id == null ? null : await getIt<ProductsApiService>().getProduct(id);
+        if (!mounted) return;
+        r?['success'] == true ? _viewProduct(r!['product'] as Product) : _viewAllProducts();
+      case 'puja':
+        await service('puja');
+      case 'mantra':
+        await service('mantra');
+      case 'puja_list':
+        push(const PujaServicesScreen(initialType: 'puja'));
+      case 'astrologer':
+        if (id != null) push(AstrologerDetailsScreen(astrologerId: id));
+      case 'bookings':
+        push(const MyBookingsScreen());
+      case 'notifications':
+        _openNotifications();
+    }
   }
 
   void _viewAllProducts() {
@@ -2487,13 +1463,13 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     return Container(
       width: 70,
       height: 70,
-      color: AppColors.white.withValues(alpha: 0.2),
+      color: Colors.white.withValues(alpha: 0.2),
       child: Center(
         child: Text(
           _currentUser?.name != null && _currentUser!.name.isNotEmpty
               ? _currentUser!.name.substring(0, 1).toUpperCase()
               : 'U',
-          style: AppTextStyles.heading3.copyWith(color: AppColors.white),
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white),
         ),
       ),
     );
@@ -2503,11 +1479,11 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     return Container(
       width: 70,
       height: 70,
-      color: AppColors.white.withValues(alpha: 0.2),
+      color: Colors.white.withValues(alpha: 0.2),
       child: const Center(
         child: CircularProgressIndicator(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
+          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
         ),
       ),
     );
@@ -2530,420 +1506,105 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
 
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          contentPadding: const EdgeInsets.all(24),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Icon
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.info.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.hourglass_top_rounded,
-                  color: AppColors.info,
-                  size: 48,
-                ),
-              ),
-              const SizedBox(height: 20),
-              // Title
-              Text(
-                'Verification Pending',
-                style: AppTextStyles.heading5.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              // Message
-              Text(
-                'Your profile is under review by our team. You\'ll be notified once approved.',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              // Additional info
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.grey50,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.edit_note,
-                      color: AppColors.textSecondary,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'You can still update your profile while waiting.',
-                        style: AppTextStyles.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              // Continue button
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: AppColors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text(
-                    'Continue',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      showAmDialog(
+        context,
+        dismissible: false,
+        icon: Icons.hourglass_top_rounded,
+        tone: AmTone.warn,
+        title: 'Verification pending',
+        message: "Our team is reviewing your profile. We'll let you know once it's approved.",
+        body: const AmNote('You can still update your profile while you wait.', icon: Icons.edit_note, tone: AmTone.neutral),
+        primary: 'Continue',
       );
     });
   }
 
-  /// Build rejection banner for astrologers whose profile was rejected
-  Widget _buildPendingApprovalBanner() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.secondary.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.secondary.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.hourglass_top_rounded, color: AppColors.astrologerPrimary, size: 28),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Awaiting approval',
-                    style: AppTextStyles.bodyLarge.copyWith(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                Text(
-                  'Our team is reviewing your profile. You can go online and take consultations once approved. Pull down to refresh.',
-                  style: AppTextStyles.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  /// Awaiting approval: profile submitted, admin hasn't verified yet
+  Widget _buildPendingApprovalBanner() => const Padding(
+    padding: EdgeInsets.only(bottom: 14),
+    child: AmNote(
+      'Awaiting approval. Our team is reviewing your profile. You can go online and take consultations once approved. Pull down to refresh.',
+      icon: Icons.hourglass_top_rounded,
+    ),
+  );
 
-  Widget _buildRejectionBanner() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.error.withValues(alpha: 0.15),
-            AppColors.error.withValues(alpha: 0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.error.withValues(alpha: 0.3),
-          width: 1,
-        ),
-      ),
+  /// Rejected profile: reviewer's reason quoted, button opens the wizard
+  Widget _buildRejectionBanner() => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: AmNote(
+      '',
+      icon: Icons.error_outline,
+      tone: AmTone.danger,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.error_outline,
-                  color: AppColors.error,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Profile Rejected',
-                      style: AppTextStyles.bodyLarge.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.error,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Your profile needs attention. Please review and fix the issues.',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Rejection reason box
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: AppColors.error.withValues(alpha: 0.3),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Reason:',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _currentUser?.rejectionReason ?? 'No reason provided',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()));
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.error,
-                foregroundColor: AppColors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Update Profile',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
+          const Text('Changes needed', style: TextStyle(fontWeight: FontWeight.w700, color: B.red700)),
+          const SizedBox(height: 2),
+          Text('"${_currentUser?.rejectionReason ?? 'No reason provided'}"',
+              style: const TextStyle(fontSize: 13, color: B.red700, height: 1.4)),
+          const SizedBox(height: 10),
+          AmButton('Update profile',
+              small: true,
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()))),
         ],
       ),
-    );
-  }
+    ),
+  );
 
-  Widget _buildProfileCompletionBanner() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.warning.withValues(alpha: 0.15),
-            AppColors.warning.withValues(alpha: 0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.warning.withValues(alpha: 0.3),
-          width: 1,
-        ),
-      ),
+  Widget _buildProfileCompletionBanner() => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: AmNote(
+      '',
+      icon: Icons.person_outline,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.person_outline,
-                  color: AppColors.warning,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Complete your profile',
-                      style: AppTextStyles.bodyLarge.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Add your professional details to get approved and start consultations',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                // There is no '/profile' route; the wizard walks the astrologer through every missing step
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()));
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.warning,
-                foregroundColor: AppColors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Complete Profile',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
+          const Text('Complete your profile', style: TextStyle(fontWeight: FontWeight.w700, color: B.warnInk)),
+          const SizedBox(height: 2),
+          const Text('Add your professional details to get approved and start consultations',
+              style: TextStyle(fontSize: 13, color: B.warnInk, height: 1.4)),
+          const SizedBox(height: 10),
+          // There is no '/profile' route; the wizard walks the astrologer through every missing step
+          AmButton('Complete profile',
+              small: true,
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()))),
         ],
       ),
-    );
-  }
+    ),
+  );
 
   Widget _buildAstrologerHomeContent() {
     return Scaffold(
-      appBar: AppBar(
-        leading: Builder(
-          builder: (context) => IconButton(tooltip: 'Menu', 
-            icon: const Icon(Icons.menu, color: AppColors.white),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        title: Text('Home', style: TextStyle(color: AppColors.white)),
-        centerTitle: false,
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.notifications_outlined,
-              color: AppColors.white,
-            ),
-            onPressed: _openNotifications,
-            tooltip: 'Notifications',
-          ),
-          IconButton(
-            icon: const Icon(Icons.help_outline, color: AppColors.white),
-            onPressed: _openHelp,
-            tooltip: 'Help',
-          ),
-        ],
-      ),
+      backgroundColor: B.bg,
       drawer: _buildAstrologerDrawer(),
       body: _isLoadingDashboard
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            )
+          ? const Center(child: CircularProgressIndicator(color: B.red))
           : RefreshIndicator(
               onRefresh: _loadAstrologerDashboard,
-              color: AppColors.primary,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              color: B.red,
+              child: SafeArea(
+                bottom: false,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                   children: [
-                    // Profile Completion Banner (for new astrologers)
-                    if (_currentUser != null && !_currentUser!.isProfileComplete)
-                      _buildProfileCompletionBanner(),
-
-                    // Awaiting approval: profile submitted, admin hasn't verified yet
+                    _buildWelcomeSection(),
+                    const SizedBox(height: 14),
+                    if (_currentUser != null && !_currentUser!.isProfileComplete) _buildProfileCompletionBanner(),
                     if (_currentUser != null &&
                         _currentUser!.isProfileComplete &&
                         _currentUser!.verificationStatus == VerificationStatus.pending)
                       _buildPendingApprovalBanner(),
-
-                    // Rejection Banner (for rejected astrologers)
                     if (_currentUser != null &&
                         _currentUser!.verificationStatus == VerificationStatus.rejected &&
                         _currentUser!.rejectionReason != null)
                       _buildRejectionBanner(),
-
-                    // Welcome Section
-                    _buildWelcomeSection(),
-                    const SizedBox(height: 20),
-
-                    // Online Status Toggle
                     _buildOnlineStatusSection(),
-                    const SizedBox(height: 20),
-
-                    // Stats Cards
+                    const SizedBox(height: 14),
                     _buildStatsSection(),
-                    const SizedBox(height: 20),
-
-                    // Quick Actions
+                    const SizedBox(height: 22),
                     _buildQuickActionsSection(),
-                    const SizedBox(height: 20),
-
-                    // Recent Activity
+                    const SizedBox(height: 22),
                     _buildRecentActivitySection(),
                   ],
                 ),
@@ -2956,111 +1617,44 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     return const AstrologerConsultationsScreen();
   }
 
-
   Widget _buildAstrologerDrawer() {
+    void go(VoidCallback f) {
+      Navigator.pop(context);
+      f();
+    }
+
+    final contact = _currentUser?.email?.isNotEmpty == true ? _currentUser!.email! : (_currentUser?.phone ?? '');
     return Drawer(
+      backgroundColor: B.bg,
       child: Column(
         children: [
           Container(
-            alignment: Alignment.center,
             width: double.infinity,
-            height: 260,
-            decoration: const BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.zero,
-            ),
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Profile Picture with Google Image
-                    Container(
-                      width: 70,
-                      height: 70,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.white, width: 2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: ClipOval(child: _buildProfileImage()),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // User Name
-                    Text(
-                      _currentUser?.name ?? 'Astrologer',
-                      style: AppTextStyles.heading5.copyWith(
-                        color: AppColors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-
-                    const SizedBox(height: 4),
-
-                    // User Email or Phone (prefer email if available)
-                    Text(
-                      _currentUser?.email?.isNotEmpty == true
-                        ? _currentUser!.email!
-                        : (_currentUser?.phone ?? ''),
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.white.withValues(alpha: 0.9),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+            color: B.yellow,
+            padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 24, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(color: B.surface, shape: BoxShape.circle),
+                  child: ClipOval(child: _buildProfileImage()),
                 ),
-              ),
+                const SizedBox(height: 12),
+                Text(_currentUser?.name ?? 'Astrologer',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: B.ink)),
+                if (contact.isNotEmpty)
+                  Text(contact, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.ink2)),
+              ],
             ),
           ),
-          ListTile(
-            leading: const Icon(Icons.home),
-            title: const Text('Home', style: TextStyle(fontSize: 14.0)),
-            onTap: () => Navigator.pop(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.chat),
-            title: const Text(
-              'Consultations',
-              style: TextStyle(fontSize: 14.0),
-            ),
-            onTap: () {
-              Navigator.pop(context);
-              setState(() {
-                _selectedBottomNavIndex = 1;
-              });
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.account_balance_wallet),
-            title: const Text('Wallet', style: TextStyle(fontSize: 14.0)),
-            onTap: () {
-              Navigator.pop(context);
-              setState(() {
-                _selectedBottomNavIndex = 2;
-              });
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.help),
-            title: const Text('Help', style: TextStyle(fontSize: 14.0)),
-            onTap: () {
-              Navigator.pop(context);
-              _openHelp();
-            },
-          ),
+          const SizedBox(height: 8),
+          AmRow(icon: Icons.home_outlined, title: 'Home', onTap: () => Navigator.pop(context)),
+          AmRow(icon: Icons.chat_bubble_outline, title: 'Consultations', onTap: () => go(() => setState(() => _selectedBottomNavIndex = 1))),
+          AmRow(icon: Icons.account_balance_wallet_outlined, title: 'Wallet', onTap: () => go(() => setState(() => _selectedBottomNavIndex = 2))),
+          AmRow(icon: Icons.help_outline, title: 'Help', onTap: () => go(_openHelp)),
         ],
       ),
     );
@@ -3068,142 +1662,119 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   // Astrologer Dashboard Components
   Widget _buildWelcomeSection() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.8)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    final h = DateTime.now().hour;
+    final greeting = h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
+    final online = _currentUser?.isOnline == true;
+    return Row(
+      children: [
+        Builder(
+          builder: (ctx) => Semantics(
+            button: true,
+            label: 'Menu',
+            child: GestureDetector(
+              onTap: () => Scaffold.of(ctx).openDrawer(),
+              child: Stack(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
+                    child: ClipOval(child: _buildProfileImage()),
+                  ),
+                  if (online)
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(color: B.success, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                radius: 25,
-                backgroundColor: Colors.white.withValues(alpha: 0.2),
-                child: Icon(Icons.person, color: Colors.white, size: 30),
-              ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Welcome back,',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        fontSize: 14,
-                      ),
-                    ),
-                    Text(
-                      _currentUser?.name ?? 'Astrologer',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              Text(greeting, style: const TextStyle(fontSize: 12, color: B.mute)),
+              Text(_currentUser?.name ?? 'Astrologer',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.ink)),
             ],
           ),
-          const SizedBox(height: 15),
-          Row(
-            children: [
-              Icon(Icons.star, color: Colors.amber, size: 16),
-              const SizedBox(width: 5),
-              Text(
-                '${_currentUser?.rating?.toStringAsFixed(1) ?? 'N/A'} Rating',
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-              const SizedBox(width: 20),
-              Icon(Icons.chat, color: Colors.white, size: 16),
-              const SizedBox(width: 5),
-              Text(
-                '$_totalConsultations Consultations',
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+        _roundIcon(Icons.help_outline, 'Help', _openHelp),
+        const SizedBox(width: 8),
+        _roundIcon(Icons.notifications_outlined, 'Notifications', _openNotifications),
+      ],
     );
   }
 
+  Widget _roundIcon(IconData icon, String label, VoidCallback onTap) => Semantics(
+    button: true,
+    label: label,
+    excludeSemantics: true,
+    child: Material(
+      color: B.surface,
+      shape: const CircleBorder(),
+      elevation: 0,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: B.sh1),
+          child: Icon(icon, size: 20, color: B.ink),
+        ),
+      ),
+    ),
+  );
+
+  /// Yellow card: online switch first thing on screen
   Widget _buildOnlineStatusSection() {
+    final online = _currentUser?.isOnline == true;
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+      decoration: BoxDecoration(color: B.yellow, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
       child: Row(
         children: [
-          Icon(
-            _currentUser?.isOnline == true
-                ? Icons.circle
-                : Icons.circle_outlined,
-            color: _currentUser?.isOnline == true
-                ? AppColors.success
-                : AppColors.grey400,
-            size: 20,
+          Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(
+              color: online ? B.success : B.faint,
+              shape: BoxShape.circle,
+              boxShadow: online ? [BoxShadow(color: B.success.withValues(alpha: 0.18), spreadRadius: 6)] : null,
+            ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _currentUser?.isOnline == true
-                      ? 'You are Online'
-                      : 'You are Offline',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  _currentUser?.isOnline == true
-                      ? 'Available for consultations'
-                      : 'Turn online to receive consultations',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
+                Text(online ? 'You are online' : 'You are offline',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink)),
+                Text(online ? 'Customers can call and chat with you' : 'Go online to receive consultations',
+                    style: TextStyle(fontSize: 12, color: B.ink.withValues(alpha: 0.75))),
               ],
             ),
           ),
           _isOnlineToggleLoading
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+              ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: B.ink))
               : Switch(
-                  value: _currentUser?.isOnline ?? false,
+                  value: online,
                   onChanged: (value) => _toggleOnlineStatus(),
-                  activeThumbColor: AppColors.success,
+                  activeThumbColor: Colors.white,
+                  activeTrackColor: B.success,
+                  inactiveThumbColor: Colors.white,
+                  inactiveTrackColor: B.ink.withValues(alpha: 0.25),
+                  trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
                 ),
         ],
       ),
@@ -3211,241 +1782,82 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildStatsSection() {
-    return Column(
+    final wallet = _walletService.loaded ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0);
+    final rating = _currentUser?.rating;
+    final stats = [
+      ('Today', '₹${_todaysEarnings.toStringAsFixed(0)}'),
+      ('Sessions today', '$_todaysConsultations'),
+      ('Rating', rating != null && rating > 0 ? '${rating.toStringAsFixed(1)} ★' : 'New'),
+      ('Total earnings', '₹${_totalEarnings.toStringAsFixed(0)}'),
+      ('Wallet', '₹${wallet.toStringAsFixed(0)}'),
+      ('All sessions', '$_totalConsultations'),
+    ];
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisSpacing: 10,
+      mainAxisSpacing: 10,
+      childAspectRatio: 2.3 / (MediaQuery.textScalerOf(context).scale(100) / 100),
+      children: [for (final (label, value) in stats) _buildStatCard(label, value)],
+    );
+  }
+
+  Widget _buildStatCard(String label, String value) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Text(
-          'Today\'s Performance',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildStatCard(
-                icon: Icons.chat_bubble_outline,
-                title: 'Consultations',
-                value: '$_todaysConsultations',
-                subtitle: 'Today',
-                color: AppColors.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildStatCard(
-                icon: Icons.account_balance_wallet,
-                title: 'Earnings',
-                value: '₹${_todaysEarnings.toStringAsFixed(0)}',
-                subtitle: 'Today',
-                color: AppColors.success,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildStatCard(
-                icon: Icons.timeline,
-                title: 'Total Earnings',
-                value: '₹${_totalEarnings.toStringAsFixed(0)}',
-                subtitle: 'All time',
-                color: AppColors.info,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildStatCard(
-                icon: Icons.star_outline,
-                title: 'Rating',
-                value: _currentUser?.rating?.toStringAsFixed(1) ?? 'N/A',
-                subtitle: '${_currentUser?.totalReviews ?? 0} reviews',
-                color: AppColors.warning,
-              ),
-            ),
-          ],
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: B.mute)),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: B.ink)),
         ),
       ],
-    );
-  }
-
-  Widget _buildStatCard({
-    required IconData icon,
-    required String title,
-    required String value,
-    required String subtitle,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: color, size: 20),
-              ),
-              const Spacer(),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          ),
-          Text(
-            subtitle,
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
+    ),
+  );
 
   Widget _buildQuickActionsSection() {
-    final actions = [
-      {
-        'icon': Icons.chat,
-        'title': 'View Consultations',
-        'subtitle': 'Manage your consultations',
-        'onTap': () => setState(() => _selectedBottomNavIndex = 1),
-        'color': AppColors.primary,
-      },
-      {
-        'icon': Icons.event_note,
-        'title': 'Bookings',
-        'subtitle': 'Price plan consultations assigned to you',
-        'onTap': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => AstrologerBookingsScreen(name: _currentUser?.publicName ?? _currentUser?.name ?? '')),
-        ),
-        'color': AppColors.warning,
-      },
-      {
-        'icon': Icons.account_balance_wallet,
-        'title': 'View Wallet',
-        'subtitle': 'Check your wallet and earnings',
-        'onTap': () => setState(() => _selectedBottomNavIndex = 2),
-        'color': AppColors.success,
-      },
-      {
-        'icon': Icons.person,
-        'title': 'Edit Profile',
-        'subtitle': 'Update your profile',
-        'onTap': () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const ProfileScreen()),
-          );
-          if (mounted) {
-            await refreshUserData();
-          }
-        },
-        'color': AppColors.info,
-      },
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return AmGroup(
+      header: 'Quick actions',
       children: [
-        const Text(
-          'Quick Actions',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        AmRow(
+          icon: Icons.chat_bubble_outline,
+          iconTone: AmTone.danger,
+          title: 'Consultations',
+          subtitle: 'Manage your consultations',
+          onTap: () => setState(() => _selectedBottomNavIndex = 1),
         ),
-        const SizedBox(height: 12),
-        ...actions.map(
-          (action) => Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: Material(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                onTap: action['onTap'] as VoidCallback,
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.grey200),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(Dimensions.paddingLg),
-                        decoration: BoxDecoration(
-                          color: (action['color'] as Color).withValues(
-                            alpha: 0.1,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          action['icon'] as IconData,
-                          color: action['color'] as Color,
-                          size: 24,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              action['title'] as String,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              action['subtitle'] as String,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.arrow_forward_ios,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+        AmRow(
+          icon: Icons.event_note_outlined,
+          iconTone: AmTone.warn,
+          title: 'Bookings',
+          subtitle: 'Price plan consultations assigned to you',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => AstrologerBookingsScreen(name: _currentUser?.publicName ?? _currentUser?.name ?? '')),
           ),
+        ),
+        AmRow(
+          icon: Icons.account_balance_wallet_outlined,
+          iconTone: AmTone.success,
+          title: 'Wallet',
+          subtitle: 'Check your wallet and earnings',
+          onTap: () => setState(() => _selectedBottomNavIndex = 2),
+        ),
+        AmRow(
+          icon: Icons.person_outline,
+          title: 'Edit profile',
+          subtitle: 'Update your profile',
+          onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
+            if (mounted) await refreshUserData();
+          },
         ),
       ],
     );
@@ -3453,44 +1865,24 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   Widget _buildRecentActivitySection() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Recent Activity',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.grey200),
-          ),
-          child: Center(
-            child: Column(
-              children: [
-                Icon(Icons.history, size: 48, color: AppColors.textSecondary),
-                const SizedBox(height: 12),
-                Text(
-                  'No Recent Activity',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Your recent consultations will appear here',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: AppColors.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
+        Row(
+          children: [
+            const Expanded(child: Text('Recent', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+            TextButton(
+              onPressed: () => setState(() => _selectedBottomNavIndex = 1),
+              style: TextButton.styleFrom(foregroundColor: B.red),
+              child: const Text('All sessions', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
             ),
+          ],
+        ),
+        Container(
+          decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(18), boxShadow: B.sh1),
+          child: const AmEmpty(
+            icon: Icons.history,
+            title: 'No recent activity',
+            text: 'Your recent consultations will appear here',
           ),
         ),
       ],
@@ -3501,13 +1893,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     final token = _authService.authToken;
     if (token == null) return;
     if (_currentUser?.verificationStatus != VerificationStatus.verified && !(_currentUser?.isOnline ?? false)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_currentUser?.isProfileComplete == true
-              ? 'You can go online once your profile is approved'
-              : 'Complete your profile and get approved to go online'),
-        ),
-      );
+      showAmToast(context, _currentUser?.isProfileComplete == true ? 'You can go online once your profile is approved' : 'Complete your profile and get approved to go online');
       return;
     }
 
@@ -3534,14 +1920,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                newStatus ? 'You are now online' : 'You are now offline',
-              ),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          showAmToast(context, newStatus ? 'You are now online' : 'You are now offline', tone: AmTone.success);
         }
       } else {
         setState(() {
@@ -3549,12 +1928,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result['message'] ?? 'Failed to update status'),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          showAmToast(context, result['message'] ?? 'Failed to update status', tone: AmTone.danger);
         }
       }
     } catch (e) {
@@ -3563,12 +1937,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to update status: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to update status: $e', tone: AmTone.danger);
       }
     }
   }
@@ -3590,20 +1959,8 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
 
     // Show snackbar for new message when app is in foreground
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('New message from ${data['sender_name'] ?? 'Unknown'}'),
-        action: SnackBarAction(
-          label: 'View',
-          onPressed: () {
-            // Navigate to chat screen
-            setState(() {
-              _selectedBottomNavIndex = 2; // Switch to chat tab
-            });
-          },
-        ),
-      ),
-    );
+    showAmToast(context, 'New message from ${data['sender_name'] ?? 'someone'}',
+        actionLabel: 'View', onAction: () => setState(() => _selectedBottomNavIndex = 2)); // Chat tab
   }
 
   /// Handle notification taps

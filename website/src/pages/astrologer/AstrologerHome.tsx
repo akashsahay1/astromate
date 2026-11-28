@@ -6,7 +6,8 @@ import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { useAuth, type AuthUser } from "@/hooks/useAuth";
 import { useLang, useT } from "@/hooks/useLang";
-import ProfileForm, { toList } from "./ProfileForm";
+import ProfileForm from "./ProfileForm";
+import { toList } from "./toList";
 
 /** Mirrors isAstrologerProfileComplete in admin/src/app/api/users/profile/route.ts (what sets profile_submitted_at). */
 const isComplete = (u: AuthUser) =>

@@ -16,8 +16,20 @@ class WalletService extends ChangeNotifier {
   double _currentBalance = 0.0;
   bool _isLoading = false;
 
+  bool _loaded = false;
+
   double get currentBalance => _currentBalance;
   bool get isLoading => _isLoading;
+  /// True once a real balance came from the server (so ₹0 means ₹0, not "not loaded yet").
+  bool get loaded => _loaded;
+
+  /// Any screen that fetched a fresh balance pushes it here, so every listener (Home chip, banner) updates at once.
+  void setBalance(double v) {
+    _loaded = true;
+    if (v == _currentBalance) return;
+    _currentBalance = v;
+    notifyListeners();
+  }
 
   /// Load wallet balance from API
   Future<void> loadWalletBalance() async {
@@ -38,11 +50,12 @@ class WalletService extends ChangeNotifier {
       
       // Admin API returns: { wallet_balance: number, user_name: string, user_email: string }
       _currentBalance = (response['wallet_balance'] ?? 0.0).toDouble();
+      _loaded = true;
       debugPrint('💰 Wallet balance loaded: ₹${_currentBalance.toStringAsFixed(2)}');
     } catch (e) {
       debugPrint('❌ Failed to load wallet balance: $e');
       debugPrint('❌ Error details: ${e.toString()}');
-      _currentBalance = 0.0;
+      // keep the last known balance on a network error instead of showing ₹0
     }
 
     _isLoading = false;
@@ -136,6 +149,7 @@ class WalletService extends ChangeNotifier {
       final response = await _userApiService.getWalletBalance(token);
       // response is already the data object from getWalletBalance
       _currentBalance = (response['wallet_balance'] ?? 0.0).toDouble();
+      _loaded = true;
       notifyListeners();
       debugPrint('💰 Wallet balance refreshed: ₹$_currentBalance');
     } catch (e) {

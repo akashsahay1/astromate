@@ -12,17 +12,14 @@ import { API, api } from "@/lib/api";
 import { useAuth, type AuthUser } from "@/hooks/useAuth";
 import { useLang, useT } from "@/hooks/useLang";
 import { astrologySpecialties } from "@/data/astrologySpecialties";
+import { toList } from "./toList";
 
 // Same limits as admin/src/lib/rate-validation.ts (RATE_LIMITS) — the API rejects anything outside them.
-export const RATE_LIMITS = { chat: { min: 5, max: 500 }, call: { min: 10, max: 1000 }, video: { min: 15, max: 1500 } } as const;
+const RATE_LIMITS = { chat: { min: 5, max: 500 }, call: { min: 10, max: 1000 }, video: { min: 15, max: 1500 } } as const;
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IMAGE_TYPES = "image/jpeg,image/png,image/webp,image/heic,image/heif";
 const MAX_FILE = 10 * 1024 * 1024; // backend limit
-
-/** skills / languages / qualifications come back as an array or a comma string depending on who wrote them. */
-export const toList = (v: unknown): string[] =>
-  (Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : []).map((s) => String(s).trim()).filter(Boolean);
 
 type Fields = Record<
   | "full_name" | "email" | "phone" | "gender" | "date_of_birth" | "address" | "city" | "state" | "country" | "zip"

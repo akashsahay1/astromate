@@ -1,10 +1,9 @@
 import '../auth/email_auth.dart';
-import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/design/astro_design.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
+import '../auth/auth_kit.dart';
 import '../../common/utils/error_handler.dart';
 import '../../common/utils/terms_and_policies.dart';
 import '../../services/auth/auth_service.dart';
@@ -98,10 +97,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
       );
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _inlineError = e.toString().replaceFirst('Exception: ', ''),
         );
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -207,403 +207,166 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: AppColors.error),
-    );
+    showAmToast(context, message, tone: AmTone.danger);
   }
 
   void _showCountryPicker() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Text(
-                'Select Country',
-                style: AppTextStyles.heading4.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const Divider(),
-            ..._countries.map(
-              (country) => ListTile(
-                leading: Text(
-                  country['flag']!,
-                  style: const TextStyle(fontSize: 24),
-                ),
-                title: Text(country['name']!),
-                trailing: Text(
-                  country['code']!,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                onTap: () {
-                  setState(() {
-                    _selectedCountryCode = country['code']!;
-                    _selectedCountryFlag = country['flag']!;
-                  });
-                  Navigator.pop(context);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+    showAmSheet<void>(
+      context,
+      title: 'Country',
+      child: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final c in _countries)
+          ListTile(
+            leading: Text(c['flag']!, style: const TextStyle(fontSize: 22)),
+            title: Text(c['name']!),
+            trailing: Text(c['code']!, style: const TextStyle(color: B.mute, fontWeight: FontWeight.w600)),
+            selected: c['code'] == _selectedCountryCode,
+            selectedColor: B.ink,
+            onTap: () {
+              setState(() {
+                _selectedCountryCode = c['code']!;
+                _selectedCountryFlag = c['flag']!;
+              });
+              Navigator.pop(ctx);
+            },
+          ),
+      ]),
     );
   }
 
-  Widget _socialButton({
-    required String label,
-    required Color background,
-    required Widget child,
-    VoidCallback? onTap,
-  }) {
-    // Tooltip doubles as the VoiceOver label; Semantics marks it as a button
-    return Semantics(
-      button: true,
-      child: Tooltip(
-        message: label,
-        child: Material(
-          color: background,
-          shape: CircleBorder(
-            side: BorderSide(color: AD.white.withValues(alpha: 0.35)),
-          ),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onTap,
-            child: SizedBox(width: 56, height: 56, child: Center(child: child)),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _link(String text, String route, bool busy) => GestureDetector(
+        onTap: busy ? null : () => Navigator.pushNamed(context, route),
+        child: Text(text, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: B.ink)),
+      );
 
   @override
   Widget build(BuildContext context) {
-    // Client design (Lovable routes/login.tsx): planet art + logo pill on top, indigo sheet with phone, yellow SEND OTP, Google
     final busy = _isLoading || _isGoogleLoading;
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: Scaffold(
-        backgroundColor: AD.white,
-        body: Column(
-          children: [
-            Expanded(
-              child: Stack(
-                alignment: Alignment.bottomCenter,
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    bottom: 28,
-                    child: Image.asset(
-                      'assets/images/design/login-astro.jpg',
-                      fit: BoxFit.cover,
-                      alignment: Alignment.topCenter,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AD.white,
-                      borderRadius: BorderRadius.circular(30),
-                      boxShadow: AD.shadowCard,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Image.asset(
-                          'assets/images/logo_mark.png',
-                          width: 40,
-                          height: 40,
-                        ),
-                        const SizedBox(width: 8),
-                        Image.asset(
-                          'assets/images/logo_wordmark.png',
-                          height: 20,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+    const dot = Text(' · ', style: TextStyle(fontSize: 12.5, color: B.mute));
+    final sheet = Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: B.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      padding: EdgeInsets.fromLTRB(16, 20, 16, 14 + MediaQuery.of(context).padding.bottom),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Welcome', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: B.ink)),
+        const SizedBox(height: 2),
+        const Text('Log in or sign up with your mobile number', style: TextStyle(fontSize: 13, color: B.mute)),
+        const SizedBox(height: 14),
+        AmField(
+          label: 'Mobile number',
+          controller: _phoneController,
+          hint: '98765 43210',
+          keyboardType: TextInputType.phone,
+          autofillHints: const [AutofillHints.telephoneNumberNational],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+          prefix: Semantics(
+            button: true,
+            label: 'Country code $_selectedCountryCode',
+            child: GestureDetector(
+              onTap: busy ? null : _showCountryPicker,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (_selectedCountryCode != '+91') ...[Text(_selectedCountryFlag), const SizedBox(width: 4)],
+                AmPrefixText(_selectedCountryCode),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: B.faint),
+              ]),
             ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: AD.astro,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(28),
+          ),
+          onSubmitted: (_) => _onContinue(),
+        ),
+        AuthError(_inlineError),
+        const SizedBox(height: 12),
+        AmButton('Send OTP', loading: _isLoading, onPressed: _isPhoneValid && !busy ? _onContinue : null),
+        const SizedBox(height: 12),
+        const OrDivider(),
+        const SizedBox(height: 12),
+        AmSocialButtons(busy: busy, onGoogle: _onGoogleSignIn, onApple: _onAppleSignIn),
+        const SizedBox(height: 4),
+        Center(
+          child: TextButton(
+            onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailAuthScreen())),
+            child: const Text('Continue with email', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.red)),
+          ),
+        ),
+        Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
+          const Text('Are you an expert? ', style: TextStyle(fontSize: 12.5, color: B.mute)),
+          _link('Join as astrologer', '/astrologer-signup', busy),
+          dot,
+          _link('pandit', '/pandit-signup', busy),
+          dot,
+          _link('seller', '/seller-signup', busy),
+        ]),
+        const SizedBox(height: 10),
+        GestureDetector(
+          onTap: () => TermsAndPolicies.showTermsDialog(context),
+          child: const Text.rich(
+            TextSpan(style: TextStyle(fontSize: 11.5, color: B.mute, height: 1.5), children: [
+              TextSpan(text: 'By continuing, you agree to our '),
+              TextSpan(text: 'Terms of Use', style: TextStyle(color: B.ink, fontWeight: FontWeight.w600)),
+              TextSpan(text: ' and '),
+              TextSpan(text: 'Privacy Policy', style: TextStyle(color: B.ink, fontWeight: FontWeight.w600)),
+            ]),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ]),
+    );
+
+    final top = ClipRect(
+      child: Stack(children: [
+        // Red arc, like the yellow highlight cards
+        Positioned(
+          right: -24,
+          bottom: -18,
+          child: Container(
+            width: 120,
+            height: 140,
+            decoration: BoxDecoration(
+              border: Border.all(color: B.red.withValues(alpha: 0.85), width: 12),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(60)),
+            ),
+          ),
+        ),
+        SafeArea(
+          bottom: false,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(22), boxShadow: B.sh1),
+                  child: Image.asset('assets/images/logo_mark.png', width: 52, height: 52),
                 ),
-                boxShadow: AD.shadowNav,
-              ),
-              padding: EdgeInsets.fromLTRB(
-                24,
-                28,
-                24,
-                16 + MediaQuery.of(context).padding.bottom,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Hi Welcome!',
-                    style: TextStyle(
-                      color: AD.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Submit your Mobile number',
-                    style: TextStyle(
-                      color: AD.white.withValues(alpha: 0.8),
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Divider(color: AD.white.withValues(alpha: 0.7)),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(
-                          'Log in or Sign up',
-                          style: TextStyle(
-                            color: AD.white.withValues(alpha: 0.7),
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Divider(color: AD.white.withValues(alpha: 0.7)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Container(
-                    height: 48,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: AD.white,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: [
-                        InkWell(
-                          onTap: _showCountryPicker,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            decoration: const BoxDecoration(
-                              border: Border(
-                                right: BorderSide(color: AD.border),
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              '$_selectedCountryFlag $_selectedCountryCode ▾',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AD.ink,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(10),
-                            ],
-                            style: const TextStyle(fontSize: 14, color: AD.ink),
-                            decoration: const InputDecoration(
-                              hintText: 'Enter Mobile number',
-                              hintStyle: TextStyle(
-                                color: AD.mutedFg,
-                                fontSize: 14,
-                              ),
-                              border: InputBorder.none,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (_inlineError != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      _inlineError!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: AD.gold, fontSize: 13),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: _isPhoneValid && !busy ? _onContinue : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AD.gold,
-                        disabledBackgroundColor: AD.gold.withValues(alpha: 0.6),
-                        foregroundColor: AD.astro,
-                        disabledForegroundColor: AD.astro.withValues(
-                          alpha: 0.7,
-                        ),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AD.astro,
-                              ),
-                            )
-                          : const Text(
-                              'SEND OTP',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  // Logo-only social buttons, side by side (same size, per Apple's Sign in with Apple guidelines)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _socialButton(
-                        label: 'Continue with Google',
-                        background: AD.white,
-                        onTap: busy ? null : _onGoogleSignIn,
-                        child: _isGoogleLoading
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AD.primary,
-                                ),
-                              )
-                            : Image.asset(
-                                'assets/images/google.png',
-                                width: 26,
-                                height: 26,
-                              ),
-                      ),
-                      const SizedBox(width: 20),
-                      _socialButton(
-                        label: 'Continue with email',
-                        background: AD.white,
-                        onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailAuthScreen())),
-                        child: const Icon(Icons.mail_outline, color: AD.astro, size: 26),
-                      ),
-                      if (Platform.isIOS) ...[
-                        const SizedBox(width: 20),
-                        _socialButton(
-                          label: 'Sign in with Apple',
-                          background: Colors.black,
-                          onTap: busy ? null : _onAppleSignIn,
-                          child: const Icon(
-                            Icons.apple,
-                            color: Colors.white,
-                            size: 30,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Center(
-                    child: TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => Navigator.pushNamed(
-                              context,
-                              '/astrologer-signup',
-                            ),
-                      child: const Text(
-                        'Are you an astrologer? Join as Astrologer',
-                        style: TextStyle(
-                          color: AD.gold,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Center(
-                    child: TextButton(
-                      onPressed: busy ? null : () => Navigator.pushNamed(context, '/pandit-signup'),
-                      child: const Text(
-                        'Are you a pandit? Join as Pandit',
-                        style: TextStyle(color: AD.gold, fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                  Center(
-                    child: TextButton(
-                      onPressed: busy ? null : () => Navigator.pushNamed(context, '/seller-signup'),
-                      child: const Text(
-                        'Sell spiritual products? Join as Seller',
-                        style: TextStyle(color: AD.gold, fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => TermsAndPolicies.showTermsDialog(context),
-                    child: Text.rich(
-                      TextSpan(
-                        style: TextStyle(
-                          color: AD.white.withValues(alpha: 0.7),
-                          fontSize: 12,
-                        ),
-                        children: const [
-                          TextSpan(text: 'By signing up, you agree to our '),
-                          TextSpan(
-                            text: 'Terms of Use',
-                            style: TextStyle(color: AD.gold),
-                          ),
-                          TextSpan(text: ' and '),
-                          TextSpan(
-                            text: 'Privacy Policy',
-                            style: TextStyle(color: AD.gold),
-                          ),
-                        ],
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ],
+                const SizedBox(height: 10),
+                Image.asset('assets/images/logo_wordmark.png', height: 24, semanticLabel: 'Astromate'),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Scaffold(
+          backgroundColor: B.yellow,
+          body: LayoutBuilder(
+            builder: (context, c) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: c.maxHeight),
+                child: IntrinsicHeight(
+                  child: Column(children: [Expanded(child: top), sheet]),
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

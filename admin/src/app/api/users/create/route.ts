@@ -257,6 +257,10 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
     };
 
     // Insert the user
+    if (userData.is_featured === true) {
+      // only one featured expert at a time
+      await usersCollection.updateMany({ is_featured: true }, { $set: { is_featured: false, updated_at: new Date() } });
+    }
     const result = await usersCollection.insertOne(userData);
 
     if (result.insertedId) {

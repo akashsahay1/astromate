@@ -1,8 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
-import '../../common/constants/dimensions.dart';
+import '../../common/design/brand.dart';
+import '../../common/design/am_widgets.dart';
 import '../../models/order.dart';
 import '../../services/service_locator.dart';
 import '../../services/api/orders_api_service.dart';
@@ -34,41 +33,28 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
   Future<void> _cancelOrder() async {
     if (!widget.order.canBeCancelled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This order cannot be cancelled'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      showAmToast(context, 'This order cannot be cancelled', tone: AmTone.danger);
       return;
     }
 
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cancel Order'),
-        content: Text('Are you sure you want to cancel order #${widget.order.orderNumber}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('No'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Yes, Cancel', style: TextStyle(color: AppColors.error)),
-          ),
-        ],
-      ),
+    final result = await amConfirm(
+      context,
+      title: 'Cancel this order?',
+      message: 'Order #${widget.order.orderNumber} will be cancelled.',
+      confirm: 'Yes, cancel',
+      cancel: 'Keep order',
+      destructive: true,
+      icon: Icons.close_rounded,
     );
 
-    if (result == true) {
+    if (result) {
       setState(() {
         _isUpdating = true;
       });
 
       try {
         // Call API to cancel order
-        final userId = _localStorage.getString('user_id') ?? 'user123';
+        final userId = _localStorage.getString('user_id') ?? (throw StateError('Please sign in again'));
         final result = await _ordersApiService.cancelOrder(
           orderId: widget.order.id ?? '',
           userId: userId,
@@ -80,27 +66,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         }
         
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Order cancelled successfully'),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          showAmToast(context, 'Order cancelled successfully', tone: AmTone.success);
           Navigator.pop(context); // Return to orders list
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to cancel order: $e'),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          showAmToast(context, 'Could not cancel this order. Please try again.', tone: AmTone.danger);
         }
       } finally {
-        setState(() {
-          _isUpdating = false;
-        });
+        if (mounted) {
+          setState(() {
+            _isUpdating = false;
+          });
+        }
       }
     }
   }
@@ -108,605 +86,179 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   void _copyTrackingNumber() {
     if (widget.order.trackingNumber != null) {
       Clipboard.setData(ClipboardData(text: widget.order.trackingNumber!));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tracking number copied to clipboard'),
-          backgroundColor: AppColors.success,
-          duration: Duration(seconds: 2),
-        ),
-      );
+      showAmToast(context, 'Tracking number copied', tone: AmTone.success, duration: const Duration(seconds: 2));
     }
   }
 
   void _copyPaymentId() {
     if (widget.order.paymentId != null) {
       Clipboard.setData(ClipboardData(text: widget.order.paymentId!));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Payment ID copied to clipboard'),
-          backgroundColor: AppColors.success,
-          duration: Duration(seconds: 2),
-        ),
-      );
+      showAmToast(context, 'Payment ID copied', tone: AmTone.success, duration: const Duration(seconds: 2));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final o = widget.order;
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 243, 245, 249),
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: Text(
-          'Order #${widget.order.orderNumber}',
-          style: AppTextStyles.heading4.copyWith(color: AppColors.white),
-        ),
-        backgroundColor: AppColors.primary,
+        title: Text(o.orderNumber ?? 'Order', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: B.ink)),
+        centerTitle: true,
+        backgroundColor: B.bg,
+        surfaceTintColor: B.bg,
+        foregroundColor: B.ink,
         elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
+        leading: IconButton(tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: B.ink),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildOrderStatusCard(),
-            const SizedBox(height: Dimensions.spacingLg),
-            _buildOrderItemsCard(),
-            const SizedBox(height: Dimensions.spacingLg),
-            _buildDeliveryAddressCard(),
-            const SizedBox(height: Dimensions.spacingLg),
-            _buildPaymentInfoCard(),
-            const SizedBox(height: Dimensions.spacingLg),
-            _buildOrderSummaryCard(),
-            if (widget.order.canBeCancelled) ...[
-              const SizedBox(height: Dimensions.spacingLg),
-              _buildCancelOrderButton(),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOrderStatusCard() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Order Status',
-                  style: AppTextStyles.heading6.copyWith(
-                    color: AppColors.textPrimaryLight,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                _buildStatusChip(widget.order.status),
-              ],
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            
-            _buildStatusRow('Order Date', widget.order.formattedOrderDate),
-            _buildStatusRow('Expected Delivery', widget.order.formattedDeliveryDate),
-            
-            if (widget.order.trackingNumber != null) ...[
-              const SizedBox(height: Dimensions.spacingSm),
-              Row(
-                children: [
-                  SizedBox(
-                    width: 120,
-                    child: Text(
-                      'Tracking Number',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondaryLight,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: Dimensions.spacingMd),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.order.trackingNumber!,
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: AppColors.textPrimaryLight,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.copy, size: 18, color: AppColors.primary),
-                          onPressed: _copyTrackingNumber,
-                          tooltip: 'Copy tracking number',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            
-            if (widget.order.notes != null) ...[
-              const SizedBox(height: Dimensions.spacingSm),
-              _buildStatusRow('Notes', widget.order.notes!),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOrderItemsCard() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Order Items (${widget.order.totalItems})',
-              style: AppTextStyles.heading6.copyWith(
-                color: AppColors.textPrimaryLight,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: widget.order.items.length,
-              separatorBuilder: (context, index) => const Divider(),
-              itemBuilder: (context, index) {
-                final item = widget.order.items[index];
-                return _buildOrderItem(item);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOrderItem(OrderItem item) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Dimensions.paddingMd),
-      child: Row(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-          child: Container(
-            width: 60,
-            height: 60,
-            color: AppColors.grey100,
-            child: item.productImage?.isNotEmpty == true
-                ? Image.network(
-                    item.productImage!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => const Icon(
-                      Icons.image,
-                      size: 24,
-                      color: AppColors.grey400,
-                    ),
-                  )
-                : const Icon(Icons.image, size: 24, color: AppColors.grey400),
-          ),
-        ),
-        const SizedBox(width: Dimensions.spacingMd),
-        
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item.productName,
-                style: AppTextStyles.bodyLarge.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimaryLight,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                item.category,
-                style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondaryLight),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '${item.formattedPrice} × ${item.quantity}',
-                    style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondaryLight),
-                  ),
-                  Text(
-                    item.formattedTotalPrice,
-                    style: AppTextStyles.bodyLarge.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+          _card(_buildTimeline()),
+          const SizedBox(height: 12),
+          _card(_buildItemsAndTotal()),
+          const SizedBox(height: 12),
+          _card(_buildDeliveryAddress()),
+          const SizedBox(height: 12),
+          _card(_buildPaymentInfo()),
+          if (o.notes != null) ...[
+            const SizedBox(height: 12),
+            AmNote(o.notes!, icon: Icons.sticky_note_2_outlined, tone: AmTone.neutral),
+          ],
+          if (o.canBeCancelled) ...[
+            const SizedBox(height: 16),
+            AmButton('Cancel order', kind: AmButtonKind.danger, loading: _isUpdating, onPressed: _isUpdating ? null : _cancelOrder),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildDeliveryAddressCard() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.local_shipping, color: AppColors.primary, size: 20),
-                const SizedBox(width: Dimensions.spacingSm),
-                Text(
-                  'Delivery Address',
-                  style: AppTextStyles.heading6.copyWith(
-                    color: AppColors.textPrimaryLight,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            
-            Container(
-              padding: const EdgeInsets.all(Dimensions.paddingMd),
-              decoration: BoxDecoration(
-                color: AppColors.grey50,
-                borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                border: Border.all(color: AppColors.borderLight),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          widget.order.shippingAddress.addressTypeDisplayName,
-                          style: AppTextStyles.overline.copyWith(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: Dimensions.spacingSm),
-                  Text(
-                    widget.order.shippingAddress.fullName,
-                    style: AppTextStyles.bodyLarge.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimaryLight,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    widget.order.shippingAddress.phoneNumber,
-                    style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondaryLight),
-                  ),
-                  const SizedBox(height: Dimensions.spacingSm),
-                  Text(
-                    widget.order.shippingAddress.fullAddress,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.textSecondaryLight,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _card(Widget child) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+        child: child,
+      );
 
-  Widget _buildPaymentInfoCard() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.payment, color: AppColors.primary, size: 20),
-                const SizedBox(width: Dimensions.spacingSm),
-                Text(
-                  'Payment Information',
-                  style: AppTextStyles.heading6.copyWith(
-                    color: AppColors.textPrimaryLight,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            
-            _buildPaymentRow('Payment Method', widget.order.paymentMethodDisplayName),
-            _buildPaymentRow('Payment Status', widget.order.paymentStatusDisplayName),
-            
-            if (widget.order.paymentId != null) ...[
-              const SizedBox(height: Dimensions.spacingSm),
-              Row(
-                children: [
-                  SizedBox(
-                    width: 120,
-                    child: Text(
-                      'Payment ID',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondaryLight,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: Dimensions.spacingMd),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.order.paymentId!,
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: AppColors.textPrimaryLight,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.copy, size: 18, color: AppColors.primary),
-                          onPressed: _copyPaymentId,
-                          tooltip: 'Copy payment ID',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  static const _title = TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.ink);
 
-  Widget _buildOrderSummaryCard() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Order Summary',
-              style: AppTextStyles.heading6.copyWith(
-                color: AppColors.textPrimaryLight,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            
-            _buildSummaryRow('Subtotal', widget.order.formattedSubtotal),
-            _buildSummaryRow('Shipping', widget.order.formattedShipping),
-            _buildSummaryRow('Tax (GST 18%)', widget.order.formattedTax),
-            
-            const Divider(),
-            
-            _buildSummaryRow('Total Amount', widget.order.formattedTotal, isTotal: true),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCancelOrderButton() {
-    return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: _isUpdating ? null : _cancelOrder,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.error,
-          foregroundColor: AppColors.white,
-          padding: const EdgeInsets.symmetric(vertical: Dimensions.paddingMd),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Dimensions.radiusMd),
-          ),
-        ),
-        child: _isUpdating
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.cancel, size: 20),
-                  const SizedBox(width: Dimensions.spacingSm),
-                  Text(
-                    'Cancel Order',
-                    style: AppTextStyles.bodyLarge.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _buildStatusRow(String label, String value) {
-    final isNotAvailable = value == 'Not available';
-    
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(
-              label,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textSecondaryLight,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(width: Dimensions.spacingMd),
-          Expanded(
-            child: Text(
-              value,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textPrimaryLight,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: label == 'Order Date' ? TextAlign.right : (isNotAvailable ? TextAlign.right : TextAlign.left),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPaymentRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(
-              label,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textSecondaryLight,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(width: Dimensions.spacingMd),
-          Expanded(
-            child: Text(
-              value,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textPrimaryLight,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.right,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryRow(String label, String value, {bool isTotal = false}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: isTotal ? AppColors.textPrimaryLight : AppColors.textSecondaryLight,
-              fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-          Text(
-            value,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: isTotal ? AppColors.primary : AppColors.textPrimaryLight,
-              fontWeight: isTotal ? FontWeight.bold : FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusChip(OrderStatus status) {
-    Color backgroundColor;
-    Color textColor;
-    
-    switch (status) {
-      case OrderStatus.pending:
-        backgroundColor = AppColors.warning.withValues(alpha: 0.1);
-        textColor = AppColors.warning;
-        break;
-      case OrderStatus.confirmed:
-      case OrderStatus.processing:
-        backgroundColor = AppColors.info.withValues(alpha: 0.1);
-        textColor = AppColors.info;
-        break;
-      case OrderStatus.shipped:
-      case OrderStatus.outForDelivery:
-        backgroundColor = AppColors.primary.withValues(alpha: 0.1);
-        textColor = AppColors.primary;
-        break;
-      case OrderStatus.delivered:
-        backgroundColor = AppColors.success.withValues(alpha: 0.1);
-        textColor = AppColors.success;
-        break;
-      case OrderStatus.cancelled:
-      case OrderStatus.refunded:
-        backgroundColor = AppColors.error.withValues(alpha: 0.1);
-        textColor = AppColors.error;
-        break;
+  Widget _buildTimeline() {
+    final o = widget.order;
+    if (o.isCancelled || o.status == OrderStatus.refunded) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Expanded(child: Text('Order status', style: _title)),
+          AmBadge(o.statusDisplayName, tone: AmTone.danger),
+        ]),
+        const SizedBox(height: 8),
+        Text('Placed on ${o.formattedOrderDate}', style: const TextStyle(fontSize: 12.5, color: B.mute)),
+      ]);
     }
-    
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        status.name.toUpperCase(),
-        style: AppTextStyles.overline.copyWith(
-          color: textColor,
-          fontWeight: FontWeight.w600,
-          fontSize: 11,
+    final reached = switch (o.status) {
+      OrderStatus.pending => 0,
+      OrderStatus.confirmed || OrderStatus.processing => 1,
+      OrderStatus.shipped || OrderStatus.outForDelivery => 2,
+      _ => 3,
+    };
+    final d = o.deliveredDate;
+    final steps = [
+      ('Ordered', o.formattedOrderDate),
+      ('Packed', reached >= 1 ? 'Done' : 'Pending'),
+      (o.status == OrderStatus.outForDelivery ? 'Out for delivery' : 'Shipped',
+          o.trackingNumber != null ? 'Tracking ${o.trackingNumber}' : (reached >= 2 ? 'Done' : 'Pending')),
+      ('Delivered', d != null ? '${d.day}/${d.month}/${d.year}' : 'Expected ${o.formattedDeliveryDate}'),
+    ];
+    return Column(children: [
+      for (var k = 0; k < steps.length; k++)
+        Padding(
+          padding: EdgeInsets.only(bottom: k < steps.length - 1 ? 10 : 0),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: k <= reached ? B.success : null,
+                border: k <= reached ? null : Border.all(color: B.line, width: 2),
+              ),
+              child: k <= reached ? const Icon(Icons.check, size: 13, color: Colors.white) : null,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(steps[k].$1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.ink)),
+                Text(steps[k].$2, style: const TextStyle(fontSize: 11.5, color: B.mute)),
+              ]),
+            ),
+            if (k == 2 && o.trackingNumber != null)
+              IconButton(
+                icon: const Icon(Icons.copy, size: 16, color: B.mute),
+                onPressed: _copyTrackingNumber,
+                tooltip: 'Copy tracking number',
+                visualDensity: VisualDensity.compact,
+              ),
+          ]),
         ),
+    ]);
+  }
+
+  Widget _buildItemsAndTotal() {
+    final o = widget.order;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (var i = 0; i < o.items.length; i++)
+        _kv('${o.items[i].productName} × ${o.items[i].quantity}', o.items[i].formattedTotalPrice, top: i > 0),
+      _kv('Subtotal', o.formattedSubtotal),
+      _kv('Shipping', o.formattedShipping),
+      _kv('GST (18%)', o.formattedTax),
+      _kv('Total', o.formattedTotal, bold: true),
+    ]);
+  }
+
+  Widget _kv(String k, String v, {bool bold = false, bool top = true}) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        decoration: BoxDecoration(border: top ? const Border(top: BorderSide(color: B.line, width: 0.8)) : null),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Text(k, style: TextStyle(fontSize: 13, color: bold ? B.ink : B.mute, fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
+          ),
+          const SizedBox(width: 10),
+          Text(v, style: TextStyle(fontSize: 13, color: B.ink, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+        ]),
+      );
+
+  Widget _buildDeliveryAddress() {
+    final a = widget.order.shippingAddress;
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Icon(Icons.location_on_outlined, size: 18, color: B.mute),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${a.addressTypeDisplayName} · ${a.fullName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.ink)),
+          const SizedBox(height: 2),
+          Text('${a.fullAddress} · ${a.phoneNumber}', style: const TextStyle(fontSize: 12.5, color: B.mute, height: 1.4)),
+        ]),
       ),
-    );
+    ]);
+  }
+
+  Widget _buildPaymentInfo() {
+    final o = widget.order;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Payment', style: _title),
+      const SizedBox(height: 4),
+      _kv('Method', o.paymentMethodDisplayName, top: false),
+      _kv('Status', o.paymentStatusDisplayName),
+      if (o.paymentId != null)
+        InkWell(
+          onTap: _copyPaymentId,
+          child: Row(children: [
+            Expanded(child: _kv('Payment ID', o.paymentId!)),
+            const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.copy, size: 14, color: B.mute)),
+          ]),
+        ),
+    ]);
   }
 }

@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
-import '../../common/design/account_widgets.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
+import '../../widgets/home/tool_kit.dart';
 import '../../services/astro/numerology.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
@@ -45,7 +46,7 @@ class _LuckyNumberScreenState extends State<LuckyNumberScreen> {
       children: [
         Text(
           label.toUpperCase(),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AC.mute, letterSpacing: 0.5),
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: B.mute, letterSpacing: 0.5),
         ),
         const SizedBox(height: 8),
         Row(
@@ -53,10 +54,10 @@ class _LuckyNumberScreenState extends State<LuckyNumberScreen> {
           children: [
             CircleAvatar(
               radius: 20,
-              backgroundColor: AC.accent,
+              backgroundColor: B.red,
               child: Text(
                 '$digit',
-                style: const TextStyle(color: AC.card, fontWeight: FontWeight.w700),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(width: 12),
@@ -66,15 +67,15 @@ class _LuckyNumberScreenState extends State<LuckyNumberScreen> {
                 children: [
                   Text(
                     m.title,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AC.accent),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.red),
                   ),
                   const SizedBox(height: 4),
-                  Text(m.text, style: const TextStyle(fontSize: 13, color: AC.mute, height: 1.4)),
+                  Text(m.text, style: const TextStyle(fontSize: 13, color: B.mute, height: 1.4)),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: AC.sheet, borderRadius: BorderRadius.circular(8)),
-                    child: Text(m.benefit, style: const TextStyle(fontSize: 13, color: AC.ink, height: 1.4)),
+                    decoration: BoxDecoration(color: B.fill, borderRadius: BorderRadius.circular(8)),
+                    child: Text(m.benefit, style: const TextStyle(fontSize: 13, color: B.ink, height: 1.4)),
                   ),
                   const SizedBox(height: 8),
                   Wrap(spacing: 8, runSpacing: 6, children: [_chip(m.colour), _chip(m.day)]),
@@ -89,82 +90,42 @@ class _LuckyNumberScreenState extends State<LuckyNumberScreen> {
 
   Widget _chip(String t) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(color: AC.sheet, borderRadius: BorderRadius.circular(20)),
+    decoration: BoxDecoration(color: B.fill, borderRadius: BorderRadius.circular(20)),
     child: Text(
       t,
-      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AC.accent),
+      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: B.red),
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     final r = _result;
-    return AccountScaffold(
-      title: 'Lucky Number',
+    return ToolScaffold(
+      title: 'Lucky number',
+      dock: [AmButton(r == null ? 'Calculate' : 'Calculate again', onPressed: _calculate)],
       children: [
-        AccountPanel(
-          children: [
-            Center(child: DesignImage('lucky-number-phone', height: 110)),
-            const Text(
-              'Enter your details',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AC.ink),
-            ),
-            AccountField(
-              label: 'Date of birth',
-              child: InkWell(
-                onTap: _pick,
-                borderRadius: BorderRadius.circular(10),
-                child: InputDecorator(
-                  decoration: AC.input(suffix: const Icon(Icons.calendar_today_outlined, size: 18, color: AC.mute)).copyWith(errorText: _error),
-                  child: Text(
-                    _dob == null ? 'dd/mm/yyyy' : DateFormat('dd/MM/yyyy').format(_dob!),
-                    style: TextStyle(fontSize: 14, color: _dob == null ? AC.mute : AC.ink),
-                  ),
-                ),
-              ),
-            ),
-            AccountPrimaryButton('Calculate', onPressed: _calculate),
-          ],
+        AmPickField(
+          label: 'Date of birth',
+          value: _dob == null ? null : DateFormat('d MMM yyyy').format(_dob!),
+          errorText: _error,
+          onTap: _pick,
         ),
-        if (r != null)
-          AccountPanel(
+        if (r != null) ...[
+          ToolCard(
+            padding: const EdgeInsets.all(24),
             children: [
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(gradient: AD.offerGradient, borderRadius: BorderRadius.circular(12)),
-                child: Column(
-                  children: [
-                    const Text('Your lucky number', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                    Text(
-                      '${r.$1}${r.$2}',
-                      style: const TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-              ),
-              _digitCard('First digit (${r.$1})', r.$1),
-              _digitCard('Second digit (${r.$2})', r.$2),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AD.gold.withValues(alpha: 0.12),
-                  border: Border.all(color: AD.gold.withValues(alpha: 0.5)),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Overall benefit in life',
-                      style: TextStyle(fontWeight: FontWeight.w700, color: AC.ink),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(luckySummary(r.$1, r.$2), style: const TextStyle(fontSize: 13, color: AC.mute, height: 1.4)),
-                  ],
-                ),
-              ),
+              const ToolOver('Your lucky number', align: TextAlign.center),
+              Text('${r.$1}${r.$2}',
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w800, color: B.red, height: 1)),
+              Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
+                for (final t in {luckyMeanings[r.$1].colour, luckyMeanings[r.$1].day}) AmBadge(t),
+              ]),
             ],
           ),
+          ToolCard(children: [_digitCard('First digit (${r.$1})', r.$1)]),
+          ToolCard(children: [_digitCard('Second digit (${r.$2})', r.$2)]),
+          AmNote(luckySummary(r.$1, r.$2), icon: Icons.auto_awesome),
+        ],
       ],
     );
   }

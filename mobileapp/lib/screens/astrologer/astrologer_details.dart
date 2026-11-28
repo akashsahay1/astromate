@@ -1,9 +1,8 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../common/design/astro_design.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
-import '../../common/constants/dimensions.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../models/astrologer.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/api/reviews_api_service.dart';
@@ -96,12 +95,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           _isLoading = false;
         });
         
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to load astrologer details: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to load astrologer details: $e', tone: AmTone.danger);
       }
     }
   }
@@ -195,37 +189,36 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     // Show loading spinner if astrologer data is being loaded
     if (_isLoading || _astrologer == null) {
       return Scaffold(
-        backgroundColor: AppColors.backgroundLight,
+        backgroundColor: B.bg,
         appBar: AppBar(
-          backgroundColor: AD.gold,
-          leading: IconButton(tooltip: 'Back', 
-            icon: const Icon(Icons.chevron_left, color: AD.astro, size: 28),
+          backgroundColor: B.bg,
+          surfaceTintColor: B.bg,
+          leading: IconButton(tooltip: 'Back',
+            icon: const Icon(Icons.arrow_back, color: B.ink),
             onPressed: () => Navigator.of(context).pop(),
           ),
-          title: const Text('Profile', style: TextStyle(color: AD.astro, fontSize: 18, fontWeight: FontWeight.w700)),
-        centerTitle: false,
         ),
         body: const Center(
           child: CircularProgressIndicator(
-            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+            valueColor: AlwaysStoppedAnimation<Color>(B.red),
           ),
         ),
       );
     }
 
     return Scaffold(
-      backgroundColor: AD.white,
+      backgroundColor: B.bg,
       appBar: AppBar(
-        backgroundColor: AD.gold,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.chevron_left, color: AD.astro, size: 28),
+        backgroundColor: B.bg,
+        surfaceTintColor: B.bg,
+        elevation: 0,
+        leading: IconButton(tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back, color: B.ink),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Profile', style: TextStyle(color: AD.astro, fontSize: 18, fontWeight: FontWeight.w700)),
-        centerTitle: false,
         actions: [
-          IconButton(tooltip: 'Share', 
-            icon: const Icon(Icons.share, color: AD.astro),
+          IconButton(tooltip: 'Share',
+            icon: const Icon(Icons.ios_share, color: B.ink),
             onPressed: _shareAstrologer,
           ),
         ],
@@ -238,7 +231,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
             _buildReviewsSection(),
             if ((_canAddReview && !_hasUserReviewed) || _isEditMode)
               _buildAddReviewSection(),
-            const SizedBox(height: 100), // Space for bottom action bar
+            const SizedBox(height: 24),
           ],
         ),
       ),
@@ -246,173 +239,95 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     );
   }
 
-  // Client design (Lovable routes/astrologers.$id.tsx): one card with photo, rating, ₹/min, rate strip and About
+  // Approved design: centred avatar, username title, badges, three stats, About card
   Widget _buildDesignProfileCard() {
     final a = _astrologer!;
-    String fmt(double r) => '₹${r.toStringAsFixed(r % 1 == 0 ? 0 : 1)}/min';
     final about = (a.bio ?? '').trim();
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(16),
-      decoration: AD.card(),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Column(children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AD.gold, width: 2)),
-              child: ClipOval(child: _buildProfileImage()),
-            ),
-            const SizedBox(height: 4),
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New', style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(width: 2),
-              const Icon(Icons.star_rounded, size: 16, color: AD.gold),
-            ]),
-            Text('${a.totalConsultations} Order', style: const TextStyle(fontSize: 11, color: AD.mutedFg)),
-          ]),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(
-                  child: Text(a.displayName, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AD.astro)),
-                ),
-                const SizedBox(width: 4),
-                const Icon(Icons.verified_outlined, size: 20, color: AD.success),
-              ]),
-              const SizedBox(height: 2),
-              Text(a.skills.join(', '), style: const TextStyle(fontSize: 14, color: AD.mutedFg)),
-              const SizedBox(height: 2),
-              Row(children: [
-                const Icon(Icons.translate, size: 14, color: AD.mutedFg),
-                const SizedBox(width: 4),
-                Expanded(child: Text(a.languages.join(' & '), style: const TextStyle(fontSize: 12, color: AD.mutedFg))),
-              ]),
-              Row(children: [
-                const Icon(Icons.schedule, size: 14, color: AD.mutedFg),
-                const SizedBox(width: 4),
-                Text('Experience: ${a.experienceYears} Years', style: const TextStyle(fontSize: 12, color: AD.mutedFg)),
-              ]),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(color: AD.success, borderRadius: BorderRadius.circular(8)),
-                child: Text(fmt(a.callRate), style: const TextStyle(color: AD.white, fontSize: 14, fontWeight: FontWeight.w700)),
-              ),
+    Widget stat(String value, String label) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+            child: Column(children: [
+              Text(value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: B.ink)),
+              Text(label, style: const TextStyle(fontSize: 11.5, color: B.mute)),
             ]),
           ),
-        ]),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(color: AD.gold, borderRadius: BorderRadius.circular(8)),
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-            Row(children: [
-              const Icon(Icons.chat_bubble_outline, size: 16, color: AD.astro),
-              const SizedBox(width: 6),
-              Text('Chat ${fmt(a.chatRate)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AD.astro)),
-            ]),
-            Container(width: 1, height: 20, color: AD.astro),
-            Row(children: [
-              const Icon(Icons.call_outlined, size: 16, color: AD.astro),
-              const SizedBox(width: 6),
-              Text('Call ${fmt(a.callRate)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AD.astro)),
-            ]),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Center(
+          child: Stack(children: [
+            Container(
+              width: 96,
+              height: 96,
+              padding: const EdgeInsets.all(3),
+              decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
+              child: ClipOval(child: _buildProfileImage()),
+            ),
+            if (a.isOnline)
+              Positioned(
+                right: 6,
+                bottom: 6,
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(color: B.success, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2.5)),
+                ),
+              ),
           ]),
         ),
+        const SizedBox(height: 8),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Flexible(
+            child: Text(a.displayName,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: B.ink)),
+          ),
+          const SizedBox(width: 4),
+          const Icon(Icons.verified, size: 18, color: B.red),
+        ]),
+        if (a.skills.isNotEmpty)
+          Text(a.skills.take(3).join(', '),
+              textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.mute)),
+        const SizedBox(height: 8),
+        Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
+          AmBadge(a.isOnline ? 'Online' : 'Offline', tone: a.isOnline ? AmTone.success : AmTone.neutral),
+          AmBadge('${a.experienceYears} yrs', tone: AmTone.dark),
+          if (a.languages.isNotEmpty) AmBadge(a.languages.take(3).join(', ')),
+        ]),
+        const SizedBox(height: 16),
+        Row(children: [
+          stat(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New', '${a.totalReviews} reviews'),
+          const SizedBox(width: 8),
+          stat('${a.totalConsultations}', 'sessions'),
+          const SizedBox(width: 8),
+          stat('${a.experienceYears}+', 'years'),
+        ]),
         if (about.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          const Text('About', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-          const SizedBox(height: 4),
-          Text(about,
-              maxLines: _isAboutExpanded ? null : 3,
-              overflow: _isAboutExpanded ? null : TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, color: AD.mutedFg, height: 1.45)),
-          GestureDetector(
-            onTap: () => setState(() => _isAboutExpanded = !_isAboutExpanded),
-            child: Text(_isAboutExpanded ? 'Show less' : 'Show more',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AD.astro, decoration: TextDecoration.underline)),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard - 4), boxShadow: B.sh1),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('ABOUT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+              const SizedBox(height: 6),
+              Text(about,
+                  maxLines: _isAboutExpanded ? null : 4,
+                  overflow: _isAboutExpanded ? null : TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5, color: B.ink2, height: 1.45)),
+              if (about.length > 160)
+                GestureDetector(
+                  onTap: () => setState(() => _isAboutExpanded = !_isAboutExpanded),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(_isAboutExpanded ? 'Show less' : 'Show more',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.red)),
+                  ),
+                ),
+            ]),
           ),
         ],
       ]),
-    );
-  }
-
-  Widget _buildProfileCard() {
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildProfileImage(),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _astrologer!.displayName,
-                        style: AppTextStyles.heading5.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimaryLight,
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      Icons.check_circle,
-                      color: Colors.blue,
-                      size: 20,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: List.generate(5, (index) {
-                    return Icon(
-                      index < _astrologer!.rating.round() ? Icons.star : Icons.star_border,
-                      color: Colors.amber,
-                      size: 16,
-                    );
-                  }),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${_astrologer!.experienceYears}+ years • ${_astrologer!.languagesText}',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondaryLight,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${_astrologer!.totalConsultations} consultations completed',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondaryLight,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -422,13 +337,6 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       height: 60,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.2),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: ClipOval(
         child: _astrologer!.profileImage != null && _astrologer!.profileImage!.isNotEmpty
@@ -458,13 +366,13 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       width: 60,
       height: 60,
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [AppColors.primary.withValues(alpha: 0.7), AppColors.primary], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        color: B.yellow100,
         shape: BoxShape.circle,
       ),
       child: Center(
         child: Text(
           initials,
-          style: AppTextStyles.heading6.copyWith(color: AppColors.white, fontWeight: FontWeight.bold),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.warnInk),
         ),
       ),
     );
@@ -474,147 +382,14 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     return Container(
       width: 60,
       height: 60,
-      decoration: BoxDecoration(color: AppColors.grey200, shape: BoxShape.circle),
-      child: const Center(child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary))),
+      decoration: BoxDecoration(color: B.line, shape: BoxShape.circle),
+      child: const Center(child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(B.red))),
     );
   }
 
 
 
 
-
-  Widget _buildAboutSection() {
-    final bioText = _astrologer!.bio ?? 'Experienced astrologer with ${_astrologer!.experienceYears} years of practice. Specializes in providing accurate readings and guidance to help you navigate life\'s challenges.';
-    final shouldShowToggle = bioText.length > 100;
-    final displayText = _isAboutExpanded || !shouldShowToggle 
-        ? bioText 
-        : '${bioText.substring(0, 100)}...';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Heading outside the card
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Text(
-            'About Me',
-            style: AppTextStyles.bodyLarge.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimaryLight,
-            ),
-          ),
-        ),
-        // About card
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          padding: const EdgeInsets.all(16),
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.grey.withValues(alpha: 0.1),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                displayText,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondaryLight,
-                  height: 1.5,
-                ),
-              ),
-              if (shouldShowToggle) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: GestureDetector(
-                    onTap: () {
-                      if (mounted) {
-                        setState(() {
-                          _isAboutExpanded = !_isAboutExpanded;
-                        });
-                      }
-                    },
-                    child: Text(
-                      _isAboutExpanded ? 'Less' : 'More',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSkillsSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Heading outside the card
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Text(
-            'Skills & Specializations',
-            style: AppTextStyles.bodyLarge.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimaryLight,
-            ),
-          ),
-        ),
-        // Skills card
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          padding: const EdgeInsets.all(16),
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.grey.withValues(alpha: 0.1),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _astrologer!.skills.map((skill) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  skill,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-      ],
-    );
-  }
 
   Widget _buildReviewsSection() {
     // Reviews are loaded from the API via ReviewsApiService
@@ -636,37 +411,26 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
             margin: const EdgeInsets.symmetric(horizontal: 16),
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.grey.withValues(alpha: 0.1),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
+              color: B.surface,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: B.sh1,
             ),
             child: Column(
               children: [
                 Icon(
                   Icons.rate_review_outlined,
                   size: 48,
-                  color: AppColors.textSecondaryLight,
+                  color: B.mute,
                 ),
                 const SizedBox(height: 12),
                 Text(
                   'No reviews yet',
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondaryLight,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: B.mute),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Be the first to leave a review!',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondaryLight,
-                  ),
+                  'Be the first to leave one.',
+                  style: TextStyle(fontSize: 14, color: B.mute),
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -729,10 +493,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                       children: [
                         Text(
                           userName,
-                          style: AppTextStyles.bodyLarge.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimaryLight,
-                          ),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: B.ink),
                         ),
                         if (isOwnReview)
                           Row(
@@ -745,7 +506,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                                   child: Icon(
                                     Icons.edit,
                                     size: 18,
-                                    color: AppColors.primary,
+                                    color: B.red,
                                   ),
                                 ),
                               ),
@@ -757,7 +518,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                                   child: Icon(
                                     Icons.delete,
                                     size: 18,
-                                    color: AppColors.error,
+                                    color: B.red,
                                   ),
                                 ),
                               ),
@@ -766,7 +527,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                         else
                           Icon(
                             Icons.check_circle,
-                            color: Colors.blue,
+                            color: B.red,
                             size: 18,
                           ),
                       ],
@@ -776,7 +537,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                       children: List.generate(5, (index) {
                         return Icon(
                           index < rating ? Icons.star : Icons.star_border,
-                          color: Colors.amber,
+                          color: B.yellow600,
                           size: 16,
                         );
                       }),
@@ -785,9 +546,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                       const SizedBox(height: 8),
                       Text(
                         comment,
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textSecondaryLight,
-                        ),
+                        style: TextStyle(fontSize: 14, color: B.mute),
                       ),
                     ],
                   ],
@@ -811,10 +570,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
         },
         child: Text(
           'See all ${_reviews.length} reviews',
-          style: AppTextStyles.bodyLarge.copyWith(
-            color: Colors.green,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontSize: 16, color: B.red, fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -831,10 +587,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
         },
         child: Text(
           'Show less',
-          style: AppTextStyles.bodyLarge.copyWith(
-            color: Colors.green,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontSize: 16, color: B.red, fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -868,7 +621,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                 loadingBuilder: (context, child, loadingProgress) {
                   if (loadingProgress == null) return child;
                   return Container(
-                    color: AppColors.grey100,
+                    color: B.fill,
                     child: const Center(
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
@@ -886,19 +639,12 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       height: 50,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: [AppColors.primary.withValues(alpha: 0.7), AppColors.primary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: B.yellow100,
       ),
       child: Center(
         child: Text(
           userName.isNotEmpty ? userName[0].toUpperCase() : 'A',
-          style: AppTextStyles.bodyLarge.copyWith(
-            color: AppColors.white,
-            fontWeight: FontWeight.bold,
-          ),
+          style: const TextStyle(fontSize: 16, color: B.warnInk, fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -916,15 +662,9 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: B.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -934,19 +674,14 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
             children: [
               Text(
                 _isEditMode ? 'Edit Your Review' : 'Add Your Review',
-                style: AppTextStyles.bodyLarge.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimaryLight,
-                ),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: B.ink),
               ),
               if (_isEditMode)
                 TextButton(
                   onPressed: _cancelEdit,
                   child: Text(
                     'Cancel',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.textSecondaryLight,
-                    ),
+                    style: TextStyle(fontSize: 14, color: B.mute),
                   ),
                 ),
             ],
@@ -957,9 +692,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
             children: [
               Text(
                 'Rating: ',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondaryLight,
-                ),
+                style: TextStyle(fontSize: 14, color: B.mute),
               ),
               const SizedBox(width: 8),
               ...List.generate(5, (index) {
@@ -973,7 +706,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                   },
                   child: Icon(
                     index < _selectedRating ? Icons.star : Icons.star_border,
-                    color: Colors.amber,
+                    color: B.yellow600,
                     size: 28,
                   ),
                 );
@@ -990,39 +723,20 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
               hintText: 'Write your review (optional)...',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: AppColors.borderLight),
+                borderSide: BorderSide(color: B.line),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: AppColors.primary, width: 2),
+                borderSide: BorderSide(color: B.red, width: 2),
               ),
             ),
           ),
           const SizedBox(height: 16),
           // Submit button
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _selectedRating > 0 && !_isSubmittingReview ? _submitReview : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: _isSubmittingReview
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                      ),
-                    )
-                  : Text(_isEditMode ? 'Update Review' : 'Submit Review'),
-            ),
+          AmButton(
+            _isEditMode ? 'Update review' : 'Submit review',
+            loading: _isSubmittingReview,
+            onPressed: _selectedRating > 0 && !_isSubmittingReview ? _submitReview : null,
           ),
         ],
       ),
@@ -1031,12 +745,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
 
   Future<void> _submitReview() async {
     if (_selectedRating == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a rating'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      showAmToast(context, 'Please select a rating', tone: AmTone.danger);
       return;
     }
 
@@ -1079,12 +788,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       if (result['success']) {
         // Show success message
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(_isEditMode ? 'Review updated successfully!' : 'Review submitted successfully!'),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          showAmToast(context, _isEditMode ? 'Review updated' : 'Review submitted', tone: AmTone.success);
         }
 
         // Reset form
@@ -1106,12 +810,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(_isEditMode ? 'Failed to update review: $e' : 'Failed to submit review: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, _isEditMode ? 'Failed to update review: $e' : 'Failed to submit review: $e', tone: AmTone.danger);
       }
     } finally {
       if (mounted) {
@@ -1157,45 +856,13 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
   }
 
   Future<void> _showDeleteReviewDialog(String reviewId) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Text(
-          'Delete Review',
-          style: AppTextStyles.heading5.copyWith(
-            color: AppColors.textPrimary,
-          ),
-        ),
-        content: Text(
-          'Are you sure you want to delete this review? This action cannot be undone.',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(
-              'Cancel',
-              style: AppTextStyles.button.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: AppColors.white,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await amConfirm(
+      context,
+      title: 'Delete review?',
+      message: "This can't be undone.",
+      confirm: 'Delete',
+      destructive: true,
+      icon: Icons.delete_outline_rounded,
     );
 
     if (confirmed == true) {
@@ -1221,12 +888,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       if (result['success']) {
         // Show success message
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Review deleted successfully!'),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          showAmToast(context, 'Review deleted', tone: AmTone.success);
         }
 
         // Reset edit mode if deleting while editing
@@ -1246,12 +908,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to delete review: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to delete review: $e', tone: AmTone.danger);
       }
     }
   }
@@ -1262,44 +919,53 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
 
 
 
+  /// Sticky Chat / Call / Video buttons, each with its per-minute rate.
   Widget _buildBottomActionBar() {
-    final online = _astrologer!.isOnline;
-    Widget pill(String label, IconData icon, Color bg, Color fg, VoidCallback onTap) => Expanded(
-          child: SizedBox(
-            height: 48,
-            child: ElevatedButton.icon(
+    final a = _astrologer!;
+    final online = a.isOnline;
+    String fmt(double r) => '₹${r.toStringAsFixed(r % 1 == 0 ? 0 : 1)}/min';
+    Widget btn(String label, IconData icon, String rate, Color bg, Color fg, VoidCallback onTap, {bool outline = false}) => Expanded(
+          child: Semantics(
+            button: true,
+            label: '$label, $rate',
+            excludeSemantics: true,
+            child: TextButton(
               onPressed: online ? onTap : null,
-              icon: Icon(icon, size: 20),
-              label: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: bg,
+              style: TextButton.styleFrom(
+                backgroundColor: online ? bg : const Color(0xFFE7E1D8),
                 foregroundColor: fg,
-                disabledBackgroundColor: AD.muted,
-                disabledForegroundColor: AD.mutedFg,
-                elevation: 0,
-                shape: const StadiumBorder(),
+                disabledForegroundColor: B.faint,
+                minimumSize: const Size(0, 56),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: outline && online ? const BorderSide(color: B.line, width: 1.5) : BorderSide.none,
+                ),
               ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 20),
+                const SizedBox(height: 2),
+                Text(rate, style: const TextStyle(fontFamily: B.font, fontSize: 11.5, fontWeight: FontWeight.w600)),
+              ]),
             ),
           ),
         );
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(color: AD.white, border: Border(top: BorderSide(color: AD.border))),
-      child: SafeArea(
-        top: false,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (!online)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 10),
-              child: Text('Astrologer is currently offline', style: TextStyle(color: AD.primary, fontSize: 13, fontWeight: FontWeight.w600)),
-            ),
-          Row(children: [
-            pill('Chat', Icons.chat_bubble_outline, AD.astro, AD.white, _startChat),
-            const SizedBox(width: 12),
-            pill('Call', Icons.call_outlined, AD.gold, AD.astro, _startCall),
-          ]),
+    return AmDock(
+      white: true,
+      children: [
+        if (!online)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('Currently offline', textAlign: TextAlign.center, style: TextStyle(color: B.mute, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
+        Row(children: [
+          btn('Chat', Icons.chat_bubble_outline, fmt(a.chatRate), B.surface, B.ink, _startChat, outline: true),
+          const SizedBox(width: 8),
+          btn('Call', Icons.call_outlined, fmt(a.callRate), B.red, Colors.white, () => _startCall(CallType.voice)),
+          const SizedBox(width: 8),
+          btn('Video', Icons.videocam_outlined, fmt(a.videoRate), B.ink, Colors.white, () => _startCall(CallType.video)),
         ]),
-      ),
+      ],
     );
   }
 
@@ -1328,12 +994,7 @@ Connect now on Astromate! 🌟
       ));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to share: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to share: $e', tone: AmTone.danger);
       }
     }
   }
@@ -1341,12 +1002,7 @@ Connect now on Astromate! 🌟
 
   void _startChat() async {
     if (!_astrologer!.isOnline) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${_astrologer!.displayName} is currently offline'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      showAmToast(context, '${_astrologer!.displayName} is currently offline', tone: AmTone.danger);
       return;
     }
 
@@ -1370,26 +1026,7 @@ Connect now on Astromate! 🌟
 
     // Show loading indicator - waiting for astrologer to accept
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text('Requesting chat with ${_astrologer!.displayName}...'),
-            ],
-          ),
-          backgroundColor: AppColors.info,
-          duration: const Duration(seconds: 30), // Longer duration while waiting
-        ),
-      );
+      showAmToast(context, 'Requesting chat with ${_astrologer!.displayName}…', tone: AmTone.warn, duration: const Duration(seconds: 30));
     }
 
     StreamSubscription<Map<String, dynamic>>? acceptedSub;
@@ -1450,13 +1087,7 @@ Connect now on Astromate! 🌟
           );
         } else {
           // Chat was rejected
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${_astrologer!.displayName} is busy right now. Please try again later.'),
-              backgroundColor: AppColors.error,
-              duration: const Duration(seconds: 4),
-            ),
-          );
+          showAmToast(context, '${_astrologer!.displayName} is busy right now. Try again later.', tone: AmTone.danger, duration: const Duration(seconds: 4));
         }
       }
     } catch (e) {
@@ -1482,35 +1113,20 @@ Connect now on Astromate! 🌟
           errorMessage = 'Failed to start chat: ${e.toString().replaceAll('Exception: ', '')}';
         }
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMessage),
-            backgroundColor: AppColors.error,
-            duration: const Duration(seconds: 4),
-            action: SnackBarAction(
-              label: 'Retry',
-              textColor: Colors.white,
-              onPressed: () => _startChat(),
-            ),
-          ),
-        );
+        _showRetryToast(errorMessage, _startChat);
       }
     }
   }
 
-  void _startCall() async {
+  /// [type] preset by the Call / Video buttons; null asks with the call-type dialog.
+  void _startCall([CallType? type]) async {
     if (!_astrologer!.isOnline) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${_astrologer!.displayName} is currently offline'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      showAmToast(context, '${_astrologer!.displayName} is currently offline', tone: AmTone.danger);
       return;
     }
 
     // Show call type selection dialog
-    final callType = await _showCallTypeDialog();
+    final callType = type ?? await _showCallTypeDialog();
     if (callType == null) return;
 
     // Load fresh wallet balance from server before checking
@@ -1538,28 +1154,7 @@ Connect now on Astromate! 🌟
         _isLoading = true;
       });
       
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text('Starting ${callType.displayName.toLowerCase()} call...'),
-              ),
-            ],
-          ),
-          backgroundColor: AppColors.info,
-          duration: const Duration(seconds: 10), // Longer duration for loading
-        ),
-      );
+      showAmToast(context, 'Starting ${callType.displayName.toLowerCase()} call…', tone: AmTone.warn, duration: const Duration(seconds: 10));
     }
 
     try {
@@ -1624,18 +1219,7 @@ Connect now on Astromate! 🌟
           errorMessage = 'Failed to start call: ${e.toString().replaceAll('Exception: ', '')}';
         }
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMessage),
-            backgroundColor: AppColors.error,
-            duration: const Duration(seconds: 4),
-            action: SnackBarAction(
-              label: 'Retry',
-              textColor: Colors.white,
-              onPressed: () => _startCall(),
-            ),
-          ),
-        );
+        _showRetryToast(errorMessage, _startCall);
       }
     } finally {
       // Always hide loading state
@@ -1648,128 +1232,30 @@ Connect now on Astromate! 🌟
   }
 
   Future<CallType?> _showCallTypeDialog() async {
-    return showDialog<CallType>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        title: const Text(
-          'Choose Call Type',
-          style: TextStyle(
-            color: Colors.black87,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.call, color: AppColors.primary),
-              title: const Text(
-                'Voice Call',
-                style: TextStyle(
-                  color: Colors.black87,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              subtitle: Text(
-                '₹${_astrologer!.callRate.toInt()}/min',
-                style: TextStyle(
-                  color: Colors.grey[700],
-                ),
-              ),
-              onTap: () => Navigator.pop(context, CallType.voice),
-            ),
-            ListTile(
-              leading: const Icon(Icons.videocam, color: AppColors.primary),
-              title: const Text(
-                'Video Call',
-                style: TextStyle(
-                  color: Colors.black87,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              subtitle: Text(
-                '₹${_astrologer!.videoRate.toInt()}/min',
-                style: TextStyle(
-                  color: Colors.grey[700],
-                ),
-              ),
-              onTap: () => Navigator.pop(context, CallType.video),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: Colors.grey[600]),
-            ),
-          ),
-        ],
-      ),
+    return showAmSheet<CallType>(
+      context,
+      title: 'Voice or video call?',
+      child: (ctx) => AmGroup(children: [
+        AmRow(icon: Icons.phone_rounded, title: 'Voice call', value: '₹${_astrologer!.callRate.toInt()}/min', onTap: () => Navigator.pop(ctx, CallType.voice)),
+        AmRow(icon: Icons.videocam_rounded, title: 'Video call', value: '₹${_astrologer!.videoRate.toInt()}/min', onTap: () => Navigator.pop(ctx, CallType.video)),
+      ]),
     );
   }
 
   Future<bool?> _showInsufficientBalanceDialog(String message) async {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        title: Row(
-          children: [
-            Icon(Icons.account_balance_wallet, color: AppColors.error),
-            const SizedBox(width: 8),
-            const Text(
-              'Insufficient Balance',
-              style: TextStyle(
-                color: Colors.black87,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          message,
-          style: TextStyle(
-            color: Colors.black87,
-            fontSize: 14,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false), 
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: Colors.grey[600]),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary, 
-              foregroundColor: AppColors.white,
-              elevation: 2,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min, 
-              children: [
-                const Icon(Icons.add, size: 16), 
-                const SizedBox(width: 4), 
-                const Text(
-                  'Recharge Wallet',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return showAmDialog(
+      context,
+      icon: Icons.account_balance_wallet_rounded,
+      tone: AmTone.warn,
+      title: 'Low balance',
+      message: message,
+      primary: 'Add money',
+      secondary: 'Cancel',
     );
   }
+
+  // ponytail: a SnackBar styled like showAmToast, kept because it needs the Retry action
+  void _showRetryToast(String message, VoidCallback onRetry) =>
+      showAmToast(context, message, tone: AmTone.danger, duration: const Duration(seconds: 4), actionLabel: 'Retry', onAction: onRetry);
 
 }

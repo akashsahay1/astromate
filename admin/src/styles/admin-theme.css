@@ -1,23 +1,23 @@
 /* Astromate admin: design tokens (:root --am-*) and the app shell (sidebar, top bar, page head).
-   Components live in ds.css. Tokens: indigo #312e81, deep indigo #252270, gold #F2B50B, page #F4F6F8, borders #EDF0F2, danger #ef4444. */
+   Components live in ds.css. Tokens (brand, no indigo): red #DB0007, deep red #B30006, yellow #FEBC0C, page #F4F6F8, borders #EDF0F2, danger #ef4444. */
 :root {
-  --am-indigo: #312e81;
-  --am-indigo-deep: #252270;
-  --am-indigo-soft: #EEEDF7;
-  --am-lavender: #d4d1fa;
-  --am-lavender-ink: #afabda;
-  --am-gold: #F2B50B;
-  --am-page: #F4F6F8;
-  --am-line: #EDF0F2;
-  --am-ink: #111827;
-  --am-ink-2: #374151;
-  --am-mute: #6b7280;
-  --am-mute-2: #9ca3af;
-  --am-danger: #ef4444;
+  --am-indigo: #DB0007; /* legacy name: brand red */
+  --am-indigo-deep: #B30006;
+  --am-indigo-soft: #FFF1F0;
+  --am-lavender: #FFF8E1;
+  --am-lavender-ink: #8A5300;
+  --am-gold: #FEBC0C;
+  --am-page: #FAF8F4;
+  --am-line: #E9E3DA;
+  --am-ink: #171412;
+  --am-ink-2: #3B3632;
+  --am-mute: #6F6862;
+  --am-mute-2: #A39C95;
+  --am-danger: #DB0007;
   --am-danger-soft: #FEF0F0;
-  --am-success: #16a34a;
+  --am-success: #1E8C4E;
   --am-radius: 14px;
-  --am-shadow: 0 1px 3px rgba(17, 24, 39, .06), 0 4px 14px rgba(49, 46, 129, .05);
+  --am-shadow: 0 1px 3px rgba(17, 24, 39, .06), 0 4px 14px rgba(219, 0, 7, .05);
   --am-sw: 220px;
 }
 
@@ -49,7 +49,7 @@ body { color: var(--am-ink-2); }
   cursor: pointer; transition: background .15s;
 }
 .am-item:hover { background: var(--am-indigo-soft); }
-.am-item.is-active { background: var(--am-indigo); color: #fff !important; font-weight: 600; box-shadow: 0 4px 12px rgba(49, 46, 129, .25); }
+.am-item.is-active { background: var(--am-indigo); color: #fff !important; font-weight: 600; box-shadow: 0 4px 12px rgba(219, 0, 7, .25); }
 .am-item.is-parent-active { background: var(--am-indigo-soft); font-weight: 600; }
 .am-icon { width: 22px; text-align: center; font-size: 16px; flex-shrink: 0; }
 .am-caret { margin-left: auto; font-size: 16px; color: var(--am-mute-2); transition: transform .15s; }

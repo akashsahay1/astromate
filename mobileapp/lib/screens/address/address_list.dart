@@ -1,7 +1,6 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
-import '../../common/constants/dimensions.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/brand.dart';
+import '../../common/design/am_widgets.dart';
 import '../../models/address.dart';
 import '../../services/service_locator.dart';
 import '../../services/local/local_storage_service.dart';
@@ -42,57 +41,25 @@ class _AddressListScreenState extends State<AddressListScreen> {
 
     try {
       // Load addresses from API
-      final userId = _localStorage.getString('user_id') ?? 'user123';
+      final userId = _localStorage.getString('user_id') ?? (throw StateError('Please sign in again'));
       final result = await _addressesApiService.getAddresses(userId);
       
       if (result['success']) {
         _addresses = result['addresses'] as List<Address>;
       } else {
         debugPrint('Failed to load addresses: ${result['error']}');
-        _addresses = _getSampleAddresses(); // Fallback to sample data
+        _addresses = [];
+        if (mounted) showAmToast(context, 'Could not load your addresses', tone: AmTone.danger);
       }
     } catch (e) {
       debugPrint('Error loading addresses: $e');
-      _addresses = _getSampleAddresses();
+      _addresses = [];
+      if (mounted) showAmToast(context, 'Could not load your addresses', tone: AmTone.danger);
     } finally {
       setState(() {
         _isLoading = false;
       });
     }
-  }
-
-  List<Address> _getSampleAddresses() {
-    return [
-      Address(
-        id: '1',
-        fullName: 'John Doe',
-        phoneNumber: '+91 9876543210',
-        addressLine1: '123, Main Street',
-        addressLine2: 'Near City Mall',
-        city: 'Mumbai',
-        state: 'Maharashtra',
-        country: 'India',
-        pincode: '400001',
-        landmark: 'Opposite Bank of India',
-        isDefault: true,
-        addressType: 'home',
-        createdAt: DateTime.now().subtract(const Duration(days: 10)),
-      ),
-      Address(
-        id: '2',
-        fullName: 'John Doe',
-        phoneNumber: '+91 9876543210',
-        addressLine1: '456, Business Park',
-        addressLine2: 'Floor 5, Wing A',
-        city: 'Mumbai',
-        state: 'Maharashtra',
-        country: 'India',
-        pincode: '400070',
-        isDefault: false,
-        addressType: 'office',
-        createdAt: DateTime.now().subtract(const Duration(days: 5)),
-      ),
-    ];
   }
 
   Future<void> _addNewAddress() async {
@@ -131,25 +98,16 @@ class _AddressListScreenState extends State<AddressListScreen> {
   }
 
   Future<void> _deleteAddress(Address address) async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Address'),
-        content: Text('Are you sure you want to delete this ${address.addressTypeDisplayName.toLowerCase()} address?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete', style: TextStyle(color: AppColors.error)),
-          ),
-        ],
-      ),
+    final result = await amConfirm(
+      context,
+      title: 'Delete address?',
+      message: 'This ${address.addressTypeDisplayName.toLowerCase()} address will be removed.',
+      confirm: 'Delete',
+      destructive: true,
+      icon: Icons.delete_outline,
     );
 
-    if (result == true) {
+    if (result && mounted) {
       setState(() {
         _addresses.removeWhere((a) => a.id == address.id);
       });
@@ -174,12 +132,7 @@ class _AddressListScreenState extends State<AddressListScreen> {
     await _saveAddresses();
     
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Default address updated'),
-          backgroundColor: AppColors.success,
-        ),
-      );
+      showAmToast(context, 'Default address updated', tone: AmTone.success);
     }
   }
 
@@ -201,216 +154,129 @@ class _AddressListScreenState extends State<AddressListScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 243, 245, 249),
+      backgroundColor: B.bg,
       appBar: AppBar(
         title: Text(
-          widget.isSelectionMode ? 'Select Address' : 'My Addresses',
-          style: AppTextStyles.heading4.copyWith(color: AppColors.white),
+          widget.isSelectionMode ? 'Select address' : 'Addresses',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: B.ink),
         ),
-        backgroundColor: AppColors.primary,
+        centerTitle: true,
+        backgroundColor: B.bg,
+        surfaceTintColor: B.bg,
+        foregroundColor: B.ink,
         elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
+        leading: IconButton(tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: B.ink),
           onPressed: () => Navigator.pop(context),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add, color: AppColors.white),
-            onPressed: _addNewAddress,
-            tooltip: 'Add Address',
-          ),
-        ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: B.red))
           : _addresses.isEmpty
               ? _buildEmptyState()
-              : ListView.separated(
-                  padding: const EdgeInsets.all(Dimensions.paddingLg),
-                  itemCount: _addresses.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: Dimensions.spacingMd),
-                  itemBuilder: (context, index) => _buildAddressCard(_addresses[index]),
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  children: [
+                    for (final a in _addresses) ...[_buildAddressCard(a), const SizedBox(height: 10)],
+                    const SizedBox(height: 4),
+                    AmButton('Add new address', kind: AmButtonKind.outline, icon: const Icon(Icons.add), onPressed: _addNewAddress),
+                  ],
                 ),
     );
   }
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(
-            Icons.location_on_outlined,
-            size: 64,
-            color: AppColors.grey400,
-          ),
-          const SizedBox(height: Dimensions.spacingMd),
-          Text(
-            'No addresses found',
-            style: AppTextStyles.heading5.copyWith(color: AppColors.grey600),
-          ),
-          const SizedBox(height: Dimensions.spacingSm),
-          Text(
-            'Add your first address to get started',
-            style: AppTextStyles.bodyMedium.copyWith(color: AppColors.grey400),
-          ),
-          const SizedBox(height: Dimensions.spacingLg),
-          ElevatedButton.icon(
-            onPressed: _addNewAddress,
-            icon: const Icon(Icons.add),
-            label: const Text('Add Address'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.white,
-              padding: const EdgeInsets.symmetric(
-                horizontal: Dimensions.paddingXl,
-                vertical: Dimensions.paddingMd,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(Dimensions.radiusMd),
-              ),
-            ),
-          ),
-        ],
+      child: AmEmpty(
+        icon: Icons.location_on_outlined,
+        title: 'No addresses yet',
+        text: 'Add your first address to get started',
+        action: AmButton('Add address', expand: false, icon: const Icon(Icons.add), onPressed: _addNewAddress),
       ),
     );
   }
 
   Widget _buildAddressCard(Address address) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
+    return Material(
+      color: B.surface,
+      borderRadius: BorderRadius.circular(B.rCard),
       child: InkWell(
-        borderRadius: BorderRadius.circular(Dimensions.radiusMd),
+        borderRadius: BorderRadius.circular(B.rCard),
         onTap: widget.isSelectionMode ? () => _selectAddress(address) : null,
-        child: Padding(
-          padding: const EdgeInsets.all(Dimensions.paddingLg),
-          child: Column(
+        child: Ink(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+          padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              Semantics(
+                button: true,
+                selected: address.isDefault,
+                label: address.isDefault ? 'Default address' : 'Set as default',
+                child: GestureDetector(
+                  onTap: address.isDefault ? null : () => _setAsDefault(address),
+                  child: Container(
+                    width: 20,
+                    height: 20,
+                    margin: const EdgeInsets.only(top: 1),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      address.addressTypeDisplayName,
-                      style: AppTextStyles.overline.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: address.isDefault ? B.red : B.faint, width: address.isDefault ? 6 : 1.5),
                     ),
                   ),
-                  const SizedBox(width: Dimensions.spacingSm),
-                  if (address.isDefault)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.success.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        'Default',
-                        style: AppTextStyles.overline.copyWith(
-                          color: AppColors.success,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Text(address.addressTypeDisplayName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.ink)),
+                      if (address.isDefault) ...[const SizedBox(width: 6), const AmBadge('Default')],
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${address.fullName} · ${address.phoneNumber}',
+                      style: const TextStyle(fontSize: 12.5, color: B.ink2),
                     ),
-                  const Spacer(),
-                  PopupMenuButton<String>(
-                    onSelected: (value) {
-                      switch (value) {
-                        case 'edit':
-                          _editAddress(address);
-                          break;
-                        case 'delete':
-                          _deleteAddress(address);
-                          break;
-                        case 'default':
-                          _setAsDefault(address);
-                          break;
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      const PopupMenuItem(
-                        value: 'edit',
-                        child: Row(
-                          children: [
-                            Icon(Icons.edit, size: 18),
-                            SizedBox(width: 8),
-                            Text('Edit'),
-                          ],
-                        ),
-                      ),
-                      if (!address.isDefault)
-                        const PopupMenuItem(
-                          value: 'default',
-                          child: Row(
-                            children: [
-                              Icon(Icons.star, size: 18),
-                              SizedBox(width: 8),
-                              Text('Set as Default'),
-                            ],
-                          ),
-                        ),
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete, size: 18, color: AppColors.error),
-                            SizedBox(width: 8),
-                            Text('Delete', style: TextStyle(color: AppColors.error)),
-                          ],
-                        ),
-                      ),
-                    ],
+                    const SizedBox(height: 2),
+                    Text(address.fullAddress, style: const TextStyle(fontSize: 12.5, color: B.mute, height: 1.4)),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, size: 20, color: B.faint),
+                tooltip: 'Address options',
+                onSelected: (value) {
+                  switch (value) {
+                    case 'edit':
+                      _editAddress(address);
+                      break;
+                    case 'delete':
+                      _deleteAddress(address);
+                      break;
+                    case 'default':
+                      _setAsDefault(address);
+                      break;
+                  }
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Row(children: [Icon(Icons.edit_outlined, size: 18, color: B.ink), SizedBox(width: 8), Text('Edit')]),
+                  ),
+                  if (!address.isDefault)
+                    const PopupMenuItem(
+                      value: 'default',
+                      child: Row(children: [Icon(Icons.check_circle_outline, size: 18, color: B.ink), SizedBox(width: 8), Text('Set as default')]),
+                    ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(children: [Icon(Icons.delete_outline, size: 18, color: B.red), SizedBox(width: 8), Text('Delete', style: TextStyle(color: B.red))]),
                   ),
                 ],
               ),
-              const SizedBox(height: Dimensions.spacingMd),
-              Text(
-                address.fullName,
-                style: AppTextStyles.bodyLarge.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimaryLight,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                address.phoneNumber,
-                style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondaryLight),
-              ),
-              const SizedBox(height: Dimensions.spacingSm),
-              Text(
-                address.fullAddress,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondaryLight,
-                  height: 1.4,
-                ),
-              ),
-              
-              if (widget.isSelectionMode) ...[
-                const SizedBox(height: Dimensions.spacingMd),
-                Row(
-                  children: [
-                    const Spacer(),
-                    TextButton(
-                      onPressed: () => _selectAddress(address),
-                      child: Text(
-                        'Select This Address',
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
             ],
           ),
         ),

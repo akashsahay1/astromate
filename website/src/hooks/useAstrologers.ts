@@ -58,3 +58,12 @@ export function useAstrologers() {
     select: (list) => (lang === "hi" ? list.map((a) => ({ ...a, languages: a.languages.map((l) => hindi[l] ?? l) })) : list),
   });
 }
+
+// Real numbers for the homepage, from the same list (no made-up counts).
+// ponytail: counts come from the first 50 astrologers; add a stats endpoint when there are more.
+export function useLiveStats() {
+  const { data = [] } = useAstrologers();
+  const rated = data.filter((a) => a.rating > 0);
+  const rating = rated.length ? rated.reduce((s, a) => s + a.rating, 0) / rated.length : 0;
+  return { online: data.filter((a) => a.available).length, total: data.length, rating };
+}

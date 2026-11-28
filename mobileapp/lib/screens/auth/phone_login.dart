@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:intl_phone_field/intl_phone_field.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
+import 'auth_kit.dart';
 import '../../services/service_locator.dart';
 import '../../services/auth/auth_service.dart';
 
@@ -17,7 +18,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   final _phoneController = TextEditingController();
   late final AuthService _authService;
 
-  String _completePhoneNumber = '';
+  String get _completePhoneNumber => '+91${_phoneController.text.trim()}'; // ponytail: India only, like the other phone screens
   bool _isLoading = false;
 
   @override
@@ -34,11 +35,6 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
 
   Future<void> _sendOTP() async {
     if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
-    if (_completePhoneNumber.isEmpty) {
-      _showSnackBar('Please enter a valid phone number', isError: true);
       return;
     }
 
@@ -60,10 +56,10 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
           );
         }
       } else {
-        _showSnackBar(result['error'] ?? 'Failed to send OTP', isError: true);
+        _toast(result['error'] ?? 'Failed to send OTP', isError: true);
       }
     } catch (e) {
-      _showSnackBar('Error: ${e.toString()}', isError: true);
+      _toast('Error: ${e.toString()}', isError: true);
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -71,161 +67,56 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     }
   }
 
-  void _showSnackBar(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.error : AppColors.success,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
+  void _toast(String message, {bool isError = false}) {
+    showAmToast(context, message, tone: isError ? AmTone.danger : AmTone.success);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.grey50,
-      appBar: AppBar(
-        title: Text(
-          'Phone Login',
-          style: AppTextStyles.heading4.copyWith(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.w600,
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: B.bg,
+        appBar: authAppBar(),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            children: [
+              const AuthHeader('Log in with phone'),
+              const SizedBox(height: 16),
+              AmField(
+                label: 'Mobile number',
+                controller: _phoneController,
+                hint: '10-digit number',
+                autofocus: true,
+                keyboardType: TextInputType.phone,
+                autofillHints: const [AutofillHints.telephoneNumberNational],
+                prefix: const AmPrefixText('+91'),
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                helper: "We'll send you a one-time code by SMS.",
+                onSubmitted: (_) => _sendOTP(),
+                validator: (v) {
+                  if (v == null || v.isEmpty) return 'Please enter your phone number';
+                  if (v.length < 10) return 'Phone number must be 10 digits';
+                  return null;
+                },
+              ),
+              Center(
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text.rich(TextSpan(style: TextStyle(fontSize: 13, color: B.mute), children: [
+                    TextSpan(text: "Don't have an account? "),
+                    TextSpan(text: 'Sign up', style: TextStyle(color: B.red, fontWeight: FontWeight.w700)),
+                  ])),
+                ),
+              ),
+            ],
           ),
         ),
-        backgroundColor: Colors.transparent,
-        foregroundColor: AppColors.textPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 20),
-
-                // Title
-                Text(
-                  'Welcome back',
-                  style: AppTextStyles.heading3.copyWith(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Enter your phone number to login',
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-
-                const SizedBox(height: 32),
-
-                // Phone Number Field
-                IntlPhoneField(
-                  controller: _phoneController,
-                  decoration: InputDecoration(
-                    labelText: 'Phone Number',
-                    hintText: 'Enter your phone number',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: AppColors.grey300),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: AppColors.primary, width: 2),
-                    ),
-                  ),
-                  initialCountryCode: 'IN',
-                  onChanged: (phone) {
-                    _completePhoneNumber = phone.completeNumber;
-                  },
-                  validator: (phone) {
-                    if (phone == null || phone.number.isEmpty) {
-                      return 'Please enter your phone number';
-                    }
-                    if (phone.number.length < 10) {
-                      return 'Phone number must be at least 10 digits';
-                    }
-                    return null;
-                  },
-                ),
-
-                const SizedBox(height: 32),
-
-                // Send OTP Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: ElevatedButton(
-                    onPressed: _isLoading ? null : _sendOTP,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: AppColors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 2,
-                    ),
-                    child: _isLoading
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                            ),
-                          )
-                        : Text(
-                            'Send OTP',
-                            style: AppTextStyles.buttonLarge.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // Sign up Link
-                Center(
-                  child: TextButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                    },
-                    child: RichText(
-                      text: TextSpan(
-                        text: "Don't have an account? ",
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: 'Sign Up',
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        bottomNavigationBar: keyboardDock(context, [
+          AmButton('Send code', loading: _isLoading, onPressed: _sendOTP),
+        ]),
       ),
     );
   }

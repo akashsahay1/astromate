@@ -436,9 +436,9 @@ NotificationContent formatNotificationContent(Map<String, dynamic> data) {
   switch (type) {
     case NotificationType.incomingCall:
       final callerName = data['caller_name'] ?? 'Unknown';
-      final callType = data['call_type'] ?? 'voice';
+      final callType = (data['call_type'] ?? 'voice').toString().split('.').last;
       return NotificationContent(
-        title: 'Incoming ${callType.toString().split('.').last.toUpperCase()} Call',
+        title: 'Incoming ${callType[0].toUpperCase()}${callType.substring(1).toLowerCase()} Call',
         body: '$callerName is calling you',
         largeIcon: 'call_icon',
       );

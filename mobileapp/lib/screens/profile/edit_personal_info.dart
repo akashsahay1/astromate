@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../common/utils/validation_patterns.dart';
 import '../../config/config.dart';
 import '../../services/auth/auth_service.dart';
@@ -91,7 +91,6 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
     });
 
     try {
-      final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
 
       // Check if email needs verification (new or changed email)
@@ -100,7 +99,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
           currentEmail.toLowerCase() != _originalEmail.toLowerCase();
 
       // Experts need a verified email for approval; someone who signed up with email never verified it yet
-      final needsVerification = emailChanged || (_isAstrologer && !_isEmailVerified && currentEmail.isNotEmpty);
+      final needsVerification = !_isProfileLocked && (emailChanged || (_isAstrologer && !_isEmailVerified && currentEmail.isNotEmpty));
 
       if (needsVerification) {
         // Email was added, changed or never verified - verify via OTP
@@ -110,11 +109,11 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
         );
 
         if (!result['success']) {
-          _showSnackBar(result['error'] ?? 'Failed to send OTP', isError: true);
+          _toast(result['error'] ?? 'Failed to send OTP', isError: true);
           return;
         }
 
-        _showSnackBar('OTP sent to $currentEmail', isError: false);
+        _toast('OTP sent to $currentEmail', isError: false);
 
         if (!mounted) return;
 
@@ -134,45 +133,42 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
         // If verification failed or cancelled, don't proceed
         if (verified != true) {
           if (mounted) {
-            _showSnackBar('Email verification cancelled', isError: true);
+            _toast('Email verification cancelled', isError: true);
           }
           return;
         }
       }
 
       // Now update the profile (email is verified if it was changed)
+      // Approved experts: name, email and phone are locked; only send what they can still change.
       final updateData = <String, dynamic>{
-        'full_name': _nameController.text.trim(),
+        if (!_isProfileLocked) 'full_name': _nameController.text.trim(),
       };
 
       // Only include email if it hasn't changed (already saved during verification)
       // or if it's the same as before
-      if (!needsVerification && currentEmail.isNotEmpty) {
+      if (!_isProfileLocked && !needsVerification && currentEmail.isNotEmpty) {
         updateData['email_address'] = currentEmail;
       }
 
-      if (_phoneController.text.trim().isNotEmpty) {
+      if (!_isProfileLocked && _phoneController.text.trim().isNotEmpty) {
         updateData['phone_number'] = _phoneController.text.trim();
       }
       if (_isAstrologer && _usernameController.text.trim() != _originalUsername) {
         updateData['username'] = _usernameController.text.trim();
       }
 
+      if (updateData.isEmpty) {
+        navigator.pop(false); // nothing editable changed
+        return;
+      }
       await _authService.updateUserProfile(updateData);
       await _authService.refreshCurrentUser();
 
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(needsVerification
-              ? 'Email verified and profile updated successfully!'
-              : 'Personal information updated successfully!'),
-          backgroundColor: AppColors.success,
-        ),
-      );
+      showAmToast(context, needsVerification ? 'Email verified and profile saved' : 'Profile saved', tone: AmTone.success);
       navigator.pop(true); // Return true to indicate success
     } catch (e) {
-      final messenger = ScaffoldMessenger.of(context);
       String errorMessage = 'Failed to update profile';
       final errorString = e.toString();
       final extractedMessage = ValidationPatterns.extractExceptionMessage(errorString);
@@ -181,12 +177,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       }
 
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(errorMessage),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      if (mounted) showAmToast(context, errorMessage, tone: AmTone.danger);
     } finally {
       if (mounted) {
         setState(() {
@@ -196,232 +187,68 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
     }
   }
 
-  void _showSnackBar(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.error : AppColors.success,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
+  void _toast(String message, {bool isError = false}) {
+    showAmToast(context, message, tone: isError ? AmTone.danger : AmTone.success);
   }
 
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    TextInputType? keyboardType,
-    bool enabled = true,
-    String? Function(String?)? validator,
-    List<TextInputFormatter>? inputFormatters,
-    String? prefixText,
-    bool isVerified = false,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      enabled: enabled,
-      validator: validator,
-      inputFormatters: inputFormatters,
-      style: AppTextStyles.bodyMedium.copyWith(
-        color: enabled ? AppColors.textPrimaryLight : AppColors.textSecondaryLight,
-      ),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondaryLight),
-        prefixIcon: Icon(icon, color: AppColors.primary, size: 20),
-        prefixText: prefixText,
-        prefixStyle: AppTextStyles.bodyMedium.copyWith(
-          color: enabled ? AppColors.textPrimaryLight : AppColors.textSecondaryLight,
-        ),
-        suffixIcon: isVerified
-            ? Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: const BoxDecoration(
-                    color: AppColors.success,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.check,
-                    color: AppColors.white,
-                    size: 14,
-                  ),
-                ),
-              )
-            : null,
-        suffixIconConstraints: isVerified
-            ? const BoxConstraints(minWidth: 36, minHeight: 36)
-            : null,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.error, width: 2),
-        ),
-        filled: true,
-        fillColor: enabled ? AppColors.white : AppColors.grey50,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      ),
-    );
+  Future<void> _emailSupport() async {
+    final emailUri = Uri(scheme: 'mailto', path: Config.supportEmail, query: 'subject=Account Update Request');
+    if (await canLaunchUrl(emailUri)) {
+      await launchUrl(emailUri);
+    } else {
+      if (!mounted) return;
+      if (mounted) showAmToast(context, 'Email: ${Config.supportEmail}');
+    }
   }
 
-  Widget _buildContactSupportSection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        children: [
-          Icon(
-            Icons.verified_user,
-            color: AppColors.success,
-            size: 32,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Your profile is verified',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.bodyLarge.copyWith(
-              color: AppColors.textPrimaryLight,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'To update your account details, please contact our support team',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondaryLight,
-            ),
-          ),
-          const SizedBox(height: 16),
-          InkWell(
-            onTap: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final Uri emailUri = Uri(
-                scheme: 'mailto',
-                path: Config.supportEmail,
-                query: 'subject=Account Update Request',
-              );
-              final canLaunch = await canLaunchUrl(emailUri);
-              if (canLaunch) {
-                await launchUrl(emailUri);
-              } else {
-                if (!mounted) return;
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text('Email: ${Config.supportEmail}'),
-                    backgroundColor: AppColors.primary,
-                  ),
-                );
-              }
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.email_outlined,
-                    color: AppColors.white,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    Config.supportEmail,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  static const _gap = SizedBox(height: 16);
 
   @override
   Widget build(BuildContext context) {
+    final locked = _isProfileLocked;
+    final phoneLocked = locked || (_isAstrologer && _isPhoneVerified); // verified login number
+    final emailVerified = _isEmailVerified &&
+        _originalEmail.isNotEmpty &&
+        _emailController.text.trim().toLowerCase() == _originalEmail.toLowerCase();
     return Scaffold(
-      backgroundColor: AppColors.grey50,
-      appBar: AppBar(
-        title: const Text('Personal Information'),
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
-        elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back_ios),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+      backgroundColor: B.bg,
+      appBar: AppBar(title: const Text('Personal details')),
+      bottomNavigationBar: _isLoading
+          ? null
+          : AmDock(children: [AmButton('Save', loading: _isUpdating, onPressed: _updateProfile)]),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: B.red))
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Section heading
-                    Text(
-                      'Personal Information',
-                      style: AppTextStyles.bodyLarge.copyWith(
-                        color: AppColors.textPrimaryLight,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Full Name (read-only if profile is locked)
-                    _buildTextField(
+                    AmField(
+                      label: 'Full name',
                       controller: _nameController,
-                      label: 'Full Name',
-                      icon: Icons.person_outline,
-                      enabled: !_isProfileLocked,
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your name';
-                        }
-                        if (value.trim().length < 2) {
-                          return 'Name must be at least 2 characters';
-                        }
-                        return null;
-                      },
+                      locked: locked,
+                      textCapitalization: TextCapitalization.words,
+                      helper: locked ? 'Locked after approval. Contact support to change.' : null,
+                      validator: locked
+                          ? null
+                          : (value) {
+                              if (value == null || value.trim().isEmpty) return 'Please enter your name';
+                              if (value.trim().length < 2) return 'Name must be at least 2 characters';
+                              return null;
+                            },
                     ),
-                    const SizedBox(height: 16),
+                    _gap,
 
                     // Username: the short public name customers see; editable even after approval
                     if (_isAstrologer) ...[
-                      _buildTextField(
+                      AmField(
+                        label: 'Username',
                         controller: _usernameController,
-                        label: 'Username (shown to customers)',
-                        icon: Icons.alternate_email,
+                        prefix: const Text('@', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: B.mute)),
+                        hint: 'yourname',
+                        helper: 'Shown to customers. Letters, numbers, dot or underscore.',
                         validator: (value) {
                           final v = value?.trim() ?? '';
                           if (!RegExp(r'^[A-Za-z][A-Za-z0-9._]{2,14}$').hasMatch(v) || RegExp(r'[._]{2}|[._]$').hasMatch(v)) {
@@ -430,130 +257,68 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: 16),
+                      _gap,
                     ],
 
-                    // Email Address (editable while pending admin approval)
-                    _buildTextField(
+                    // Email (editable while pending admin approval)
+                    AmField(
+                      label: 'Email',
                       controller: _emailController,
-                      label: 'Email Address',
-                      icon: Icons.email_outlined,
                       keyboardType: TextInputType.emailAddress,
-                      enabled: !_isProfileLocked,  // Editable until admin approves
-                      // Show verified only if email exists, is verified, and hasn't been changed
-                      isVerified: _isEmailVerified &&
-                          _originalEmail.isNotEmpty &&
-                          _emailController.text.trim().toLowerCase() == _originalEmail.toLowerCase(),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your email';
-                        }
-                        if (!ValidationPatterns.isValidEmailSimple(value.trim())) {
-                          return 'Please enter a valid email address';
-                        }
-                        return null;
-                      },
+                      locked: locked,
+                      onChanged: (_) => setState(() {}), // refresh the verified badge
+                      suffix: emailVerified ? const AmBadge('✓ Verified', tone: AmTone.success) : null,
+                      helper: locked
+                          ? '${emailVerified ? 'Verified. ' : ''}Locked after approval. Contact support to change.'
+                          : null,
+                      validator: locked
+                          ? null
+                          : (value) {
+                              if (value == null || value.trim().isEmpty) return 'Please enter your email';
+                              if (!ValidationPatterns.isValidEmailSimple(value.trim())) return 'Please enter a valid email address';
+                              return null;
+                            },
                     ),
-                    const SizedBox(height: 16),
+                    _gap,
 
-                    // Phone Number (read-only for astrologers, phone is their login)
-                    _buildTextField(
+                    AmField(
+                      label: 'Mobile number',
                       controller: _phoneController,
-                      label: 'Phone Number',
-                      icon: Icons.phone_outlined,
                       keyboardType: TextInputType.phone,
-                      enabled: !_isAstrologer || !_isPhoneVerified, // locked only when it is a verified login number
-                      prefixText: '+91 ',
-                      // Show verified if phone exists and is verified
-                      isVerified: _isPhoneVerified && _phoneController.text.trim().isNotEmpty,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(10),
-                      ],
-                      validator: (value) {
-                        if ((_isMerch || _isAstrologer) && (value ?? '').trim().isEmpty) return 'Please enter your phone number';
-                        if (value != null && value.trim().isNotEmpty) {
-                          if (value.trim().length != 10) {
-                            return 'Phone number must be 10 digits';
-                          }
-                        }
-                        return null;
-                      },
+                      locked: phoneLocked,
+                      prefix: const AmPrefixText('+91'),
+                      hint: '10-digit number',
+                      helper: phoneLocked
+                          ? 'Your login number. Contact support to change it.'
+                          : (_phoneController.text.trim().isEmpty ? 'Add a number so customers and our team can reach you' : null),
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                      validator: phoneLocked
+                          ? null
+                          : (value) {
+                              if ((_isMerch || _isAstrologer) && (value ?? '').trim().isEmpty) return 'Please enter your phone number';
+                              if (value != null && value.trim().isNotEmpty && value.trim().length != 10) return 'Phone number must be 10 digits';
+                              return null;
+                            },
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 20),
 
-                    // Action section based on user type and status
-                    if (_isProfileLocked)
-                      // Admin approved - profile is read-only
-                      _buildContactSupportSection()
-                    else
-                      // Profile can be updated
-                      Column(
-                        children: [
-                          // Show info for astrologers pending approval
-                          if (_isAstrologer && !_isAdminVerified)
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 16),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AppColors.info.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: AppColors.info.withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.info_outline,
-                                    size: 20,
-                                    color: AppColors.info,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      'You can fill in missing details. Submitted details can\'t be changed while under review.',
-                                      style: AppTextStyles.bodySmall.copyWith(
-                                        color: AppColors.textPrimaryLight,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          SizedBox(
-                            height: 52,
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: _isUpdating ? null : _updateProfile,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: AppColors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                elevation: 2,
-                              ),
-                              child: _isUpdating
-                                  ? const SizedBox(
-                                      width: 24,
-                                      height: 24,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                                      ),
-                                    )
-                                  : const Text(
-                                      'Update',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                            ),
+                    if (locked)
+                      AmNote(
+                        '',
+                        icon: Icons.lock_outline,
+                        tone: AmTone.neutral,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('Your profile is approved. Name, email and phone are locked; contact support to change them.',
+                              style: TextStyle(fontSize: 13, color: B.ink2, height: 1.4)),
+                          const SizedBox(height: 6),
+                          GestureDetector(
+                            onTap: _emailSupport,
+                            child: Text(Config.supportEmail, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.red)),
                           ),
-                        ],
-                      ),
+                        ]),
+                      )
+                    else if (_isAstrologer && !_isAdminVerified)
+                      const AmNote("You can fill in missing details. Submitted details can't be changed while under review."),
                   ],
                 ),
               ),

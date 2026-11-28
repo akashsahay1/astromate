@@ -2,9 +2,9 @@ import { SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Phone, MessageCircle, Check, Shield, Star } from "lucide-react";
-import { fetchSite } from "@/hooks/useSupabaseData";
+import { fetchSite, type MantraService } from "@/hooks/useSupabaseData";
 import { mantraJaapImages } from "@/data/mantraJaapImages";
-import { useBookingFlow } from "@/components/BookingFlowProvider";
+import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useT, usePick } from "@/hooks/useLang";
@@ -20,12 +20,12 @@ const MantraJaapDetail = () => {
   const [booking, setBooking] = useState(false);
   const t = useT();
   const pick = usePick();
-  const [jaap, setJaap] = useState<any>(null);
+  const [jaap, setJaap] = useState<MantraService | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchJaap = async () => {
-      const data = await fetchSite("mantra_services", id).catch(() => null);
+      const data = await fetchSite<MantraService>("mantra_services", id).catch(() => null);
       setJaap(data);
       setLoading(false);
     };

@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
-import '../../common/design/account_widgets.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
+import '../../widgets/home/tool_kit.dart';
 import '../../common/design/astro_design.dart';
 import '../../services/astro/kundli_milan.dart';
 import '../../services/auth/auth_service.dart';
@@ -49,90 +51,82 @@ class BirthFields extends StatelessWidget {
   final VoidCallback onChanged;
   const BirthFields({super.key, required this.d, required this.showErrors, required this.onChanged});
 
-  Widget _picker(BuildContext context, String text, String hint, String? error, VoidCallback onTap, IconData icon) => InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: InputDecorator(
-          decoration: AC.input(hint: hint, suffix: Icon(icon, size: 18, color: AC.mute)).copyWith(errorText: error),
-          isEmpty: text.isEmpty,
-          child: Text(text, style: const TextStyle(fontSize: 14, color: AC.ink)),
-        ),
-      );
-
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        AccountField(
-          label: 'Name*',
-          child: TextField(
+  Widget build(BuildContext context) => Form(
+        // always: validators only return a message once showErrors is on
+        autovalidateMode: AutovalidateMode.always,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AmField(
+            label: 'Name*',
             controller: d.name,
+            hint: 'Full name',
             textCapitalization: TextCapitalization.words,
             onChanged: (_) => onChanged(),
-            decoration: AC.input(hint: 'Full name').copyWith(errorText: showErrors && d.name.text.trim().isEmpty ? 'Please enter a name' : null),
+            validator: (v) => showErrors && (v ?? '').trim().isEmpty ? 'Please enter a name' : null,
           ),
-        ),
-        const SizedBox(height: 14),
-        AccountField(
-          label: 'Gender',
-          child: AccountSegments(options: const ['Male', 'Female', 'Other'], value: d.gender, onChanged: (g) {
-            d.gender = g;
-            onChanged();
-          }),
-        ),
-        const SizedBox(height: 14),
-        AccountField(
-          label: 'Date of birth*',
-          child: _picker(
-            context,
-            d.dob == null ? '' : DateFormat('d MMM yyyy').format(d.dob!),
-            'Select date',
-            showErrors && d.dob == null ? 'Please select a date of birth' : null,
-            () async {
-              final now = DateTime.now();
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: d.dob ?? DateTime(now.year - 25),
-                firstDate: DateTime(1900),
-                lastDate: now,
-              );
-              if (picked != null) {
-                d.dob = picked;
-                onChanged();
-              }
+          const SizedBox(height: 12),
+          AmSegmented<String>(
+            options: const [('Male', 'Male'), ('Female', 'Female'), ('Other', 'Other')],
+            value: d.gender,
+            onChanged: (g) {
+              d.gender = g;
+              onChanged();
             },
-            Icons.calendar_today_outlined,
           ),
-        ),
-        const SizedBox(height: 14),
-        AccountField(
-          label: 'Time of birth',
-          hint: 'Optional — if unknown, 12:00 noon (IST) is used.',
-          child: _picker(
-            context,
-            d.tob == null ? '' : d.tob!.format(context),
-            'Select time',
-            null,
-            () async {
-              final picked = await showTimePicker(context: context, initialTime: d.tob ?? const TimeOfDay(hour: 12, minute: 0));
-              if (picked != null) {
-                d.tob = picked;
-                onChanged();
-              }
-            },
-            Icons.schedule,
+          const SizedBox(height: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: AmPickField(
+                label: 'Date*',
+                value: d.dob == null ? null : DateFormat('d MMM yyyy').format(d.dob!),
+                errorText: showErrors && d.dob == null ? 'Select a date' : null,
+                onTap: () async {
+                  final now = DateTime.now();
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: d.dob ?? DateTime(now.year - 25),
+                    firstDate: DateTime(1900),
+                    lastDate: now,
+                  );
+                  if (picked != null) {
+                    d.dob = picked;
+                    onChanged();
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AmPickField(
+                label: 'Time',
+                value: d.tob?.format(context),
+                icon: Icons.schedule,
+                onTap: () async {
+                  final picked = await showTimePicker(context: context, initialTime: d.tob ?? const TimeOfDay(hour: 12, minute: 0));
+                  if (picked != null) {
+                    d.tob = picked;
+                    onChanged();
+                  }
+                },
+              ),
+            ),
+          ]),
+          const Padding(
+            padding: EdgeInsets.only(left: 2, top: 6),
+            child: Text('Time is optional; if unknown, 12:00 noon (IST) is used.', style: TextStyle(fontSize: 12, color: B.mute)),
           ),
-        ),
-        const SizedBox(height: 14),
-        AccountField(
-          label: 'Birth place*',
-          child: TextField(
+          const SizedBox(height: 12),
+          AmField(
+            label: 'Place of birth*',
             controller: d.place,
+            hint: 'City, State, Country',
+            prefix: const Icon(Icons.place_outlined, size: 18, color: B.faint),
             textCapitalization: TextCapitalization.words,
             onChanged: (_) => onChanged(),
-            decoration: AC.input(hint: 'City, State, Country')
-                .copyWith(errorText: showErrors && d.place.text.trim().isEmpty ? 'Please enter a birth place' : null),
+            validator: (v) => showErrors && (v ?? '').trim().isEmpty ? 'Please enter a birth place' : null,
           ),
-        ),
-      ]);
+        ]),
+      );
 }
 
 /// Scrolls [key]'s widget into view after the next frame (result panels sit below the form).
@@ -181,42 +175,50 @@ class _FreeKundliScreenState extends State<FreeKundliScreen> {
   Widget _row(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 110, child: Text(label, style: const TextStyle(fontSize: 13, color: AC.mute))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AC.ink))),
+          SizedBox(width: 110, child: Text(label, style: const TextStyle(fontSize: 13, color: B.mute))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.ink))),
         ]),
       );
 
   @override
   Widget build(BuildContext context) {
     final c = _chart;
-    return AccountScaffold(title: 'Free Kundli', children: [
-      AccountPanel(children: [
-        const Center(child: DesignImage('kundli-chart', height: 110)),
-        const Text('Enter your birth details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AC.ink)),
-        BirthFields(d: _d, showErrors: _showErrors, onChanged: () => setState(() {})),
-        AccountPrimaryButton('Kundli Banayein', onPressed: _submit),
-        if (_showErrors) const Text('Please fill in all fields marked *.', style: TextStyle(fontSize: 13, color: Color(0xFFB3261E))),
-      ]),
-      if (c != null)
-        AccountPanel(key: _resultKey, children: [
-          Text("$_forName's Moon chart", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AC.ink)),
-          Column(children: [
-            _row('Moon sign', '${c.rashi} (${c.rashiHi})'),
-            _row('Rashi lord', c.rashiLord),
-            _row('Nakshatra', '${c.nak.name} · Pada ${c.pada}'),
-            _row('Gana / Nadi', '${c.nak.gana} · ${c.nak.nadi}'),
+    return ToolScaffold(
+      title: 'Free kundli',
+      dock: [
+        if (c == null)
+          AmButton('Make my kundli', onPressed: _submit)
+        else
+          AmButton('Talk to an astrologer', kind: AmButtonKind.cta, icon: const Icon(Icons.chat_bubble_outline), onPressed: () => Navigator.pop(context, 'consult')),
+      ],
+      children: [
+        ToolCard(children: [
+          Row(children: [
+            const DesignImage('kundli-chart', width: 56, height: 56),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Your Moon chart from your birth details, free.', style: TextStyle(fontSize: 13.5, color: B.ink2))),
           ]),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: AD.muted, borderRadius: BorderRadius.circular(10)),
-            child: const Text(
+        ]),
+        BirthFields(d: _d, showErrors: _showErrors, onChanged: () => setState(() {
+          _chart = null; // edited details → Make my kundli again
+        })),
+        if (_showErrors) const AmNote('Please fill in all fields marked *.', tone: AmTone.danger, icon: Icons.error_outline),
+        if (c != null)
+          ToolCard(key: _resultKey, children: [
+            Text("$_forName's Moon chart", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.ink)),
+            Column(children: [
+              _row('Moon sign', '${c.rashi} (${c.rashiHi})'),
+              _row('Rashi lord', c.rashiLord),
+              _row('Nakshatra', '${c.nak.name} · Pada ${c.pada}'),
+              _row('Gana / Nadi', '${c.nak.gana} · ${c.nak.nadi}'),
+            ]),
+            const AmNote(
               "This is a basic Moon chart, calculated from the Moon's position at birth (Lahiri ayanamsa, birth time taken as IST). "
               'A full birth chart with Lagna, houses and planetary periods needs an accurate birth time and place — an astrologer can prepare and read it for you.',
-              style: TextStyle(fontSize: 12, height: 1.4, color: AC.mute),
+              tone: AmTone.neutral,
             ),
-          ),
-          AccountPrimaryButton('Talk to an astrologer', onPressed: () => Navigator.pop(context, 'consult')),
-        ]),
-    ]);
+          ]),
+      ],
+    );
   }
 }

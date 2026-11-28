@@ -1,8 +1,8 @@
 import { Star } from "lucide-react";
-import { useTestimonials, useSiteContent } from "@/hooks/useSupabaseData";
+import { useTestimonials, useSiteContent, type Testimonial } from "@/hooks/useSupabaseData";
 import { usePick, useT } from "@/hooks/useLang";
 
-const fallbackTestimonials = [
+const fallbackTestimonials: Testimonial[] = [
   {
     name: "रोहित मेहरा",
     name_en: "Rohit Mehra",

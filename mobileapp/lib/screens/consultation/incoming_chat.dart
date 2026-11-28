@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/brand.dart';
+import '../../common/design/am_widgets.dart';
 import '../../models/chat.dart';
 import '../../models/astrologer.dart';
 import '../../models/user.dart';
@@ -30,6 +32,10 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
   bool _isAccepting = false;
   bool _isRejecting = false;
 
+  // Display-only countdown matching the 60 s auto-reject below
+  int _secondsLeft = 60;
+  Timer? _countdown;
+
   @override
   void initState() {
     super.initState();
@@ -45,6 +51,11 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
     // Start ringtone
     _ringtoneService.startRingtone();
 
+    _countdown = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted || _secondsLeft <= 0) return t.cancel();
+      setState(() => _secondsLeft--);
+    });
+
     // Setup chat timeout (auto-reject after 60 seconds)
     Future.delayed(const Duration(seconds: 60), () {
       if (mounted && !_isAccepting && !_isRejecting) {
@@ -55,212 +66,85 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
 
   @override
   void dispose() {
+    _countdown?.cancel();
     _ringtoneService.stopRingtone();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.callBackground,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 60),
-            _buildHeader(),
-            const Spacer(),
-            _buildUserInfo(),
-            const Spacer(),
-            _buildChatActions(),
-            const SizedBox(height: 50),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Column(
-      children: [
-        Text(
-          'Chat Request',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.white.withValues(alpha: 0.7),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUserInfo() {
     final chatRate = widget.chatData['chatRate'] ?? 0;
+    final name = widget.chatData['userName']?.toString() ?? 'Customer';
+    final question = (widget.chatData['question'] ?? widget.chatData['message'])?.toString();
+    final busy = _isAccepting || _isRejecting;
+    final mm = (_secondsLeft ~/ 60).toString();
+    final ss = (_secondsLeft % 60).toString().padLeft(2, '0');
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Profile picture
-        Container(
-          width: 120,
-          height: 120,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: AppColors.white.withValues(alpha: 0.3),
-              width: 3,
-            ),
-          ),
-          child: ClipOval(
-            child: widget.chatData['userAvatar'] != null
-                ? Image.network(
-                    widget.chatData['userAvatar'],
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return _buildDefaultAvatar();
-                    },
-                  )
-                : _buildDefaultAvatar(),
-          ),
-        ),
-
-        const SizedBox(height: 24),
-
-        // User name
-        Text(
-          widget.chatData['userName'] ?? 'Customer',
-          style: AppTextStyles.heading3.copyWith(
-            color: AppColors.white,
-            fontWeight: FontWeight.w600,
-          ),
-          textAlign: TextAlign.center,
-        ),
-
-        const SizedBox(height: 8),
-
-        // Status text
-        Text(
-          'wants to start a chat',
-          style: AppTextStyles.bodyLarge.copyWith(
-            color: AppColors.white.withValues(alpha: 0.6),
-          ),
-          textAlign: TextAlign.center,
-        ),
-
-        const SizedBox(height: 16),
-
-        // Chat rate info
-        Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 8,
-          ),
-          decoration: BoxDecoration(
-            color: AppColors.white.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            '₹$chatRate/min',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.white,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDefaultAvatar() {
-    return Container(
-      color: AppColors.primary.withValues(alpha: 0.3),
-      child: const Icon(
-        Icons.person,
-        size: 60,
-        color: AppColors.white,
-      ),
-    );
-  }
-
-  Widget _buildChatActions() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 50),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Decline button
-          _buildActionButton(
-            onPressed: _isAccepting ? null : _rejectChat,
-            backgroundColor: AppColors.error,
-            icon: Icons.close,
-            label: 'Decline',
-            isLoading: _isRejecting,
-          ),
-
-          // Accept button
-          _buildActionButton(
-            onPressed: _isRejecting ? null : _acceptChat,
-            backgroundColor: AppColors.success,
-            icon: Icons.chat,
-            label: 'Accept',
-            isLoading: _isAccepting,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActionButton({
-    required VoidCallback? onPressed,
-    required Color backgroundColor,
-    required IconData icon,
-    required String label,
-    bool isLoading = false,
-  }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: onPressed != null
-              ? () {
-                  HapticFeedback.mediumImpact();
-                  onPressed();
-                }
-              : null,
-          child: Container(
-            width: 70,
-            height: 70,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: onPressed == null
-                  ? backgroundColor.withValues(alpha: 0.5)
-                  : backgroundColor,
-            ),
-            child: Center(
-              child: isLoading
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                        strokeWidth: 2.5,
-                      ),
-                    )
-                  : Icon(
-                      icon,
-                      color: AppColors.white,
-                      size: 30,
+    return Scaffold(
+      backgroundColor: B.bg,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AmBadge('New chat request · $mm:$ss', tone: AmTone.warn),
+                  const SizedBox(height: 14),
+                  _buildAvatar(name),
+                  const SizedBox(height: 10),
+                  Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: B.ink)),
+                  const SizedBox(height: 2),
+                  const Text('wants to start a chat', style: TextStyle(fontSize: 13, color: B.mute)),
+                  if (question != null && question.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    AmNote('"$question"', icon: Icons.chat_bubble_outline, tone: AmTone.neutral),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    Expanded(
+                      child: AmButton('Decline', kind: AmButtonKind.outline, loading: _isRejecting, onPressed: busy ? null : _rejectChat),
                     ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AmButton('Accept · ₹$chatRate/min', loading: _isAccepting, onPressed: busy ? null : _acceptChat),
+                    ),
+                  ]),
+                ],
+              ),
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        Text(
-          label,
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.white.withValues(alpha: 0.9),
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
+      ),
+    );
+  }
+
+  Widget _buildAvatar(String name) {
+    final avatar = widget.chatData['userAvatar'];
+    return SizedBox(
+      width: 72,
+      height: 72,
+      child: ClipOval(
+        child: avatar != null
+            ? Image.network(
+                avatar,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => _buildDefaultAvatar(name),
+              )
+            : _buildDefaultAvatar(name),
+      ),
+    );
+  }
+
+  Widget _buildDefaultAvatar(String name) {
+    final initials = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
+    return Container(
+      color: B.yellow100,
+      alignment: Alignment.center,
+      child: Text(initials.isEmpty ? '?' : initials, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.warnInk)),
     );
   }
 
@@ -336,12 +220,7 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to accept chat: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Could not accept the chat. Please try again.', tone: AmTone.danger);
       }
     }
   }

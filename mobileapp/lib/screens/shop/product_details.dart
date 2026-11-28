@@ -1,7 +1,6 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
-import '../../common/constants/dimensions.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../models/product.dart';
 import '../../services/service_locator.dart';
 import '../../services/cart/cart_service.dart';
@@ -45,22 +44,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       });
       
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${widget.product.name} added to cart'),
-            backgroundColor: AppColors.success,
-            action: SnackBarAction(
-              label: 'View Cart',
-              textColor: AppColors.white,
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const CartScreen()),
-                );
-              },
-            ),
-          ),
-        );
+        // ponytail: no "View cart" action on the toast; the cart icon is in the top bar
+        showAmToast(context, '${widget.product.name} added to cart', tone: AmTone.success, actionLabel: 'View cart',
+            onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())));
       }
     } catch (e) {
       setState(() {
@@ -68,12 +54,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       });
       
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to add to cart: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Could not add to cart. Please try again.', tone: AmTone.danger);
       }
     }
   }
@@ -86,299 +67,107 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     if (ok) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen()));
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not add this item to your cart. Please try again.')));
+      showAmToast(context, 'Could not add this item to your cart. Please try again.', tone: AmTone.danger);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = widget.product;
     return Scaffold(
-      backgroundColor: AppColors.white,
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: Text('Product Details', style: AppTextStyles.heading4.copyWith(color: AppColors.white)),
-        backgroundColor: AppColors.primary,
+        backgroundColor: B.bg,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        // Hidden for now - Share and Wishlist functionality not implemented
-        // actions: [
-        //   IconButton(
-        //     icon: const Icon(Icons.share, color: AppColors.white),
-        //     onPressed: () => _shareProduct(),
-        //   ),
-        //   IconButton(
-        //     icon: const Icon(Icons.favorite_border, color: AppColors.white),
-        //     onPressed: () => _toggleWishlist(),
-        //   ),
-        // ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Product Image
-                  Container(
-                    width: double.infinity,
-                    height: 300,
-                    color: AppColors.grey100,
-                    child: _buildProductImage(),
-                  ),
-                  
-                  // Product Info
-                  Padding(
-                    padding: const EdgeInsets.all(Dimensions.paddingLg),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Product Name and Category
-                        Text(
-                          widget.product.name,
-                          style: AppTextStyles.heading4.copyWith(
-                            color: AppColors.textPrimaryLight,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: Dimensions.spacingSm),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Dimensions.paddingSm,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            widget.product.category,
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        
-                        const SizedBox(height: Dimensions.spacingMd),
-                        
-                        // Price and Stock Status
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              widget.product.formattedPrice,
-                              style: AppTextStyles.heading3.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: Dimensions.paddingSm,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: widget.product.isInStock ? AppColors.success : AppColors.error,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    widget.product.isInStock ? Icons.check_circle : Icons.error,
-                                    color: AppColors.white,
-                                    size: 16,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    widget.product.stockText,
-                                    style: AppTextStyles.bodySmall.copyWith(
-                                      color: AppColors.white,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        
-                        const SizedBox(height: Dimensions.spacingLg),
-                        
-                        // Description
-                        Text(
-                          'Description',
-                          style: AppTextStyles.heading6.copyWith(
-                            color: AppColors.textPrimaryLight,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: Dimensions.spacingSm),
-                        Text(
-                          widget.product.description,
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: AppColors.textSecondaryLight,
-                            height: 1.5,
-                          ),
-                        ),
-                        
-                        const SizedBox(height: Dimensions.spacingLg),
-                        
-                        // Quantity Selector (if in stock)
-                        if (widget.product.isInStock) ...[
-                          Text(
-                            'Quantity',
-                            style: AppTextStyles.heading6.copyWith(
-                              color: AppColors.textPrimaryLight,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: Dimensions.spacingSm),
-                          Row(
-                            children: [
-                              _buildQuantityButton(
-                                icon: Icons.remove,
-                                onPressed: _quantity > 1 ? () => setState(() => _quantity--) : null,
-                              ),
-                              const SizedBox(width: Dimensions.spacingMd),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: Dimensions.paddingMd,
-                                  vertical: Dimensions.paddingSm,
-                                ),
-                                decoration: BoxDecoration(
-                                  border: Border.all(color: AppColors.borderLight),
-                                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                                ),
-                                child: Text(
-                                  _quantity.toString(),
-                                  style: AppTextStyles.bodyLarge.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: Dimensions.spacingMd),
-                              _buildQuantityButton(
-                                icon: Icons.add,
-                                onPressed: _quantity < widget.product.stockQuantity
-                                    ? () => setState(() => _quantity++)
-                                    : null,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: Dimensions.spacingSm),
-                          Text(
-                            '${widget.product.stockQuantity} items available',
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: AppColors.textSecondaryLight,
-                            ),
-                          ),
-                        ],
-                        
-                        const SizedBox(height: Dimensions.spacingXl),
-                        
-                        // Product Details
-                        _buildProductDetails(),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+        leading: Padding(padding: const EdgeInsets.all(8), child: _roundIcon(Icons.chevron_left, 'Back', () => Navigator.pop(context))),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: _roundIcon(Icons.shopping_cart_outlined, 'Cart', () => Navigator.push(context, MaterialPageRoute(builder: (context) => const CartScreen())), size: 20),
           ),
-          
-          // Bottom Action Buttons
-          if (widget.product.isInStock)
-            Container(
-              padding: const EdgeInsets.all(Dimensions.paddingLg),
-              decoration: const BoxDecoration(
-                color: AppColors.white,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black12,
-                    blurRadius: 8,
-                    offset: Offset(0, -2),
-                  ),
-                ],
-              ),
-              child: SafeArea(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _isAddingToCart ? null : _addToCart,
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AppColors.primary),
-                          padding: const EdgeInsets.symmetric(vertical: Dimensions.paddingMd),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(Dimensions.radiusMd),
-                          ),
-                        ),
-                        child: _isAddingToCart
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.shopping_cart_outlined, size: 20),
-                                  const SizedBox(width: Dimensions.spacingSm),
-                                  Text(
-                                    'Add to Cart',
-                                    style: AppTextStyles.bodyMedium.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                    const SizedBox(width: Dimensions.spacingMd),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _buyNow,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: AppColors.white,
-                          padding: const EdgeInsets.symmetric(vertical: Dimensions.paddingMd),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(Dimensions.radiusMd),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.flash_on, size: 20),
-                            const SizedBox(width: Dimensions.spacingSm),
-                            Text(
-                              'Buy Now',
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
         ],
       ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          Container(
+            height: 260,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: const RadialGradient(center: Alignment(0, -0.2), radius: 0.8, colors: [Color(0xFFFFF3D1), B.yellow50]),
+            ),
+            child: _buildProductImage(),
+          ),
+          const SizedBox(height: 14),
+          Text(p.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: B.ink)),
+          const SizedBox(height: 6),
+          Row(children: [
+            Text(p.formattedPrice, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.red)),
+            const SizedBox(width: 8),
+            AmBadge(p.stockText, tone: p.isInStock ? AmTone.success : AmTone.danger),
+            if (p.category.trim().isNotEmpty) ...[const SizedBox(width: 6), AmBadge(p.category)],
+          ]),
+          if (p.isInStock) ...[
+            const SizedBox(height: 12),
+            AmNote('${p.stockQuantity} items available', icon: Icons.local_shipping_outlined, tone: AmTone.neutral),
+          ],
+          if (p.description.trim().isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const Text('Description', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink)),
+            const SizedBox(height: 6),
+            Text(p.description, style: const TextStyle(fontSize: 13.5, color: B.ink2, height: 1.5)),
+          ],
+          const SizedBox(height: 18),
+          _buildProductDetails(),
+        ],
+      ),
+      bottomNavigationBar: !p.isInStock
+          ? null
+          : AmDock(white: true, children: [
+              Row(children: [
+                _qtyStepper(),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AmButton('Add to cart', loading: _isAddingToCart, onPressed: _addToCart, icon: const Icon(Icons.shopping_cart_outlined)),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              AmButton('Buy now', kind: AmButtonKind.outline, small: true, onPressed: _buyNow),
+            ]),
     );
   }
+
+  Widget _roundIcon(IconData icon, String label, VoidCallback onTap, {double size = 24}) => Material(
+        color: B.surface,
+        shape: const CircleBorder(),
+        elevation: 0,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(width: 38, height: 38, child: Icon(icon, size: size, color: B.ink, semanticLabel: label)),
+        ),
+      );
+
+  Widget _qtyStepper() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: BoxDecoration(color: B.fill, borderRadius: BorderRadius.circular(12)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          _buildQuantityButton(icon: Icons.remove, onPressed: _quantity > 1 ? () => setState(() => _quantity--) : null),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$_quantity', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15))),
+          _buildQuantityButton(
+            icon: Icons.add,
+            onPressed: _quantity < widget.product.stockQuantity ? () => setState(() => _quantity++) : null,
+          ),
+        ]),
+      );
 
   Widget _buildProductImage() {
     if (widget.product.fixedImageUrl?.isNotEmpty == true) {
       return Image.network(
         widget.product.fixedImageUrl!,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         width: double.infinity,
         errorBuilder: (context, error, stackTrace) {
           debugPrint('❌ Failed to load product image: $error');
@@ -388,6 +177,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           if (loadingProgress == null) return child;
           return Center(
             child: CircularProgressIndicator(
+              color: B.red,
               value: loadingProgress.expectedTotalBytes != null
                   ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
                   : null,
@@ -396,117 +186,27 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         },
       );
     }
-    
     return _buildPlaceholderImage();
   }
 
-  Widget _buildPlaceholderImage() {
-    return Container(
-      width: double.infinity,
-      height: double.infinity,
-      color: AppColors.grey100,
-      child: const Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.image, size: 64, color: AppColors.grey400),
-          SizedBox(height: Dimensions.spacingSm),
-          Text(
-            'No Image Available',
-            style: TextStyle(color: AppColors.grey400),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildPlaceholderImage() => const Center(child: Icon(Icons.shopping_bag_outlined, size: 64, color: B.warnInk));
 
-  Widget _buildQuantityButton({
-    required IconData icon,
-    required VoidCallback? onPressed,
-  }) {
-    return SizedBox(
-      width: 40,
-      height: 40,
-      child: ElevatedButton(
-        onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: onPressed != null ? AppColors.primary : AppColors.grey300,
-          foregroundColor: AppColors.white,
-          padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-          ),
+  Widget _buildQuantityButton({required IconData icon, required VoidCallback? onPressed}) => Material(
+        color: B.surface,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onPressed,
+          child: SizedBox(width: 30, height: 30, child: Icon(icon, size: 16, color: onPressed != null ? B.ink : B.faint)),
         ),
-        child: Icon(icon, size: 20),
-      ),
-    );
-  }
+      );
 
-  Widget _buildProductDetails() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Product Details',
-          style: AppTextStyles.heading6.copyWith(
-            color: AppColors.textPrimaryLight,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: Dimensions.spacingSm),
-        
-        Container(
-          padding: const EdgeInsets.all(Dimensions.paddingMd),
-          decoration: BoxDecoration(
-            color: AppColors.grey50,
-            borderRadius: BorderRadius.circular(Dimensions.radiusMd),
-            border: Border.all(color: AppColors.borderLight),
-          ),
-          child: Column(
-            children: [
-              _buildDetailRow('Category', widget.product.category),
-              const Divider(),
-              _buildDetailRow('Stock Quantity', '${widget.product.stockQuantity} units'),
-              const Divider(),
-              _buildDetailRow('Created', _formatDate(widget.product.createdAt)),
-              const Divider(),
-              _buildDetailRow('Last Updated', _formatDate(widget.product.updatedAt)),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(
-              label,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textSecondaryLight,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(width: Dimensions.spacingMd),
-          Expanded(
-            child: Text(
-              value,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textPrimaryLight,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildProductDetails() => AmGroup(header: 'Product details', children: [
+        AmRow(title: 'Category', value: widget.product.category, trailing: const SizedBox.shrink()),
+        AmRow(title: 'Stock', value: '${widget.product.stockQuantity} units', trailing: const SizedBox.shrink()),
+        AmRow(title: 'Added', value: _formatDate(widget.product.createdAt), trailing: const SizedBox.shrink()),
+        AmRow(title: 'Updated', value: _formatDate(widget.product.updatedAt), trailing: const SizedBox.shrink()),
+      ]);
 
   String _formatDate(DateTime date) {
     return '${date.day}/${date.month}/${date.year}';

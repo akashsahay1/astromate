@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../../common/design/account_widgets.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
+import '../../widgets/home/tool_kit.dart';
 import '../../services/astro/numerology.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
@@ -61,11 +63,11 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
       if (n == r.nameNumber) '$n^N',
     ];
     final filled = marks.isNotEmpty;
-    final fg = filled ? AC.card : AC.accent;
+    final fg = filled ? Colors.white : B.faint; // missing numbers shown faint
     return Container(
       decoration: BoxDecoration(
-        color: filled ? AC.accent : AC.card,
-        border: Border.all(color: AD.gold, width: 1.5),
+        color: filled ? B.red : B.fill,
+        border: Border.all(color: B.yellow, width: 1.5),
       ),
       padding: const EdgeInsets.all(4),
       // ponytail: scaleDown keeps crowded cells (e.g. 99999 + D) inside the square.
@@ -105,7 +107,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
                               alignment: PlaceholderAlignment.top,
                               child: Text(
                                 m.split('^').last,
-                                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: AD.gold),
+                                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: B.yellow),
                               ),
                             ),
                         ],
@@ -156,58 +158,43 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
   @override
   Widget build(BuildContext context) {
     final r = _result;
-    return AccountScaffold(
-      title: 'Lo Shu Grid',
+    return ToolScaffold(
+      title: 'Lo Shu grid',
+      dock: [AmButton(r == null ? 'Calculate' : 'Calculate again', onPressed: _calculate)],
       children: [
-        AccountPanel(
-          children: [
-            Center(child: DesignImage('lo-sho-grid', height: 100)),
-            AccountField(
-              label: 'Name',
-              child: TextField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                onChanged: (_) => _nameError == null ? null : setState(() => _nameError = null),
-                decoration: AC.input(hint: 'Enter your name').copyWith(errorText: _nameError),
-              ),
-            ),
-            AccountField(
-              label: 'Date of birth',
-              child: InkWell(
-                onTap: _pick,
-                borderRadius: BorderRadius.circular(10),
-                child: InputDecorator(
-                  decoration: AC.input(suffix: const Icon(Icons.calendar_today_outlined, size: 18, color: AC.mute)).copyWith(errorText: _dobError),
-                  child: Text(
-                    _dob == null ? 'dd/mm/yyyy' : DateFormat('dd/MM/yyyy').format(_dob!),
-                    style: TextStyle(fontSize: 14, color: _dob == null ? AC.mute : AC.ink),
-                  ),
-                ),
-              ),
-            ),
-            AccountField(
-              label: 'Gender',
-              child: AccountSegments(
-                options: const ['male', 'female'],
-                labels: const ['Male', 'Female'],
-                value: _gender,
-                onChanged: (g) => setState(() => _gender = g),
-              ),
-            ),
-            AccountPrimaryButton('Calculate', onPressed: _calculate),
-          ],
+        Form(
+          autovalidateMode: AutovalidateMode.always,
+          child: AmField(
+            label: 'Name',
+            controller: _name,
+            hint: 'Enter your name',
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => _nameError == null ? null : setState(() => _nameError = null),
+            validator: (_) => _nameError,
+          ),
+        ),
+        AmPickField(
+          label: 'Date of birth',
+          value: _dob == null ? null : DateFormat('d MMM yyyy').format(_dob!),
+          errorText: _dobError,
+          onTap: _pick,
+        ),
+        AmSegmented<String>(
+          options: const [('male', 'Male'), ('female', 'Female')],
+          value: _gender,
+          onChanged: (g) => setState(() => _gender = g),
         ),
         if (r != null) ...[
-          AccountPanel(
+          ToolCard(
             children: [
               const Center(
                 child: Text(
                   'Lo Shu Grid',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AD.astro),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: B.ink),
                 ),
               ),
               Container(
-                decoration: BoxDecoration(border: Border.all(color: AD.gold, width: 3)),
+                decoration: BoxDecoration(border: Border.all(color: B.yellow, width: 3)),
                 child: GridView.count(
                   crossAxisCount: 3,
                   shrinkWrap: true,
@@ -232,11 +219,11 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
               _stat('Missing numbers', r.missing.isEmpty ? 'None' : r.missing.join(', ')),
             ],
           ),
-          AccountPanel(
+          ToolCard(
             children: [
               const Text(
                 'Plane analysis — tap to see details',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AD.astro),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink),
               ),
               Wrap(
                 spacing: 8,
@@ -254,11 +241,11 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
               if (_plane != null) _planeDetail(r, loShuPlanes[_plane!]),
             ],
           ),
-          AccountPanel(
+          ToolCard(
             children: [
               const Text(
                 'Detailed meaning of each Lo Shu number',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AD.astro),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink),
               ),
               for (var n = 1; n <= 9; n++) _meaning(n, r.frequency[n] == 0),
             ],
@@ -341,7 +328,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
         children: [
           Text(
             'Number $n (${loShuPlanets[n]!.$1} · ${loShuPlanets[n]!.$2})${missing ? '  — missing in your grid' : ''}',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: missing ? AD.offer : AC.accent),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: missing ? B.red : AC.accent),
           ),
           const SizedBox(height: 4),
           Text(desc, style: const TextStyle(fontSize: 13, color: AC.ink, height: 1.4)),
@@ -350,12 +337,12 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: AD.offer.withValues(alpha: missing ? 0.1 : 0.04),
-              border: const Border(left: BorderSide(color: AD.offer, width: 2)),
+              color: B.red.withValues(alpha: missing ? 0.1 : 0.04),
+              border: const Border(left: BorderSide(color: B.red, width: 2)),
             ),
             child: Text.rich(
               TextSpan(
-                style: const TextStyle(fontSize: 12, color: AD.offer, height: 1.4),
+                style: const TextStyle(fontSize: 12, color: B.red, height: 1.4),
                 children: [
                   TextSpan(
                     text: 'Missing number $n: ',

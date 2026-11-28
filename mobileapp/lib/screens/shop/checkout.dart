@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../models/cart.dart';
 import '../../models/order.dart';
 import '../../models/address.dart';
@@ -34,7 +34,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   late final WalletService _walletService;
   late final RazorpayService _razorpayService;
   late final EmailService _emailService;
-  
+
   final _formKey = GlobalKey<FormState>();
   bool _isProcessing = false;
   app_user.User? _currentUser;
@@ -139,18 +139,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to place order: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmResult(context, success: false, title: 'Order not placed', message: _plainError(e), button: 'OK');
       }
     } finally {
-      setState(() {
-        _isProcessing = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
     }
+  }
+
+  /// "Exception: Payment setup failed: Exception: X" -> "X"
+  static String _plainError(Object e) {
+    final msg = e.toString().replaceAll('Exception: ', '').replaceAll('Payment setup failed: ', '').trim();
+    return msg.isEmpty ? 'Something went wrong. Please try again.' : msg;
   }
 
   Future<void> _processWalletPayment(double totalAmount, Address shippingAddress) async {
@@ -160,15 +163,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
 
-    // Create order
-    final orderResult = await _createOrder(shippingAddress, PaymentMethod.wallet);
-    if (orderResult != null) {
-      // Fetch the complete order with resolved product details for success screen
-      final completeOrder = await _fetchCompleteOrderDetails(orderResult.id ?? '');
-      
-      // Payment successful, navigate to success screen
-      _navigateToOrderSuccess(completeOrder ?? orderResult);
+    showAmLoading(context, 'Placing your order…');
+    Order? orderResult;
+    Order? completeOrder;
+    try {
+      // Create order
+      orderResult = await _createOrder(shippingAddress, PaymentMethod.wallet);
+      if (orderResult != null) {
+        // Fetch the complete order with resolved product details for success screen
+        completeOrder = await _fetchCompleteOrderDetails(orderResult.id ?? '');
+      }
+    } finally {
+      // Closed once on success and on error (the error is shown by _placeOrder)
+      if (mounted) hideAmLoading(context);
     }
+    // Payment successful, navigate to success screen
+    if (orderResult != null && mounted) _navigateToOrderSuccess(completeOrder ?? orderResult);
   }
 
   Future<void> _processRazorpayPayment(double totalAmount, Address shippingAddress) async {
@@ -179,43 +189,34 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         debugPrint('⚠️ PaymentConfig not initialized, initializing now...');
         await PaymentConfig.instance.initialize();
       }
-      
+
       // Step 1: Create order in database with 'pending' status FIRST
       debugPrint('📝 Creating pending order in database before payment...');
-      pendingOrder = await _createOrder(
-        shippingAddress, 
-        PaymentMethod.razorpay,
-        paymentDetails: {
-          'status': 'pending_payment',
-          'amount': totalAmount,
-        },
-      );
-      
+      pendingOrder = await _createOrder(shippingAddress, PaymentMethod.razorpay, paymentDetails: {'status': 'pending_payment', 'amount': totalAmount});
+
       if (pendingOrder == null) {
         throw Exception('Failed to create order. Please try again.');
       }
-      
+
       // Always use orderNumber for user-facing displays, use id only for API calls
       final orderNumber = pendingOrder.orderNumber ?? 'PENDING';
       final orderId = pendingOrder.id ?? pendingOrder.orderNumber ?? 'unknown'; // For API calls
       debugPrint('✅ Pending order created with number: $orderNumber (ID: $orderId)');
-      
+
       // Step 2: Create Razorpay payment order
       debugPrint('🔄 Creating Razorpay payment order for ₹$totalAmount');
-      
+
       final authService = getIt<AuthService>();
       final userApiService = getIt<UserApiService>();
       final token = authService.authToken;
-      
+
       if (token == null) {
         throw Exception('Authentication required');
       }
-      
+
       // Use order number in receipt for tracking
-      final receipt = 'order_$orderNumber'.length > 40 
-          ? 'order_$orderNumber'.substring(0, 40) 
-          : 'order_$orderNumber';
-      
+      final receipt = 'order_$orderNumber'.length > 40 ? 'order_$orderNumber'.substring(0, 40) : 'order_$orderNumber';
+
       final orderData = await userApiService.createRazorpayOrder(
         token,
         amount: totalAmount,
@@ -224,75 +225,93 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         orderType: 'order',
         orderId: orderId, // server charges this order's own total and links it
       );
-      
+
       final razorpayOrderId = orderData['id'] as String;
       final payableAmount = (orderData['amount'] as num) / 100; // server-computed, in paise
       debugPrint('✅ Razorpay order created: $razorpayOrderId');
-      
+
       // Store the pending order ID and number for use in callbacks
       final capturedOrderId = orderId; // For API calls
       final capturedOrderNumber = orderNumber; // For user display
       final capturedOrder = pendingOrder;
-      
+
       // Initialize Razorpay with callbacks
       _razorpayService.initializeRazorpay(
         onPaymentSuccess: (PaymentSuccessResponse response) async {
           debugPrint('🎉 Payment successful: ${response.paymentId}');
-          
-          // Step 3: Verify payment with backend
-          final updateResult = await _verifyPayment(response);
-          
-          if (updateResult) {
-            debugPrint('✅ Order payment status updated successfully');
-            
-            // Fetch the complete order with resolved product details
-            final completeOrder = await _fetchCompleteOrderDetails(capturedOrder.id ?? '');
-            
-            // Send order confirmation email after successful payment (use complete order data)
-            if (_currentUser?.email?.isNotEmpty == true) {
-              _sendOrderConfirmationEmail(completeOrder ?? capturedOrder);
-            }
-            
-            // Clear cart after successful payment
-            await _cartService.clearCart();
-            _navigateToOrderSuccess(completeOrder ?? capturedOrder);
-          } else {
-            // Payment succeeded but order update failed - needs manual intervention
-            debugPrint('⚠️ Payment succeeded but order update failed');
-            
-            // Fetch the complete order with resolved product details for success screen
-            final completeOrder = await _fetchCompleteOrderDetails(capturedOrder.id ?? '');
-            
-            // Still send email since payment was successful (use complete order data)
-            if (_currentUser?.email?.isNotEmpty == true) {
-              _sendOrderConfirmationEmail(completeOrder ?? capturedOrder);
-            }
-            
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Payment successful! Order #$capturedOrderNumber. If you face any issues, please contact support with this order number.'),
-                  backgroundColor: AppColors.success,
+          if (!mounted) return;
+          showAmLoading(context, 'Confirming payment…');
+          var loadingOpen = true;
+          void closeLoading() {
+            if (loadingOpen && mounted) hideAmLoading(context);
+            loadingOpen = false;
+          }
+
+          try {
+            // Step 3: Verify payment with backend
+            final updateResult = await _verifyPayment(response);
+
+            if (updateResult) {
+              debugPrint('✅ Order payment status updated successfully');
+
+              // Fetch the complete order with resolved product details
+              final completeOrder = await _fetchCompleteOrderDetails(capturedOrder.id ?? '');
+
+              // Send order confirmation email after successful payment (use complete order data)
+              if (_currentUser?.email?.isNotEmpty == true) {
+                _sendOrderConfirmationEmail(completeOrder ?? capturedOrder);
+              }
+
+              // Clear cart after successful payment
+              await _cartService.clearCart();
+              closeLoading();
+              if (mounted) _navigateToOrderSuccess(completeOrder ?? capturedOrder);
+            } else {
+              // Payment succeeded but order update failed - needs manual intervention
+              debugPrint('⚠️ Payment succeeded but order update failed');
+
+              // Fetch the complete order with resolved product details for success screen
+              final completeOrder = await _fetchCompleteOrderDetails(capturedOrder.id ?? '');
+
+              // Still send email since payment was successful (use complete order data)
+              if (_currentUser?.email?.isNotEmpty == true) {
+                _sendOrderConfirmationEmail(completeOrder ?? capturedOrder);
+              }
+
+              // Still clear cart and navigate to success as payment was successful
+              await _cartService.clearCart();
+              closeLoading();
+              if (mounted) {
+                showAmToast(
+                  context,
+                  'Payment received for order #$capturedOrderNumber. If anything looks wrong, contact support with this number.',
+                  tone: AmTone.warn,
                   duration: const Duration(seconds: 10),
-                ),
-              );
+                );
+                _navigateToOrderSuccess(completeOrder ?? capturedOrder);
+              }
             }
-            // Still clear cart and navigate to success as payment was successful
-            await _cartService.clearCart();
-            _navigateToOrderSuccess(completeOrder ?? capturedOrder);
+          } finally {
+            closeLoading();
           }
         },
         onPaymentError: (PaymentFailureResponse response) {
           debugPrint('❌ Payment failed: ${response.message}');
           // Update order status to payment_failed
           _updateOrderStatusForFailure(capturedOrderId, response.message ?? 'Unknown error');
-          
+
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Payment failed: ${response.message}'),
-                backgroundColor: AppColors.error,
-              ),
+            final cancelled = (response.message ?? '').toLowerCase().contains('cancel');
+            showAmResult(
+              context,
+              success: false,
+              title: cancelled ? 'Payment cancelled' : 'Payment failed',
+              message: cancelled ? 'No money was taken. Your cart is still here.' : (response.message?.isNotEmpty == true ? response.message! : 'Something went wrong. Please try again.'),
+              button: 'Try again',
+              onButton: () {
+                if (mounted && !_isProcessing) _placeOrder();
+              },
+              secondary: 'Close',
             );
           }
         },
@@ -316,7 +335,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _razorpayService.openCheckout(options);
     } catch (e) {
       debugPrint('❌ Razorpay payment setup failed: $e');
-      
+
       // If order was created but payment setup failed, update its status
       if (pendingOrder != null) {
         final failedOrderId = pendingOrder.id ?? ''; // Use internal ID for API call
@@ -324,18 +343,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           _updateOrderStatusForFailure(failedOrderId, e.toString());
         }
       }
-      
+
       throw Exception('Payment setup failed: $e');
     }
   }
 
   Future<bool> _verifyPayment(PaymentSuccessResponse response) async {
     try {
-      await getIt<UserApiService>().verifyRazorpayPayment(
-        orderId: response.orderId ?? '',
-        paymentId: response.paymentId ?? '',
-        signature: response.signature ?? '',
-      );
+      await getIt<UserApiService>().verifyRazorpayPayment(orderId: response.orderId ?? '', paymentId: response.paymentId ?? '', signature: response.signature ?? '');
       return true;
     } catch (e) {
       debugPrint('❌ Payment verification error: $e');
@@ -345,10 +360,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _updateOrderStatusForFailure(String orderId, String error) async {
     try {
-      await _ordersApiService.updateOrderStatus(
-        orderId: orderId,
-        status: 'payment_failed',
-      );
+      await _ordersApiService.updateOrderStatus(orderId: orderId, status: 'payment_failed');
     } catch (e) {
       debugPrint('❌ Failed to update order status for failure: $e');
     }
@@ -362,17 +374,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       // Create order via API - use custom user_id, not MongoDB ObjectId
       final userId = _currentUser!.id; // Use the id field which contains custom user_id
       debugPrint('🛒 Creating order for user_id: $userId');
-      final result = await _ordersApiService.createOrder(
-        userId: userId,
-        items: orderItems,
-        shippingAddress: shippingAddress,
-        paymentMethod: paymentMethod.name,
-        paymentDetails: paymentDetails,
-      );
+      final result = await _ordersApiService.createOrder(userId: userId, items: orderItems, shippingAddress: shippingAddress, paymentMethod: paymentMethod.name, paymentDetails: paymentDetails);
 
       if (result['success']) {
         final order = result['order'] as Order;
-        
+
         // For wallet payments, get complete order details and send email immediately since payment is instant
         if (paymentMethod.name == 'wallet' && _currentUser?.email?.isNotEmpty == true) {
           // Fetch complete order with resolved product details for email
@@ -392,14 +398,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (errorMessage.contains('Product') && errorMessage.contains('not found')) {
           // Remove invalid products from cart and show a more user-friendly error
           debugPrint('⚠️ Some products in cart are no longer available');
-          
+
           // Extract product ID from error message if possible
           final invalidProductId = ValidationPatterns.extractProductId(errorMessage);
           if (invalidProductId != null) {
             debugPrint('🗑️ Removing invalid product: $invalidProductId');
             await _cartService.removeFromCart(invalidProductId);
           }
-          
+
           throw Exception('Some items in your cart are no longer available. Please review your cart and try again.');
         }
         throw Exception(errorMessage);
@@ -415,7 +421,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       debugPrint('🔍 Fetching complete order details for order ID: $orderId');
       final userId = _currentUser!.id;
       final result = await _ordersApiService.getOrders(userId: userId);
-      
+
       if (result['success'] && result['orders'] is List<Order>) {
         final orders = result['orders'] as List<Order>;
         // Find the order by ID
@@ -440,12 +446,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final token = _authService.authToken;
       if (token != null && _currentUser != null) {
         debugPrint('📧 Sending order confirmation email...');
-        final result = await _emailService.sendOrderConfirmationEmail(
-          order: order,
-          user: _currentUser!,
-          authToken: token,
-        );
-        
+        final result = await _emailService.sendOrderConfirmationEmail(order: order, user: _currentUser!, authToken: token);
+
         if (result.isSuccess) {
           debugPrint('✅ Order confirmation email sent successfully');
         } else {
@@ -457,133 +459,89 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  void _showInsufficientBalanceDialog(double requiredAmount) {
+  Future<void> _showInsufficientBalanceDialog(double requiredAmount) async {
     final shortfall = requiredAmount - _walletService.currentBalance;
-    
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.white,
-        surfaceTintColor: AppColors.white,
-        title: Row(
-          children: [
-            Icon(Icons.account_balance_wallet, color: AppColors.error),
-            const SizedBox(width: 8),
-            Text(
-              'Insufficient Balance',
-              style: AppTextStyles.heading6.copyWith(color: AppColors.textPrimaryLight),
-            ),
-          ],
-        ),
-        content: Text(
-          'You need ₹${requiredAmount.toStringAsFixed(2)} to complete this order.\n'
-          'Current balance: ₹${_walletService.currentBalance.toStringAsFixed(2)}\n'
-          'Please add ₹${shortfall.toStringAsFixed(2)} to your wallet.',
-          style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondaryLight),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text('Cancel', style: TextStyle(color: AppColors.textSecondaryLight)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              // Navigate to wallet screen to add money
-              Navigator.of(context).pushReplacementNamed('/wallet');
-            },
-            child: Text('Add Money', style: TextStyle(color: AppColors.primary)),
-          ),
-        ],
-      ),
+    final addMoney = await showAmDialog(
+      context,
+      icon: Icons.account_balance_wallet_outlined,
+      tone: AmTone.warn,
+      title: 'Not enough balance',
+      message: 'This order costs ₹${requiredAmount.toStringAsFixed(2)}. Your balance is ₹${_walletService.currentBalance.toStringAsFixed(2)}. Add ₹${shortfall.toStringAsFixed(2)} to continue.',
+      primary: 'Add money',
+      secondary: 'Cancel',
     );
+    // Navigate to wallet screen to add money
+    if (addMoney == true && mounted) Navigator.of(context).pushReplacementNamed('/wallet');
   }
 
   void _navigateToOrderSuccess(Order order) {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (context) => OrderSuccessScreen(order: order),
-      ),
-    );
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (context) => OrderSuccessScreen(order: order)));
   }
+
+  static const _over = TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute);
+
+  Widget _card({required Widget child, EdgeInsets padding = const EdgeInsets.all(14)}) => Container(
+    padding: padding,
+    decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+    child: child,
+  );
 
   @override
   Widget build(BuildContext context) {
     final summary = _cartService.getCartSummary();
 
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 243, 245, 249),
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: Text(
+        title: const Text(
           'Checkout',
-          style: AppTextStyles.heading4.copyWith(color: AppColors.white),
+          style: TextStyle(color: B.ink, fontSize: 17, fontWeight: FontWeight.w600),
         ),
-        backgroundColor: AppColors.primary,
+        centerTitle: true,
+        backgroundColor: B.bg,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
+        leading: IconButton(
+          tooltip: 'Back',
+          icon: const Icon(Icons.chevron_left, color: B.ink, size: 28),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildOrderSummary(summary),
-                    const SizedBox(height: 24),
-                    _buildDeliveryAddressSection(),
-                    const SizedBox(height: 24),
-                    _buildPaymentMethodSection(),
-                    const SizedBox(height: 100), // Space for bottom button
-                  ],
-                ),
-              ),
-            ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('DELIVER TO', style: _over),
+              const SizedBox(height: 8),
+              _buildDeliveryAddressSection(),
+              const SizedBox(height: 18),
+              const Text('PAY WITH', style: _over),
+              const SizedBox(height: 8),
+              _buildPaymentMethodSection(),
+              const SizedBox(height: 18),
+              const Text('ORDER SUMMARY', style: _over),
+              const SizedBox(height: 8),
+              _buildOrderSummary(summary),
+            ],
           ),
-          _buildPlaceOrderButton(summary),
-        ],
+        ),
       ),
+      bottomNavigationBar: _buildPlaceOrderButton(summary),
     );
   }
 
   Widget _buildOrderSummary(Map<String, dynamic> summary) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return _card(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Order Summary',
-            style: AppTextStyles.heading6.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimaryLight,
-            ),
-          ),
-          const SizedBox(height: 16),
           ...widget.cart.items.map((item) => _buildOrderItem(item)),
-          const Divider(height: 24),
-          _buildSummaryRow('Subtotal', summary['formatted_subtotal']),
-          _buildSummaryRow('Shipping', summary['formatted_shipping']),
-          _buildSummaryRow('Tax (GST ${summary['gst_rate']?.toStringAsFixed(0) ?? '18'}%)', summary['formatted_tax']),
-          const Divider(height: 16),
+          _buildSummaryRow('Items', summary['formatted_subtotal']),
+          _buildSummaryRow('Delivery', summary['formatted_shipping']),
+          _buildSummaryRow('GST (${summary['gst_rate']?.toStringAsFixed(0) ?? '18'}%)', summary['formatted_tax']),
           _buildSummaryRow('Total', summary['formatted_total'], isTotal: true),
         ],
       ),
@@ -591,47 +549,35 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildOrderItem(CartItem item) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: 50,
-              height: 50,
-              color: AppColors.grey100,
-              child: _buildProductImage(item),
-            ),
+          Container(
+            width: 46,
+            height: 46,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(color: B.yellow50, borderRadius: BorderRadius.circular(12)),
+            child: _buildProductImage(item),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   item.productName,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: B.ink),
                 ),
-                Text(
-                  'Qty: ${item.quantity} × ${item.formattedUnitPrice}',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.grey600,
-                  ),
-                ),
+                Text('${item.quantity} × ${item.formattedUnitPrice}', style: const TextStyle(fontSize: 12, color: B.mute)),
               ],
             ),
           ),
           Text(
             item.formattedTotalPrice,
-            style: AppTextStyles.bodyMedium.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.primary,
-            ),
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: B.ink),
           ),
         ],
       ),
@@ -639,24 +585,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildSummaryRow(String label, String value, {bool isTotal = false}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: B.line)),
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
             label,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: isTotal ? AppColors.textPrimaryLight : AppColors.textSecondaryLight,
-              fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
-            ),
+            style: TextStyle(fontSize: 13, color: isTotal ? B.ink : B.mute, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w400),
           ),
           Text(
             value,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: isTotal ? AppColors.primary : AppColors.textPrimaryLight,
-              fontWeight: isTotal ? FontWeight.bold : FontWeight.w600,
-            ),
+            style: TextStyle(fontSize: 13, color: B.ink, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500),
           ),
         ],
       ),
@@ -664,34 +607,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildDeliveryAddressSection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return _card(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Delivery Address',
-            style: AppTextStyles.heading6.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimaryLight,
-            ),
-          ),
-          const SizedBox(height: 16),
           _buildTextField(
             controller: _nameController,
-            label: 'Full Name',
+            label: 'Full name',
             validator: (value) {
               if (value?.isEmpty ?? true) return 'Please enter your full name';
               return null;
@@ -711,7 +633,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           const SizedBox(height: 12),
           _buildTextField(
             controller: _phoneController,
-            label: 'Phone Number',
+            label: 'Phone number',
             keyboardType: TextInputType.phone,
             validator: (value) {
               if (value?.isEmpty ?? true) return 'Please enter your phone number';
@@ -731,6 +653,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: _buildTextField(
@@ -758,11 +681,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           const SizedBox(height: 12),
           _buildTextField(
             controller: _pincodeController,
-            label: 'Pincode',
+            label: 'PIN code',
             keyboardType: TextInputType.number,
             validator: (value) {
               if (value?.isEmpty ?? true) return 'Please enter pincode';
-              if (value!.length != 6) return 'Please enter a valid 6-digit pincode';
+              if (value!.length != 6) return 'PIN code has 6 digits';
               return null;
             },
           ),
@@ -771,76 +694,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String label,
-    TextInputType? keyboardType,
-    int? maxLines,
-    String? Function(String?)? validator,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      maxLines: maxLines ?? 1,
-      validator: validator,
-      decoration: InputDecoration(
-        labelText: label,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: Colors.grey.shade300),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: Colors.grey.shade300),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.primary),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      ),
-    );
+  Widget _buildTextField({required TextEditingController controller, required String label, TextInputType? keyboardType, int? maxLines, String? Function(String?)? validator}) {
+    return AmField(label: label, controller: controller, keyboardType: keyboardType, maxLines: maxLines ?? 1, validator: validator);
   }
 
   Widget _buildPaymentMethodSection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Payment Method',
-            style: AppTextStyles.heading6.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimaryLight,
-            ),
-          ),
-          const SizedBox(height: 16),
-          _buildPaymentOption(
-            PaymentMethod.wallet,
-            'Pay with Wallet',
-            Icons.account_balance_wallet,
-          ),
-          const SizedBox(height: 12),
-          _buildPaymentOption(
-            PaymentMethod.razorpay,
-            'Pay with Razorpay',
-            Icons.payment,
-          ),
-        ],
-      ),
+    return AmGroup(
+      children: [_buildPaymentOption(PaymentMethod.wallet, 'Wallet', Icons.account_balance_wallet_outlined), _buildPaymentOption(PaymentMethod.razorpay, 'UPI, card or net banking', Icons.payment)],
     );
   }
 
@@ -848,122 +708,84 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final isSelected = _selectedPaymentMethod == method;
     final summary = _cartService.getCartSummary();
     final totalAmount = summary['total'] as double;
-    final hasEnoughBalance = method == PaymentMethod.wallet 
-        ? _walletService.currentBalance >= totalAmount
-        : true;
-    
-    return GestureDetector(
-      onTap: hasEnoughBalance ? () {
-        setState(() {
-          _selectedPaymentMethod = method;
-        });
-      } : null,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.borderLight,
-            width: isSelected ? 2 : 1,
-          ),
-          borderRadius: BorderRadius.circular(8),
-          color: isSelected 
-              ? AppColors.primary.withValues(alpha: 0.1)
-              : hasEnoughBalance 
-                  ? AppColors.white
-                  : AppColors.grey100,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppColors.primary : AppColors.grey400,
-              size: 24,
-            ),
-            const SizedBox(width: 12),
-            Icon(
-              icon, 
-              color: hasEnoughBalance ? AppColors.primary : AppColors.grey400,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  color: hasEnoughBalance ? AppColors.textPrimaryLight : AppColors.grey500,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
+    final hasEnoughBalance = method == PaymentMethod.wallet ? _walletService.currentBalance >= totalAmount : true;
+    final subtitle = method == PaymentMethod.wallet ? 'Balance ₹${_walletService.currentBalance.toStringAsFixed(0)}${hasEnoughBalance ? '' : ' · not enough'}' : 'Razorpay';
+
+    return Semantics(
+      selected: isSelected,
+      button: true,
+      child: InkWell(
+        onTap: hasEnoughBalance
+            ? () {
+                setState(() {
+                  _selectedPaymentMethod = method;
+                });
+              }
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: isSelected ? B.red : B.faint, width: isSelected ? 6 : 1.5),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: hasEnoughBalance ? B.ink : B.faint),
+                    ),
+                    Text(subtitle, style: TextStyle(fontSize: 12, color: hasEnoughBalance ? B.mute : B.red)),
+                  ],
+                ),
+              ),
+              Icon(icon, size: 20, color: hasEnoughBalance ? B.ink2 : B.faint),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildPlaceOrderButton(Map<String, dynamic> summary) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(
-        color: AppColors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black12,
-            blurRadius: 8,
-            offset: Offset(0, -2),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: _isProcessing ? null : _placeOrder,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.white,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+    return AmDock(
+      white: true,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Total', style: TextStyle(fontSize: 13, color: B.mute)),
+              Text(
+                '${summary['formatted_total']}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.ink),
               ),
-            ),
-            child: _isProcessing
-                ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                    ),
-                  )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.shopping_bag, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Place Order • ${summary['formatted_total']}',
-                        style: AppTextStyles.bodyLarge.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
+            ],
           ),
         ),
-      ),
+        AmButton('Place order', loading: _isProcessing, onPressed: _placeOrder),
+      ],
     );
   }
 
   Widget _buildProductImage(CartItem item) {
     debugPrint('🖼️ Checkout image URL: ${item.productImage}');
-    
+
     // If cart item doesn't have an image, show placeholder
     if (item.productImage == null || item.productImage!.isEmpty) {
       debugPrint('🖼️ No image URL for checkout item ${item.productName}, showing placeholder');
       return _buildPlaceholderImage();
     }
-    
+
     return Image.network(
       item.productImage!,
       fit: BoxFit.cover,
@@ -975,10 +797,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (loadingProgress == null) return child;
         return Center(
           child: CircularProgressIndicator(
-            value: loadingProgress.expectedTotalBytes != null 
-                ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes! 
-                : null,
+            value: loadingProgress.expectedTotalBytes != null ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes! : null,
             strokeWidth: 2,
+            color: B.red,
           ),
         );
       },
@@ -986,11 +807,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildPlaceholderImage() {
-    return Container(
-      width: double.infinity,
-      height: double.infinity,
-      color: AppColors.grey100,
-      child: const Icon(Icons.image, size: 20, color: AppColors.grey400),
-    );
+    return const Center(child: Icon(Icons.shopping_bag_outlined, size: 20, color: B.warnInk));
   }
 }

@@ -27,8 +27,9 @@ class BlogPost {
 
   factory BlogPost.fromJson(Map<String, dynamic> j) {
     var img = _str(j['image_url']);
-    if (img != null && !img.startsWith('http'))
+    if (img != null && !img.startsWith('http')) {
       img = '${Config.socketUrlSync}${img.startsWith('/') ? '' : '/'}$img';
+    }
     return BlogPost(
       id: '${j['id']}',
       titleEn: _str(j['title_en']) ?? _str(j['title']) ?? 'Article',

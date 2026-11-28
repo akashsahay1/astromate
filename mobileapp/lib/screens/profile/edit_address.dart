@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../common/utils/validation_patterns.dart';
 import '../../common/widgets/google_places_address_field.dart';
 import '../../config/config.dart';
@@ -102,12 +102,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
       await _authService.refreshCurrentUser();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Address updated successfully!'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        showAmToast(context, 'Address saved', tone: AmTone.success);
         Navigator.of(context).pop(true);
       }
     } catch (e) {
@@ -119,12 +114,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMessage),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, errorMessage, tone: AmTone.danger);
       }
     } finally {
       if (mounted) {
@@ -135,274 +125,80 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
     }
   }
 
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    TextInputType? keyboardType,
-    String? Function(String?)? validator,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      validator: validator,
-      style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textPrimaryLight),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondaryLight),
-        prefixIcon: Icon(icon, color: AppColors.primary, size: 20),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.error, width: 2),
-        ),
-        filled: true,
-        fillColor: AppColors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      ),
-    );
+  String? _required(String? v, String what) =>
+      (_isAstrologer || _isMerch) && (v?.trim().isEmpty ?? true) ? '$what is required' : null;
+
+  Future<void> _emailSupport() async {
+    final uri = Uri(scheme: 'mailto', path: Config.supportEmail, query: 'subject=Account Update Request');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else {
+      if (mounted) showAmToast(context, 'Email: ${Config.supportEmail}');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final locked = _expertLocked || _merchLocked;
+    const gap = SizedBox(height: 14);
     return Scaffold(
-      backgroundColor: AppColors.grey50,
-      appBar: AppBar(
-        title: const Text('Address'),
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
-        elevation: 0,
-      ),
+      backgroundColor: B.bg,
+      appBar: AppBar(title: const Text('Your address')),
+      bottomNavigationBar: _isLoading
+          ? null
+          : AmDock(children: [
+              locked
+                  ? AmButton('Email ${Config.supportEmail}', kind: AmButtonKind.outline, icon: const Icon(Icons.mail_outline), onPressed: _emailSupport)
+                  : AmButton('Save address', loading: _isUpdating, onPressed: _updateProfile),
+            ]),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Section heading
-                    Text(
-                      'Address',
-                      style: AppTextStyles.bodyLarge.copyWith(
-                        color: AppColors.textPrimaryLight,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Address field with Google Places autocomplete
-                    GooglePlacesAddressField(
-                      addressController: _addressController,
-                      cityController: _cityController,
-                      stateController: _stateController,
-                      countryController: _countryController,
-                      zipController: _zipController,
-                      label: 'Address',
-                      hint: 'Start typing your address...',
-                      maxLines: 1,
-                      validator: (value) {
-                        if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
-                          return 'Address is required';
-                        }
-                        return null;
-                      },
-                      restrictToCountry: true,
-                      countryCode: 'in',
-                    ),
-                    const SizedBox(height: 16),
-
-                    // City and State in one row
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildTextField(
-                            controller: _cityController,
-                            label: 'City',
-                            icon: Icons.location_city_outlined,
-                            validator: (value) {
-                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
-                                return 'City is required';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _buildTextField(
-                            controller: _stateController,
-                            label: 'State',
-                            icon: Icons.map_outlined,
-                            validator: (value) {
-                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
-                                return 'State is required';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Country and ZIP in one row
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildTextField(
-                            controller: _countryController,
-                            label: 'Country',
-                            icon: Icons.public_outlined,
-                            validator: (value) {
-                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
-                                return 'Country is required';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _buildTextField(
-                            controller: _zipController,
-                            label: 'ZIP/Postal Code',
-                            icon: Icons.pin_drop_outlined,
-                            keyboardType: TextInputType.text,
-                            validator: (value) {
-                              if ((_isAstrologer || _isMerch) && (value?.trim().isEmpty ?? true)) {
-                                return 'ZIP code is required';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 32),
-
-                    // Update Button or Contact Support
-                    if (_expertLocked || _merchLocked)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.info_outline,
-                              color: AppColors.primary,
-                              size: 32,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'To update your account details, please contact our support team',
-                              textAlign: TextAlign.center,
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                color: AppColors.textPrimaryLight,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            InkWell(
-                              onTap: () async {
-                                final messenger = ScaffoldMessenger.of(context);
-                                final Uri emailUri = Uri(
-                                  scheme: 'mailto',
-                                  path: Config.supportEmail,
-                                  query: 'subject=Account Update Request',
-                                );
-                                final canLaunch = await canLaunchUrl(emailUri);
-                                if (canLaunch) {
-                                  await launchUrl(emailUri);
-                                } else {
-                                  if (mounted) {
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text('Email: ${Config.supportEmail}'),
-                                        backgroundColor: AppColors.primary,
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.email_outlined,
-                                      color: AppColors.white,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      Config.supportEmail,
-                                      style: AppTextStyles.bodyMedium.copyWith(
-                                        color: AppColors.white,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      SizedBox(
-                        height: 52,
-                        child: ElevatedButton(
-                          onPressed: _isUpdating ? null : _updateProfile,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: AppColors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            elevation: 2,
-                          ),
-                          child: _isUpdating
-                              ? const SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                                  ),
-                                )
-                              : const Text(
-                                  'Update',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+          ? const Center(child: CircularProgressIndicator(color: B.red))
+          : Form(
+              key: _formKey,
+              child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+                locked
+                    ? const AmNote('Your address is locked after approval. Contact support to change it.', icon: Icons.lock_outline, tone: AmTone.neutral)
+                    : AmNote(
+                        _isAstrologer || _isMerch
+                            ? 'Only our team sees your full address. Customers see your city.'
+                            : 'Used for deliveries and bookings.',
+                        tone: AmTone.neutral),
+                const SizedBox(height: 16),
+                if (locked)
+                  AmField(label: 'Address', controller: _addressController, locked: true)
+                else ...[
+                  const Padding(
+                    padding: EdgeInsets.only(left: 2, bottom: 6),
+                    child: Text('Search your area', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
+                  ),
+                  // Places search fills the address and the fields below.
+                  GooglePlacesAddressField(
+                    addressController: _addressController,
+                    cityController: _cityController,
+                    stateController: _stateController,
+                    countryController: _countryController,
+                    zipController: _zipController,
+                    label: '',
+                    hint: 'Start typing your area',
+                    maxLines: 1,
+                    validator: (v) => _required(v, 'Address'),
+                    restrictToCountry: true,
+                    countryCode: 'in',
+                  ),
+                ],
+                gap,
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: AmField(label: 'City', controller: _cityController, locked: locked, textCapitalization: TextCapitalization.words, validator: (v) => _required(v, 'City'))),
+                  const SizedBox(width: 12),
+                  Expanded(child: AmField(label: 'PIN code', controller: _zipController, locked: locked, keyboardType: TextInputType.number, validator: (v) => _required(v, 'PIN code'))),
+                ]),
+                gap,
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: AmField(label: 'State', controller: _stateController, locked: locked, textCapitalization: TextCapitalization.words, validator: (v) => _required(v, 'State'))),
+                  const SizedBox(width: 12),
+                  Expanded(child: AmField(label: 'Country', controller: _countryController, locked: locked, textCapitalization: TextCapitalization.words, validator: (v) => _required(v, 'Country'))),
+                ]),
+              ]),
             ),
     );
   }

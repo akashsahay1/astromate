@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
         // Find astrologer using user_id field
         astrologer = await usersCollection.findOne(
           { user_id: session.astrologer_id },
-          { projection: { full_name: 1, profile_image_id: 1 } }
+          { projection: { full_name: 1, username: 1, profile_image_id: 1 } }
         );
 
         // Resolve astrologer profile image from media library
@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
         session_id: session._id.toString(),
         astrologer_id: session.astrologer_id,
         astrologer_user_id: session.astrologer_id,
-        astrologer_name: astrologer?.full_name || 'Unknown Astrologer',
+        astrologer_name: astrologer?.username || astrologer?.full_name || 'Astrologer', // experts are shown by username
         astrologer_image: astrologerImage || '',
         type: consultationType,
         duration: durationStr,

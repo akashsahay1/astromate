@@ -2,6 +2,7 @@ import { Apple } from "lucide-react";
 import { specialtyLabels } from "@/data/astrologySpecialties";
 import astrologerWoman from "@/assets/astrologer-woman.webp";
 import { useT } from "@/hooks/useLang";
+import { useLiveStats } from "@/hooks/useAstrologers";
 
 const specialties = specialtyLabels;
 
@@ -23,11 +24,6 @@ const languages = [
   "Nepali",
 ];
 
-const stats = [
-  { num: "50K+", label: "संतुष्ट ग्राहक", labelEn: "Happy customers" },
-  { num: "100+", label: "विशेषज्ञ ज्योतिषी", labelEn: "Expert astrologers" },
-  { num: "4.9★", label: "रेटिंग", labelEn: "Rating" },
-];
 
 const Marquee = ({
   items,
@@ -67,6 +63,12 @@ const Marquee = ({
 
 const AstrologyAppBanner = () => {
   const t = useT();
+  const live = useLiveStats();
+  const stats = [
+    ...(live.total ? [{ num: String(live.total), label: "प्रमाणित ज्योतिषी", labelEn: "Verified astrologers" }] : []),
+    ...(live.rating ? [{ num: `${live.rating.toFixed(1)}★`, label: "रेटिंग", labelEn: "Rating" }] : []),
+    { num: "15", label: "भाषाएँ", labelEn: "Languages" },
+  ];
   return (
     <section id="app-download" className="container mx-auto px-4 lg:px-8 py-8 lg:py-12">
       <style>{`

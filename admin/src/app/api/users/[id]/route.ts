@@ -438,6 +438,10 @@ export async function PUT(
       { _id: new ObjectId(id) },
       { $set: updateData }
     );
+    // Only one featured expert at a time (Home's featured card): featuring this one un-features the rest
+    if (updateData.is_featured === true && !existingUser.is_featured) {
+      await usersCollection.updateMany({ _id: { $ne: new ObjectId(id) }, is_featured: true }, { $set: { is_featured: false, updated_at: new Date() } });
+    }
 
     if (result.matchedCount === 0) {
       return NextResponse.json(

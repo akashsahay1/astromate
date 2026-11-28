@@ -502,8 +502,8 @@ class SocketService extends ChangeNotifier {
       'sessionId': chatSessionId,
       'content': content,
       'messageType': messageType,
-      if (imageUrl != null) 'imageUrl': imageUrl,
-      if (voiceUrl != null) 'voiceUrl': voiceUrl,
+      'imageUrl': ?imageUrl,
+      'voiceUrl': ?voiceUrl,
     };
 
     _socket!.emit('send_message', messageData);

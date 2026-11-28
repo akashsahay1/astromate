@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../services/socket/socket_service.dart';
 import '../../services/webrtc/webrtc_service.dart';
 import '../../services/audio/ringtone_service.dart';
@@ -88,51 +88,51 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isVideo = _callType == 'video';
     return Scaffold(
-      backgroundColor: AppColors.callBackground,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 60),
-            _buildHeader(),
-            const Spacer(),
-            _buildCallerInfo(),
-            const Spacer(),
-            _buildCallActions(),
-            const SizedBox(height: 50),
-          ],
+      backgroundColor: B.night,
+      body: Container(
+        // Dark warm screen with a deep-red glow (was violet)
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -1.1),
+            radius: 1.3,
+            colors: [B.nightRed, B.night],
+            stops: [0, 0.6],
+          ),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 30, 16, 40),
+            child: Column(
+              children: [
+                Text(
+                  'Astromate · ${isVideo ? 'Video call' : 'Voice call'}',
+                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
+                ),
+                const Spacer(),
+                _buildCallerInfo(isVideo),
+                const Spacer(flex: 2),
+                _buildCallActions(),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
-    return Column(
-      children: [
-        Text(
-          _callType == 'video' ? 'Video Call' : 'Voice Call',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.white.withValues(alpha: 0.7),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCallerInfo() {
+  Widget _buildCallerInfo(bool isVideo) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Profile picture
         Container(
           width: 120,
           height: 120,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(
-              color: AppColors.white.withValues(alpha: 0.3),
-              width: 3,
-            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 8),
+            boxShadow: [BoxShadow(color: B.red.withValues(alpha: 0.35), blurRadius: 40, spreadRadius: 4)],
           ),
           child: ClipOval(
             child: _callerProfileImage != null
@@ -146,27 +146,16 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
                 : _buildDefaultAvatar(),
           ),
         ),
-
-        const SizedBox(height: 24),
-
-        // Caller name
+        const SizedBox(height: 18),
         Text(
           _callerName,
-          style: AppTextStyles.heading3.copyWith(
-            color: AppColors.white,
-            fontWeight: FontWeight.w600,
-          ),
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white),
           textAlign: TextAlign.center,
         ),
-
-        const SizedBox(height: 8),
-
-        // Status text
+        const SizedBox(height: 4),
         Text(
-          'Calling...',
-          style: AppTextStyles.bodyLarge.copyWith(
-            color: AppColors.white.withValues(alpha: 0.6),
-          ),
+          isVideo ? 'Incoming video call…' : 'Incoming voice call…',
+          style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.7)),
           textAlign: TextAlign.center,
         ),
       ],
@@ -174,41 +163,37 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   }
 
   Widget _buildDefaultAvatar() {
+    final initials = _callerName.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
     return Container(
-      color: AppColors.primary.withValues(alpha: 0.3),
-      child: const Icon(
-        Icons.person,
-        size: 60,
-        color: AppColors.white,
-      ),
+      color: B.yellow,
+      alignment: Alignment.center,
+      child: Text(initials.isEmpty ? '?' : initials,
+          style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w700, color: B.ink)),
     );
   }
 
   Widget _buildCallActions() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 50),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Decline button
-          _buildActionButton(
-            onPressed: _isAnswering ? null : _rejectCall,
-            backgroundColor: AppColors.error,
-            icon: Icons.call_end,
-            label: 'Decline',
-            isLoading: _isRejecting,
-          ),
-
-          // Answer button
-          _buildActionButton(
-            onPressed: _isRejecting ? null : _answerCall,
-            backgroundColor: AppColors.success,
-            icon: Icons.call,
-            label: 'Answer',
-            isLoading: _isAnswering,
-          ),
-        ],
-      ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        // Decline left
+        _buildActionButton(
+          onPressed: _isAnswering ? null : _rejectCall,
+          backgroundColor: B.red,
+          icon: Icons.call_end,
+          label: 'Decline',
+          isLoading: _isRejecting,
+        ),
+        const SizedBox(width: 70),
+        // Answer right
+        _buildActionButton(
+          onPressed: _isRejecting ? null : _answerCall,
+          backgroundColor: B.success,
+          icon: _callType == 'video' ? Icons.videocam : Icons.call,
+          label: 'Answer',
+          isLoading: _isAnswering,
+        ),
+      ],
     );
   }
 
@@ -244,25 +229,22 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
                       width: 24,
                       height: 24,
                       child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                         strokeWidth: 2.5,
                       ),
                     )
                   : Icon(
                       icon,
-                      color: AppColors.white,
-                      size: 30,
+                      color: Colors.white,
+                      size: 28,
                     ),
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Text(
           label,
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.white.withValues(alpha: 0.9),
-            fontWeight: FontWeight.w500,
-          ),
+          style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.9), fontWeight: FontWeight.w500),
         ),
       ],
     );
@@ -339,12 +321,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to answer call: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to answer call: $e', tone: AmTone.danger);
       }
     }
   }

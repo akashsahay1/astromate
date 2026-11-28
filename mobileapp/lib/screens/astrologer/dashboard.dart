@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/brand.dart';
+import '../../common/design/am_widgets.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/local/local_storage_service.dart';
 import '../../services/service_locator.dart';
@@ -172,44 +172,24 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
           });
           
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('You are now ${_isOnline ? 'online' : 'offline'}'),
-                backgroundColor: _isOnline ? AppColors.success : AppColors.warning,
-              ),
-            );
+            showAmToast(context, 'You are now ${_isOnline ? 'online' : 'offline'}', tone: _isOnline ? AmTone.success : AmTone.neutral);
           }
         } else {
           setState(() => _isToggling = false);
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(response['message'] ?? 'Failed to update status'),
-                backgroundColor: AppColors.error,
-              ),
-            );
+            showAmToast(context, response['message'] ?? 'Could not update status', tone: AmTone.danger);
           }
         }
       } else {
         setState(() => _isToggling = false);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Authentication required. Please login again.'),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          showAmToast(context, 'Please log in again.', tone: AmTone.danger);
         }
       }
     } catch (e) {
       setState(() => _isToggling = false);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to update status. Please try again.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Could not update status. Try again.', tone: AmTone.danger);
       }
     }
   }
@@ -218,18 +198,20 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
+        backgroundColor: B.bg,
         body: Center(
-          child: CircularProgressIndicator(),
+          child: CircularProgressIndicator(color: B.red),
         ),
       );
     }
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: const Text('Dashboard'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
+        title: const Text('Dashboard', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: B.ink)),
+        backgroundColor: B.bg,
+        foregroundColor: B.ink,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         actions: [
           IconButton(tooltip: 'Refresh', 
@@ -239,6 +221,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
         ],
       ),
       body: RefreshIndicator(
+        color: B.red,
         onRefresh: _loadDashboardData,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -278,11 +261,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.primary, AppColors.secondary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: B.red,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -290,16 +269,14 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
         children: [
           Text(
             'Welcome back, $name!',
-            style: AppTextStyles.heading4.copyWith(
-              color: AppColors.white,
+            style: TextStyle(fontSize: 20, color: Colors.white,
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             'Ready to guide and inspire your clients today?',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.white.withValues(alpha: 0.9),
+            style: TextStyle(fontSize: 14, color: Colors.white.withValues(alpha: 0.9),
             ),
           ),
           const SizedBox(height: 16),
@@ -321,22 +298,9 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.warning.withValues(alpha: 0.9),
-            AppColors.warning.withValues(alpha: 0.7),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: B.yellow,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.warning.withValues(alpha: 0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -349,12 +313,12 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.white.withValues(alpha: 0.2),
+                    color: B.surface.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
                     Icons.assignment_outlined,
-                    color: AppColors.white,
+                    color: B.ink,
                     size: 24,
                   ),
                 ),
@@ -365,16 +329,14 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                     children: [
                       Text(
                         'Complete your profile',
-                        style: AppTextStyles.heading5.copyWith(
-                          color: AppColors.white,
+                        style: TextStyle(fontSize: 17, color: B.ink,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         _profileCompletionService.summaryMessage,
-                        style: AppTextStyles.bodySmall.copyWith(
-                          color: AppColors.white.withValues(alpha: 0.9),
+                        style: TextStyle(fontSize: 12, color: B.ink2,
                         ),
                       ),
                     ],
@@ -383,13 +345,12 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: AppColors.white,
+                    color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     '$completionPercentage%',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.warning,
+                    style: TextStyle(fontSize: 14, color: B.ink,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -405,8 +366,8 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: completionPercentage / 100,
-                backgroundColor: AppColors.white.withValues(alpha: 0.3),
-                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.white),
+                backgroundColor: B.surface.withValues(alpha: 0.5),
+                valueColor: const AlwaysStoppedAnimation<Color>(B.red),
                 minHeight: 6,
               ),
             ),
@@ -418,7 +379,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             margin: const EdgeInsets.symmetric(horizontal: 16),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.white,
+              color: Colors.white,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
@@ -443,12 +404,12 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.1),
+                color: B.warnInk.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(
                 _getIconForSection(section.id),
-                color: AppColors.warning,
+                color: B.warnInk,
                 size: 20,
               ),
             ),
@@ -459,16 +420,14 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                 children: [
                   Text(
                     section.title,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
+                      color: B.ink,
                     ),
                   ),
                   if (section.missingFields.isNotEmpty)
                     Text(
                       'Missing: ${section.missingFields.take(2).join(", ")}${section.missingFields.length > 2 ? "..." : ""}',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: TextStyle(fontSize: 12, color: B.mute,
                       ),
                     ),
                 ],
@@ -476,7 +435,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             ),
             const Icon(
               Icons.arrow_forward_ios,
-              color: AppColors.warning,
+              color: B.warnInk,
               size: 16,
             ),
           ],
@@ -538,7 +497,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.2),
+        color: Colors.white.withValues(alpha: 0.2),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
@@ -546,16 +505,14 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
         children: [
           Text(
             value,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.white,
+            style: TextStyle(fontSize: 14, color: Colors.white,
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(width: 4),
           Text(
             label,
-            style: AppTextStyles.bodySmall.copyWith(
-              color: AppColors.white.withValues(alpha: 0.8),
+            style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.8),
             ),
           ),
         ],
@@ -567,15 +524,9 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Row(
         children: [
@@ -584,7 +535,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             height: 12,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: _isOnline ? AppColors.success : AppColors.warning,
+              color: _isOnline ? B.success : B.faint,
             ),
           ),
           const SizedBox(width: 12),
@@ -594,38 +545,26 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
               children: [
                 Text(
                   'Status: ${_isOnline ? 'Online' : 'Offline'}',
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    fontWeight: FontWeight.w600,
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600,
                   ),
                 ),
                 Text(
                   _isOnline 
                     ? 'You\'re available for consultations'
                     : 'Go online to receive consultation requests',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: TextStyle(fontSize: 12, color: B.mute,
                   ),
                 ),
               ],
             ),
           ),
-          ElevatedButton(
-            onPressed: _isToggling ? null : _toggleOnlineStatus,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _isOnline ? AppColors.warning : AppColors.success,
-              foregroundColor: AppColors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            ),
-            child: _isToggling
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                  ),
-                )
-              : Text(_isOnline ? 'Go Offline' : 'Go Online'),
+          AmButton(
+            _isOnline ? 'Go offline' : 'Go online',
+            onPressed: _toggleOnlineStatus,
+            loading: _isToggling,
+            kind: _isOnline ? AmButtonKind.outline : AmButtonKind.primary,
+            small: true,
+            expand: false,
           ),
         ],
       ),
@@ -636,23 +575,16 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Earnings Overview',
-            style: AppTextStyles.heading5.copyWith(
-              fontWeight: FontWeight.bold,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 16),
@@ -663,7 +595,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                   'Today\'s Earnings',
                   '₹${_todaysEarnings.toStringAsFixed(2)}',
                   Icons.today,
-                  AppColors.success,
+                  B.red,
                 ),
               ),
               const SizedBox(width: 16),
@@ -672,7 +604,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                   'Total Earnings',
                   '₹${_totalEarnings.toStringAsFixed(2)}',
                   Icons.account_balance_wallet,
-                  AppColors.primary,
+                  B.red,
                 ),
               ),
             ],
@@ -682,7 +614,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             'Wallet Balance',
             '₹${_walletBalance.toStringAsFixed(2)}',
             Icons.wallet,
-            AppColors.secondary,
+            B.warnInk,
             isFullWidth: true,
           ),
         ],
@@ -708,8 +640,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
               Expanded(
                 child: Text(
                   title,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: TextStyle(fontSize: 12, color: B.mute,
                   ),
                 ),
               ),
@@ -718,8 +649,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
           const SizedBox(height: 8),
           Text(
             amount,
-            style: AppTextStyles.heading5.copyWith(
-              color: color,
+            style: TextStyle(fontSize: 17, color: color,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -732,38 +662,31 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Session Statistics',
-            style: AppTextStyles.heading5.copyWith(
-              fontWeight: FontWeight.bold,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
-                child: _buildSessionItem('Today', _todaysSessions, AppColors.info),
+                child: _buildSessionItem('Today', _todaysSessions, B.ink2),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _buildSessionItem('Total', _totalSessions, AppColors.success),
+                child: _buildSessionItem('Total', _totalSessions, B.red),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _buildSessionItem('Pending', _pendingSessions, AppColors.warning),
+                child: _buildSessionItem('Pending', _pendingSessions, B.warnInk),
               ),
             ],
           ),
@@ -783,8 +706,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
           ),
           child: Text(
             count.toString(),
-            style: AppTextStyles.heading5.copyWith(
-              color: color,
+            style: TextStyle(fontSize: 17, color: color,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -792,8 +714,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
         const SizedBox(height: 8),
         Text(
           label,
-          style: AppTextStyles.bodySmall.copyWith(
-            color: AppColors.textSecondary,
+          style: TextStyle(fontSize: 12, color: B.mute,
           ),
         ),
       ],
@@ -804,23 +725,16 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Performance Metrics',
-            style: AppTextStyles.heading5.copyWith(
-              fontWeight: FontWeight.bold,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 16),
@@ -832,19 +746,17 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                   children: [
                     Text(
                       'Average Rating',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: TextStyle(fontSize: 12, color: B.mute,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        Icon(Icons.star, color: AppColors.warning, size: 20),
+                        Icon(Icons.star, color: B.warnInk, size: 20),
                         const SizedBox(width: 4),
                         Text(
                           _averageRating.toStringAsFixed(1),
-                          style: AppTextStyles.heading5.copyWith(
-                            fontWeight: FontWeight.bold,
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
@@ -858,15 +770,13 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                   children: [
                     Text(
                       'Total Reviews',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: TextStyle(fontSize: 12, color: B.mute,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       _totalReviews.toString(),
-                      style: AppTextStyles.heading5.copyWith(
-                        fontWeight: FontWeight.bold,
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
@@ -883,15 +793,9 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -901,8 +805,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             children: [
               Text(
                 'Recent Sessions',
-                style: AppTextStyles.heading5.copyWith(
-                  fontWeight: FontWeight.bold,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
                 ),
               ),
               TextButton(
@@ -923,13 +826,12 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                       Icon(
                         Icons.calendar_today_outlined,
                         size: 48,
-                        color: AppColors.textSecondary.withValues(alpha: 0.5),
+                        color: B.mute.withValues(alpha: 0.5),
                       ),
                       const SizedBox(height: 12),
                       Text(
                         'No recent sessions',
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textSecondary,
+                        style: TextStyle(fontSize: 14, color: B.mute,
                         ),
                       ),
                     ],
@@ -952,13 +854,13 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
+              color: B.red.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
               session['type'] == 'Chat' ? Icons.chat : 
               session['type'] == 'Voice Call' ? Icons.call : Icons.videocam,
-              color: AppColors.primary,
+              color: B.red,
               size: 20,
             ),
           ),
@@ -969,14 +871,12 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
               children: [
                 Text(
                   '${session['type']} with ${session['customer']}',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w500,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500,
                   ),
                 ),
                 Text(
                   '${session['duration']} • ${session['time']}',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: TextStyle(fontSize: 12, color: B.mute,
                   ),
                 ),
               ],
@@ -987,25 +887,11 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             children: [
               Text(
                 session['amount'],
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.success,
+                style: TextStyle(fontSize: 14, color: B.success,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  session['status'],
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.success,
-                    fontSize: 10,
-                  ),
-                ),
-              ),
+              AmBadge(session['status'].toString(), tone: AmTone.success),
             ],
           ),
         ],
@@ -1017,15 +903,9 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1035,8 +915,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             children: [
               Text(
                 'Recent Transactions',
-                style: AppTextStyles.heading5.copyWith(
-                  fontWeight: FontWeight.bold,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
                 ),
               ),
               TextButton(
@@ -1057,13 +936,12 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                       Icon(
                         Icons.receipt_long_outlined,
                         size: 48,
-                        color: AppColors.textSecondary.withValues(alpha: 0.5),
+                        color: B.mute.withValues(alpha: 0.5),
                       ),
                       const SizedBox(height: 12),
                       Text(
                         'No recent transactions',
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textSecondary,
+                        style: TextStyle(fontSize: 14, color: B.mute,
                         ),
                       ),
                     ],
@@ -1080,7 +958,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
 
   Widget _buildTransactionTile(Map<String, dynamic> transaction) {
     final isCredit = transaction['amount'].toString().startsWith('+');
-    final color = isCredit ? AppColors.success : AppColors.error;
+    final color = isCredit ? B.success : B.red;
     
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -1105,14 +983,12 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
               children: [
                 Text(
                   transaction['description'],
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w500,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500,
                   ),
                 ),
                 Text(
                   transaction['time'],
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: TextStyle(fontSize: 12, color: B.mute,
                   ),
                 ),
               ],
@@ -1123,25 +999,11 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             children: [
               Text(
                 transaction['amount'],
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: color,
+                style: TextStyle(fontSize: 14, color: color,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  transaction['status'],
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.success,
-                    fontSize: 10,
-                  ),
-                ),
-              ),
+              AmBadge(transaction['status'].toString(), tone: AmTone.success),
             ],
           ),
         ],
@@ -1153,23 +1015,16 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: B.sh1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Quick Actions',
-            style: AppTextStyles.heading5.copyWith(
-              fontWeight: FontWeight.bold,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 16),
@@ -1179,7 +1034,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                 child: _buildActionButton(
                   'Update Rates',
                   Icons.monetization_on,
-                  AppColors.primary,
+                  B.red,
                   () {
                     Navigator.push(
                       context,
@@ -1195,7 +1050,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                 child: _buildActionButton(
                   'Wallet',
                   Icons.account_balance_wallet,
-                  AppColors.success,
+                  B.ink,
                   () {
                     Navigator.push(
                       context,
@@ -1215,7 +1070,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                 child: _buildActionButton(
                   'Profile',
                   Icons.person,
-                  AppColors.secondary,
+                  B.warnInk,
                   () {
                     Navigator.push(
                       context,
@@ -1231,7 +1086,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
                 child: _buildActionButton(
                   'Availability',
                   Icons.schedule,
-                  AppColors.info,
+                  B.ink2,
                   () {
                     // Navigate to availability settings
                   },
@@ -1261,8 +1116,7 @@ class _AstrologerDashboardScreenState extends State<AstrologerDashboardScreen> {
             const SizedBox(height: 8),
             Text(
               title,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: color,
+              style: TextStyle(fontSize: 12, color: color,
                 fontWeight: FontWeight.w500,
               ),
               textAlign: TextAlign.center,

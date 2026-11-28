@@ -12,7 +12,8 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
-import { AppCta, ListState, Panel, rupees, statusLabel, when } from "./shared";
+import { AppCta, ListState, Panel } from "./shared";
+import { rupees, statusLabel, when } from "./format";
 
 type Consultation = {
   id: string; astrologer_name: string; astrologer_image: string; type: "chat" | "call" | "video";
@@ -24,7 +25,7 @@ export const Consultations = () => {
   // ponytail: first 50 only; add paging (offset param) when needed
   const q = useQuery({
     queryKey: ["account", "consultations"],
-    queryFn: async () => (await api("/customers/consultations/history?limit=50")).data.consultations as Consultation[],
+    queryFn: async () => (await api<{ data: { consultations: Consultation[] } }>("/customers/consultations/history?limit=50")).data.consultations,
   });
   const icon = { chat: MessageSquare, call: Phone, video: Video };
   const typeLabel = { chat: t("Chat", "चैट"), call: t("Call", "कॉल"), video: t("Video call", "वीडियो कॉल") };
@@ -79,11 +80,11 @@ export const Orders = () => {
   const { refreshUser } = useAuth();
   const [cancelling, setCancelling] = useState<Order | null>(null);
   // ponytail: first 50 only; add paging (page param) when needed
-  const q = useQuery({ queryKey: ["account", "orders"], queryFn: async () => (await api("/orders?limit=50")).orders as Order[] });
+  const q = useQuery({ queryKey: ["account", "orders"], queryFn: async () => (await api<{ orders: Order[] }>("/orders?limit=50")).orders });
 
   const cancel = async (o: Order) => {
     try {
-      const r = await api(`/orders/${o._id}`, { method: "PUT", body: { status: "cancelled", reason: "Cancelled by customer from website" } });
+      const r = await api<{ refunded_to_wallet?: number }>(`/orders/${o._id}`, { method: "PUT", body: { status: "cancelled", reason: "Cancelled by customer from website" } });
       toast({
         title: t("Order cancelled", "ऑर्डर रद्द हो गया"),
         description: r.refunded_to_wallet ? t(`${rupees(r.refunded_to_wallet)} refunded to your wallet`, `${rupees(r.refunded_to_wallet)} आपके वॉलेट में वापस आ गए`)

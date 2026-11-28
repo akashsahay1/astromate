@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:dio/dio.dart';
 import 'dart:convert';
-import '../themes/app_colors.dart';
+import '../design/am_widgets.dart';
 import '../../services/api/error_reporting_service.dart';
 
 class AppError {
@@ -514,44 +514,14 @@ class ErrorHandler {
       return;
     }
 
-    final snackBar = SnackBar(
-      content: Text(error.userMessage),
-      backgroundColor: _getErrorColor(error.type),
-      behavior: SnackBarBehavior.floating,
-      action: error.action != null && error.actionText != null
-          ? SnackBarAction(
-              label: error.actionText!,
-              onPressed: error.action!,
-              textColor: Colors.white,
-            )
-          : null,
-      duration: const Duration(seconds: 4),
-    );
-
-    ScaffoldMessenger.of(context).showSnackBar(snackBar);
+    // ponytail: AppError.action is never set by handleError, so the toast has no action button
+    showAmToast(context, error.userMessage, tone: _toneFor(error.type), duration: const Duration(seconds: 4));
   }
 
-  /// Get appropriate color for error type
-  static Color _getErrorColor(ErrorType type) {
-    switch (type) {
-      case ErrorType.network:
-        return AppColors.warning;
-      case ErrorType.authentication:
-        return AppColors.primary;
-      case ErrorType.payment:
-        return AppColors.error;
-      case ErrorType.server:
-        return AppColors.error;
-      case ErrorType.permission:
-        return AppColors.warning;
-      case ErrorType.validation:
-        return AppColors.info;
-      case ErrorType.notFound:
-        return AppColors.warning;
-      case ErrorType.general:
-        return AppColors.error;
-    }
-  }
+  static AmTone _toneFor(ErrorType type) => switch (type) {
+        ErrorType.network || ErrorType.permission || ErrorType.validation || ErrorType.notFound => AmTone.warn,
+        _ => AmTone.danger,
+      };
 
   /// Log error for debugging (in development) and crash reporting (in production)
   static void logError(AppError error, {StackTrace? stackTrace, Map<String, dynamic>? additionalData, String? context, String? screenName}) {

@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -459,9 +459,9 @@ class NotificationService {
         isCustomNotification: false,
         isShowLogo: true,
         ringtonePath: 'system_ringtone_default',
-        backgroundColor: '#FF6A1B',
+        backgroundColor: '#120E0C', // warm near-black, same as the in-app call screen
         backgroundUrl: null,
-        actionColor: '#4CAF50',
+        actionColor: '#1E8C4E', // brand success green (Accept)
         textColor: '#ffffff',
         incomingCallNotificationChannelName: 'Incoming Calls',
         missedCallNotificationChannelName: 'Missed Calls',

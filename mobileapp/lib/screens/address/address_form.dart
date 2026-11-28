@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
-import '../../common/constants/dimensions.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import '../../common/design/brand.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/widgets/google_places_address_field.dart';
 import '../../models/address.dart';
 import '../../services/service_locator.dart';
 import '../../services/api/addresses_api_service.dart';
@@ -21,6 +22,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
   late final LocalStorageService _localStorage;
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
+  final _searchController = TextEditingController(); // place search only; not saved
 
   late final TextEditingController _fullNameController;
   late final TextEditingController _phoneController;
@@ -69,6 +71,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
     _pincodeController.dispose();
     _landmarkController.dispose();
     _scrollController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -100,7 +103,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       );
 
       // Save to backend
-      final userId = _localStorage.getString('user_id') ?? 'user123';
+      final userId = _localStorage.getString('user_id') ?? (throw StateError('Please sign in again'));
       final result = widget.address != null
           ? await _addressesApiService.updateAddress(
               addressId: widget.address!.id ?? '',
@@ -139,7 +142,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to save address: $e'), backgroundColor: AppColors.error));
+        showAmToast(context, 'Could not save the address. Please try again.', tone: AmTone.danger);
       }
     } finally {
       setState(() {
@@ -148,16 +151,30 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
     }
   }
 
+  static const _states = [
+    'Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chhattisgarh',
+    'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jammu and Kashmir',
+    'Jharkhand', 'Karnataka', 'Kerala', 'Ladakh', 'Lakshadweep', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya',
+    'Mizoram', 'Nagaland', 'Odisha', 'Puducherry', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura',
+    'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
+  ];
+
+  static const _gap = SizedBox(height: 14);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 243, 245, 249),
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: Text(widget.address == null ? 'Add Address' : 'Edit Address', style: AppTextStyles.heading4.copyWith(color: AppColors.white)),
-        backgroundColor: AppColors.primary,
+        title: Text(widget.address == null ? 'New address' : 'Edit address',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: B.ink)),
+        centerTitle: true,
+        backgroundColor: B.bg,
+        surfaceTintColor: B.bg,
+        foregroundColor: B.ink,
         elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back, color: AppColors.white),
+        leading: IconButton(tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: B.ink),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -168,394 +185,169 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
             Expanded(
               child: SingleChildScrollView(
                 controller: _scrollController,
-                padding: const EdgeInsets.all(Dimensions.paddingLg),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _buildContactSection(),
-                    const SizedBox(height: Dimensions.spacingLg),
-                    _buildAddressSection(),
-                    const SizedBox(height: Dimensions.spacingLg),
-                    _buildAddressTypeSection(),
-                    const SizedBox(height: Dimensions.spacingLg),
-                    _buildDefaultAddressSwitch(),
+                    const Padding(
+                      padding: EdgeInsets.only(left: 2, bottom: 6),
+                      child: Text('Search your area', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
+                    ),
+                    GooglePlacesAddressField(
+                      addressController: _searchController,
+                      cityController: _cityController,
+                      stateController: _stateController,
+                      zipController: _pincodeController,
+                      label: '',
+                      hint: 'e.g. Lalpur, Ranchi',
+                      onAddressSelected: () {
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                    _gap,
+                    AmField(
+                      label: 'House / flat, street',
+                      controller: _addressLine1Controller,
+                      hint: 'House/flat no., building, street',
+                      textCapitalization: TextCapitalization.words,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Address line 1 is required';
+                        }
+                        return null;
+                      },
+                    ),
+                    _gap,
+                    AmField(
+                      label: 'Area / colony (optional)',
+                      controller: _addressLine2Controller,
+                      hint: 'Street, area, colony',
+                      textCapitalization: TextCapitalization.words,
+                    ),
+                    _gap,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: AmField(
+                            label: 'City',
+                            controller: _cityController,
+                            textCapitalization: TextCapitalization.words,
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'City is required';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: AmField(
+                            label: 'PIN code',
+                            controller: _pincodeController,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'PIN code is required';
+                              }
+                              if (value.trim().length != 6) {
+                                return 'PIN code has 6 digits';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    _gap,
+                    FormField<String>(
+                      validator: (_) => _stateController.text.trim().isEmpty ? 'State is required' : null,
+                      builder: (field) => AmSelect<String>(
+                        label: 'State',
+                        value: _stateController.text.trim().isEmpty ? null : _stateController.text.trim(),
+                        options: _states,
+                        labelOf: (s) => s,
+                        hint: 'Select state',
+                        errorText: field.errorText,
+                        onChanged: (s) {
+                          setState(() => _stateController.text = s);
+                          field.didChange(s);
+                        },
+                      ),
+                    ),
+                    _gap,
+                    AmField(
+                      label: 'Landmark (optional)',
+                      controller: _landmarkController,
+                      hint: 'Nearby landmark',
+                      textCapitalization: TextCapitalization.sentences,
+                    ),
+                    const SizedBox(height: 20),
+                    const Padding(
+                      padding: EdgeInsets.only(left: 2, bottom: 6),
+                      child: Text('Contact', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+                    ),
+                    AmField(
+                      label: 'Full name',
+                      controller: _fullNameController,
+                      textCapitalization: TextCapitalization.words,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Full name is required';
+                        }
+                        return null;
+                      },
+                    ),
+                    _gap,
+                    AmField(
+                      label: 'Phone number',
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Phone number is required';
+                        }
+                        if (value.trim().length < 10) {
+                          return 'Enter a valid phone number';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 20),
+                    AmSegmented<String>(
+                      options: [for (final t in _addressTypes) (t, _getAddressTypeDisplayName(t))],
+                      value: _selectedAddressType,
+                      onChanged: (t) => setState(() => _selectedAddressType = t),
+                    ),
+                    const SizedBox(height: 12),
+                    AmGroup(children: [
+                      SwitchListTile(
+                        value: _isDefault,
+                        onChanged: (value) => setState(() => _isDefault = value),
+                        activeThumbColor: Colors.white,
+                        activeTrackColor: B.red,
+                        title: const Text('Set as default', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.ink)),
+                        subtitle: const Text('Use this address for deliveries', style: TextStyle(fontSize: 12, color: B.mute)),
+                      ),
+                    ]),
                   ],
                 ),
               ),
             ),
-            _buildSaveButton(),
+            AmDock(white: true, children: [
+              AmButton(
+                widget.address == null ? 'Save address' : 'Update address',
+                loading: _isSaving,
+                onPressed: _isSaving ? null : _saveAddress,
+              ),
+            ]),
           ],
         ),
       ),
     );
-  }
-
-  Widget _buildContactSection() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Contact Information',
-              style: AppTextStyles.heading6.copyWith(color: AppColors.textPrimaryLight, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            TextFormField(
-              controller: _fullNameController,
-              decoration: InputDecoration(
-                labelText: 'Full Name *',
-                prefixIcon: const Icon(Icons.person, color: AppColors.grey400),
-                filled: true,
-                fillColor: AppColors.grey50,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.borderLight),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.primary),
-                ),
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Full name is required';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            TextFormField(
-              controller: _phoneController,
-              keyboardType: TextInputType.phone,
-              decoration: InputDecoration(
-                labelText: 'Phone Number *',
-                prefixIcon: const Icon(Icons.phone, color: AppColors.grey400),
-                filled: true,
-                fillColor: AppColors.grey50,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.borderLight),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.primary),
-                ),
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Phone number is required';
-                }
-                if (value.trim().length < 10) {
-                  return 'Enter a valid phone number';
-                }
-                return null;
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAddressSection() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Address Details',
-              style: AppTextStyles.heading6.copyWith(color: AppColors.textPrimaryLight, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            TextFormField(
-              controller: _addressLine1Controller,
-              decoration: InputDecoration(
-                labelText: 'Address Line 1 *',
-                hintText: 'House/Flat/Office No, Building Name',
-                prefixIcon: const Icon(Icons.home, color: AppColors.grey400),
-                filled: true,
-                fillColor: AppColors.grey50,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.borderLight),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.primary),
-                ),
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Address line 1 is required';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            TextFormField(
-              controller: _addressLine2Controller,
-              decoration: InputDecoration(
-                labelText: 'Address Line 2',
-                hintText: 'Street, Area, Colony (Optional)',
-                prefixIcon: const Icon(Icons.location_on, color: AppColors.grey400),
-                filled: true,
-                fillColor: AppColors.grey50,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.borderLight),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.primary),
-                ),
-              ),
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: TextFormField(
-                    controller: _cityController,
-                    decoration: InputDecoration(
-                      labelText: 'City *',
-                      prefixIcon: const Icon(Icons.location_city, color: AppColors.grey400),
-                      filled: true,
-                      fillColor: AppColors.grey50,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                        borderSide: const BorderSide(color: AppColors.borderLight),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                        borderSide: const BorderSide(color: AppColors.primary),
-                      ),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'City is required';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: Dimensions.spacingMd),
-                Expanded(
-                  flex: 1,
-                  child: TextFormField(
-                    controller: _pincodeController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Pincode *',
-                      filled: true,
-                      fillColor: AppColors.grey50,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                        borderSide: const BorderSide(color: AppColors.borderLight),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                        borderSide: const BorderSide(color: AppColors.primary),
-                      ),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Pincode is required';
-                      }
-                      if (value.trim().length != 6) {
-                        return 'Enter valid pincode';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            TextFormField(
-              controller: _stateController,
-              decoration: InputDecoration(
-                labelText: 'State *',
-                prefixIcon: const Icon(Icons.map, color: AppColors.grey400),
-                filled: true,
-                fillColor: AppColors.grey50,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.borderLight),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.primary),
-                ),
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'State is required';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            TextFormField(
-              controller: _landmarkController,
-              decoration: InputDecoration(
-                labelText: 'Landmark',
-                hintText: 'Nearby landmark for easy identification',
-                prefixIcon: const Icon(Icons.place, color: AppColors.grey400),
-                filled: true,
-                fillColor: AppColors.grey50,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.borderLight),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                  borderSide: const BorderSide(color: AppColors.primary),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAddressTypeSection() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Address Type',
-              style: AppTextStyles.heading6.copyWith(color: AppColors.textPrimaryLight, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: Dimensions.spacingMd),
-            Row(
-              children: _addressTypes.map((type) {
-                final isSelected = _selectedAddressType == type;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: InkWell(
-                      onTap: () {
-                        setState(() {
-                          _selectedAddressType = type;
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: Dimensions.paddingMd, horizontal: Dimensions.paddingSm),
-                        decoration: BoxDecoration(
-                          color: isSelected ? AppColors.primary.withValues(alpha: 0.1) : AppColors.grey50,
-                          border: Border.all(color: isSelected ? AppColors.primary : AppColors.borderLight, width: isSelected ? 2 : 1),
-                          borderRadius: BorderRadius.circular(Dimensions.radiusSm),
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(_getAddressTypeIcon(type), color: isSelected ? AppColors.primary : AppColors.grey400),
-                            const SizedBox(height: 4),
-                            Text(
-                              _getAddressTypeDisplayName(type),
-                              style: AppTextStyles.bodySmall.copyWith(color: isSelected ? AppColors.primary : AppColors.grey600, fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDefaultAddressSwitch() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Set as Default Address',
-                    style: AppTextStyles.bodyLarge.copyWith(color: AppColors.textPrimaryLight, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text('Use this address as your default delivery address', style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondaryLight)),
-                ],
-              ),
-            ),
-            Switch(
-              value: _isDefault,
-              onChanged: (value) {
-                setState(() {
-                  _isDefault = value;
-                });
-              },
-              activeThumbColor: AppColors.primary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSaveButton() {
-    return Container(
-      padding: const EdgeInsets.all(Dimensions.paddingLg),
-      decoration: const BoxDecoration(
-        color: AppColors.white,
-        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, -2))],
-      ),
-      child: SafeArea(
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: _isSaving ? null : _saveAddress,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.white,
-              padding: const EdgeInsets.symmetric(vertical: Dimensions.paddingMd),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Dimensions.radiusMd)),
-            ),
-            child: _isSaving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(widget.address == null ? 'Save Address' : 'Update Address', style: AppTextStyles.bodyLarge.copyWith(fontWeight: FontWeight.w600)),
-          ),
-        ),
-      ),
-    );
-  }
-
-  IconData _getAddressTypeIcon(String type) {
-    switch (type) {
-      case 'home':
-        return Icons.home;
-      case 'office':
-        return Icons.business;
-      case 'other':
-        return Icons.location_on;
-      default:
-        return Icons.location_on;
-    }
   }
 
   String _getAddressTypeDisplayName(String type) {

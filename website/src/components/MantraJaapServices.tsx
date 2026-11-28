@@ -1,13 +1,13 @@
 import { useNavigate } from "react-router-dom";
-import { useMantraServices } from "@/hooks/useSupabaseData";
+import { useMantraServices, type MantraService } from "@/hooks/useSupabaseData";
 import { mantraJaapImages } from "@/data/mantraJaapImages";
-import { useBookingFlow } from "@/components/BookingFlowProvider";
+import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useT, usePick } from "@/hooks/useLang";
 import { useState } from "react";
 
-const MantraJaapCard = ({ jaap }: { jaap: any }) => {
+const MantraJaapCard = ({ jaap }: { jaap: MantraService }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();

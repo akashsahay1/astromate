@@ -2,7 +2,7 @@ import { SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Phone, MessageCircle, Check, Clock, Star, MessageSquare } from "lucide-react";
 import { consultationServices, serviceSlug } from "@/data/consultationServices";
-import { useBookingFlow } from "@/components/BookingFlowProvider";
+import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAuth } from "@/hooks/useAuth";
 import { useLang, useT } from "@/hooks/useLang";
 import Navbar from "@/components/Navbar";

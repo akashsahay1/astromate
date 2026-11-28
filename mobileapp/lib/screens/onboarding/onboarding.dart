@@ -1,10 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lottie/lottie.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
 import '../../common/constants/app_strings.dart';
-import '../../common/constants/dimensions.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -19,16 +18,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   // Title texts for each slide
   final List<String> _titles = [
-    'Welcome to Astromate',
-    'Convenient Chat Message',
-    'Easy & Secure Payments',
+    'Guidance from verified astrologers',
+    'Chat or call, one on one',
+    'Easy and secure payments',
   ];
 
   // Description texts for each slide
   final List<String> _descriptions = [
-    'Discover your cosmic journey with our selected, verified & experienced astrologers.',
-    'Connect with our astrologers with one on one personalized chat service with our verified astrologers',
-    'Make your payments with ease and peace with active and passive security with payment gateway.',
+    'Chat, call or video-call experts who are checked by our team, any time of day.',
+    'Talk privately with the astrologer you choose. Your chats stay between the two of you.',
+    'Add money to your wallet in a few taps. Payments go through a secure gateway.',
   ];
 
   // Lottie animation file paths
@@ -53,96 +52,37 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
+      backgroundColor: B.bg,
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
-            // Skip Button
-            Padding(
-              padding: const EdgeInsets.all(Dimensions.paddingMd),
+            SizedBox(
+              height: 48,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: _skipOnboarding,
-                  child: Text(
-                    AppStrings.skip,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.textSecondaryLight,
-                    ),
-                  ),
+                  child: Text(AppStrings.skip, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.mute)),
                 ),
               ),
             ),
-
-            // Page View with Slides
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
-                onPageChanged: (index) {
-                  setState(() {
-                    _currentPage = index;
-                  });
-                },
+                onPageChanged: (index) => setState(() => _currentPage = index),
                 itemCount: _titles.length,
-                itemBuilder: (context, index) {
-                  return _buildOnboardingSlide(index);
-                },
+                itemBuilder: (context, index) => _buildOnboardingSlide(index),
               ),
             ),
-
-            // Bottom Section with Indicators and Navigation
-            Padding(
-              padding: const EdgeInsets.all(Dimensions.paddingLg),
-              child: Column(
-                children: [
-                  // Page Indicators
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      _titles.length,
-                      (index) => _buildPageIndicator(index),
-                    ),
-                  ),
-
-                  const SizedBox(height: Dimensions.spacingXl),
-
-                  // Navigation Buttons
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      // Previous Button
-                      if (_currentPage > 0)
-                        TextButton(
-                          onPressed: _previousPage,
-                          child: Text(
-                            AppStrings.previous,
-                            style: AppTextStyles.buttonMedium.copyWith(
-                              color: AppColors.textSecondaryLight,
-                            ),
-                          ),
-                        )
-                      else
-                        const SizedBox(width: 80), // Placeholder for spacing
-
-                      // Next/Get Started Button
-                      ElevatedButton(
-                        onPressed: _isLastPage ? _finishOnboarding : _nextPage,
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size(120, Dimensions.buttonHeightMd),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(Dimensions.radiusLg),
-                          ),
-                        ),
-                        child: Text(
-                          _isLastPage ? 'Get Started' : AppStrings.next,
-                          style: AppTextStyles.buttonMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(_titles.length, _buildPageIndicator),
             ),
+            const SizedBox(height: 8),
+            AmDock(children: [
+              AmButton(_isLastPage ? 'Get started' : AppStrings.next, onPressed: _isLastPage ? _finishOnboarding : _nextPage),
+            ]),
           ],
         ),
       ),
@@ -151,15 +91,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _buildOnboardingSlide(int index) {
     return Padding(
-      padding: const EdgeInsets.all(Dimensions.paddingLg),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // Lottie Animation
+          // Soft yellow ground behind the animation
           Flexible(
-            flex: 3,
-            child: SizedBox(
-              height: 250,
+            child: Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 260),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(26),
+                gradient: const RadialGradient(center: Alignment(0, -0.1), radius: 0.8, colors: [Color(0xFFFFE9A8), B.yellow50]),
+              ),
+              padding: const EdgeInsets.all(28),
               child: Lottie.asset(
                 _animationPaths[index],
                 fit: BoxFit.contain,
@@ -169,40 +114,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
           ),
-
-          const SizedBox(height: Dimensions.spacingLg),
-
-          // Title
-          Flexible(
-            flex: 1,
-            child: Text(
-              _titles[index],
-              style: AppTextStyles.heading3.copyWith(
-                color: AppColors.textPrimaryLight,
-                fontWeight: FontWeight.bold,
-              ),
-              textAlign: TextAlign.center,
-            ),
+          const SizedBox(height: 22),
+          Text(
+            _titles[index],
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.5, height: 1.2, color: B.ink),
           ),
-
-          const SizedBox(height: Dimensions.spacingMd),
-
-          // Description
-          Flexible(
-            flex: 2,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Dimensions.paddingMd),
-              child: Text(
-                _descriptions[index],
-                style: AppTextStyles.bodyLarge.copyWith(
-                  color: AppColors.textSecondaryLight,
-                  height: 1.6,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+          const SizedBox(height: 8),
+          Text(
+            _descriptions[index],
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, color: B.mute, height: 1.5),
           ),
         ],
       ),
@@ -210,15 +134,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Widget _buildPageIndicator(int index) {
+    final on = _currentPage == index;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
-      margin: const EdgeInsets.symmetric(horizontal: Dimensions.spacingXs),
-      width: _currentPage == index ? 24 : 8,
-      height: 8,
-      decoration: BoxDecoration(
-        color: _currentPage == index ? AppColors.primary : AppColors.grey300,
-        borderRadius: BorderRadius.circular(Dimensions.radiusXs),
-      ),
+      margin: const EdgeInsets.symmetric(horizontal: 3),
+      width: on ? 22 : 7,
+      height: 7,
+      decoration: BoxDecoration(color: on ? B.red : B.line, borderRadius: BorderRadius.circular(9)),
     );
   }
 
@@ -227,15 +149,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void _nextPage() {
     if (_currentPage < _titles.length - 1) {
       _pageController.nextPage(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
-    }
-  }
-
-  void _previousPage() {
-    if (_currentPage > 0) {
-      _pageController.previousPage(
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut,
       );

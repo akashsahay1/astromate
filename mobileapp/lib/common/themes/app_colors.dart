@@ -1,20 +1,21 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../design/brand.dart';
 
 class AppColors {
-  // Astromate brand: 60% Astromate Yellow, 30% Astromate Red, 10% white/black/Astromate Indigo
+  // Astromate brand: 60% yellow, 30% red, 10% white/black. No indigo/blue (see lib/common/design/brand.dart)
   static const Color brandYellow = Color(0xFFFEBC0C);
   static const Color brandRed = Color(0xFFDB0007);
-  static const Color brandIndigo = Color(0xFF312E81);
+  static const Color brandIndigo = B.ink; // legacy name; indigo removed from the brand
 
   // Primary (customer) - Astromate Red: buttons, CTAs, highlights
   static const Color primary = brandRed;
-  static const Color primaryLight = Color(0xFFE8333A);
-  static const Color primaryDark = Color(0xFFA30005);
+  static const Color primaryLight = Color(0xFFEA1A1F);
+  static const Color primaryDark = B.red600;
 
   // Astrologer primary - Astromate Indigo (keeps the two roles visually distinct, both on-brand)
-  static const Color astrologerPrimary = brandIndigo;
-  static const Color astrologerPrimaryLight = Color(0xFF4F46E5);
-  static const Color astrologerPrimaryDark = Color(0xFF1E1B4B);
+  static const Color astrologerPrimary = B.red; // astrologers use the same brand red
+  static const Color astrologerPrimaryLight = Color(0xFFEA1A1F);
+  static const Color astrologerPrimaryDark = B.red600;
 
   // Secondary - Astromate Yellow: nav bar, badges, gold accents
   static const Color secondary = brandYellow;
@@ -22,10 +23,10 @@ class AppColors {
   static const Color secondaryDark = Color(0xFFD99E00);
 
   // Dark surfaces for call / incoming screens
-  static const Color callBackground = Color(0xFF1E1B4B);
+  static const Color callBackground = B.night;
 
   // Accent Colors - Mystical Green
-  static const Color accent = Color(0xFF10B981); // Emerald-500
+  static const Color accent = B.success;
   static const Color accentLight = Color(0xFF34D399); // Emerald-400
   static const Color accentDark = Color(0xFF059669); // Emerald-600
 
@@ -44,13 +45,13 @@ class AppColors {
   static const Color grey900 = Color(0xFF18181B); // Zinc-900
 
   // Status Colors
-  static const Color success = Color(0xFF4CAF50);
-  static const Color warning = Color(0xFFFF9800);
-  static const Color error = Color(0xFFF44336);
-  static const Color info = Color(0xFF2196F3);
+  static const Color success = B.success;
+  static const Color warning = B.yellow600;
+  static const Color error = B.red;
+  static const Color info = B.ink2; // was blue
 
   // Background Colors - Gradient-friendly
-  static const Color backgroundLight = Color(0xFFFAFAFA);
+  static const Color backgroundLight = B.bg;
   static const Color backgroundDark = Color(0xFF121212);
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color surfaceDark = Color(0xFF1E1E1E);
@@ -61,18 +62,18 @@ class AppColors {
   static const Color gradientEnd = Color(0xFFA30005);
 
   // Gradient Colors for Astrologer (Green)
-  static const Color astrologerGradientStart = brandIndigo;
-  static const Color astrologerGradientMiddle = Color(0xFF4338CA);
-  static const Color astrologerGradientEnd = Color(0xFF1E1B4B);
+  static const Color astrologerGradientStart = B.red;
+  static const Color astrologerGradientMiddle = Color(0xFFEA1A1F);
+  static const Color astrologerGradientEnd = B.red600;
 
   // Text Colors
-  static const Color textPrimaryLight = Color(0xFF212121);
-  static const Color textSecondaryLight = Color(0xFF757575);
+  static const Color textPrimaryLight = B.ink;
+  static const Color textSecondaryLight = B.mute;
   static const Color textPrimaryDark = Color(0xFFFFFFFF);
   static const Color textSecondaryDark = Color(0xFFBDBDBD);
 
   // Border Colors
-  static const Color borderLight = Color(0xFFE0E0E0);
+  static const Color borderLight = B.line;
   static const Color borderDark = Color(0xFF424242);
 
   // Divider Colors
@@ -84,8 +85,8 @@ class AppColors {
   static const Color zodiacEarth = Color(
     0xFF8BC34A,
   ); // Taurus, Virgo, Capricorn
-  static const Color zodiacAir = Color(0xFF03DAC6);
-  static const Color zodiacWater = Color(0xFF3F51B5);
+  static const Color zodiacAir = B.yellow600;
+  static const Color zodiacWater = B.red700;
 
   // Chat Colors (Customer view - red bubbles for user messages)
   static const Color chatBubbleUser = brandRed;
@@ -94,21 +95,21 @@ class AppColors {
   static const Color chatBubbleAstrologerText = Color(0xFF212121);
 
   // Chat Colors for Astrologer view (green bubbles for user messages)
-  static const Color astrologerChatBubbleUser = brandIndigo;
+  static const Color astrologerChatBubbleUser = B.red;
   static const Color astrologerChatBubbleAstrologer = Color(0xFFE0E0E0);
   static const Color astrologerChatBubbleUserText = Color(0xFFFFFFFF);
   static const Color astrologerChatBubbleAstrologerText = Color(0xFF212121);
 
   // Status Colors for Astrologers
-  static const Color onlineStatus = Color(0xFF4CAF50);
+  static const Color onlineStatus = B.success;
   static const Color offlineStatus = Color(0xFF9E9E9E);
-  static const Color busyStatus = Color(0xFFFF9800);
+  static const Color busyStatus = B.yellow600;
 
   // Wallet & Payment Colors
-  static const Color walletBalance = Color(0xFF4CAF50);
-  static const Color paymentSuccess = Color(0xFF4CAF50);
-  static const Color paymentPending = Color(0xFFFF9800);
-  static const Color paymentFailed = Color(0xFFF44336);
+  static const Color walletBalance = B.success;
+  static const Color paymentSuccess = B.success;
+  static const Color paymentPending = B.yellow600;
+  static const Color paymentFailed = B.red;
 
   // Alias colors for backward compatibility
   static const Color background = backgroundLight;

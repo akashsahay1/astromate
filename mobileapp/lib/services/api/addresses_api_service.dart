@@ -71,7 +71,7 @@ class AddressesApiService {
           'full_name': fullName,
           'phone_number': phoneNumber,
           'address_line_1': addressLine1,
-          if (addressLine2 != null) 'address_line_2': addressLine2,
+          'address_line_2': ?addressLine2,
           'city': city,
           'state': state,
           'postal_code': postalCode,

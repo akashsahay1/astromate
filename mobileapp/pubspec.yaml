@@ -81,6 +81,9 @@ dependencies:
   flutter_native_splash: ^2.4.8
   firebase_auth: ^6.7.1
   sign_in_with_apple: ^8.2.0
+  image_cropper: ^14.0.0
+  material_ui: ^1.11.1
+  cupertino_ui: ^1.1.7
 
 dev_dependencies:
   flutter_test:
@@ -110,29 +113,28 @@ flutter:
     - assets/audio/
 
   fonts:
-    - family: NunitoSans
+    # Brand font (same as the website). OFL licence: assets/fonts/OFL-Poppins.txt
+    - family: Poppins
       fonts:
-        - asset: assets/fonts/NunitoSans-400.ttf
-        - asset: assets/fonts/NunitoSans-600.ttf
+        - asset: assets/fonts/Poppins-Regular.ttf
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/NunitoSans-700.ttf
+        - asset: assets/fonts/Poppins-Bold.ttf
           weight: 700
-        - asset: assets/fonts/NunitoSans-800.ttf
+        - asset: assets/fonts/Poppins-ExtraBold.ttf
           weight: 800
-        - asset: assets/fonts/NunitoSans-900.ttf
-          weight: 900
-    - family: Ergonomique
-      fonts:
-        - asset: assets/fonts/ergonomique-regular.otf
 
 # App Icon Configuration: dart run flutter_launcher_icons
-# Source art: Astromate "A" mark (client logo, 2026-10-31) — yellow #FEBC0C on red #DB0007
+# Source art: new Astromate logo (2026-11-28) on white; Android foreground already sits inside the safe zone
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
   image_path: "assets/images/app_icon.png"
   remove_alpha_ios: true
-  adaptive_icon_background: "#DB0007"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground_inset: 0
   adaptive_icon_foreground: "assets/images/app_icon_foreground.png"
   adaptive_icon_monochrome: "assets/images/app_icon_monochrome.png"
   min_sdk_android: 21
@@ -151,15 +153,15 @@ flutter_launcher_icons:
 
 # Native Splash Screen Configuration: dart run flutter_native_splash:create
 flutter_native_splash:
-  color: "#DB0007"
+  color: "#FFFFFF"
   image: "assets/images/splash_logo.png"
   branding: "assets/images/splash_branding.png"
 
   # Android 12+ splash configuration
   android_12:
     image: "assets/images/splash_logo.png"
-    color: "#DB0007"
-    icon_background_color: "#DB0007"
+    color: "#FFFFFF"
+    icon_background_color: "#FFFFFF"
     branding: "assets/images/splash_branding.png"
 
   # Platform configuration

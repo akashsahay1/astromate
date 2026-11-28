@@ -103,14 +103,14 @@ export default function LoShuGrid() {
     const daySum = day.split('').reduce((sum, d) => sum + parseInt(d), 0);
     const driverNumber = daySum > 9 ? daySum.toString().split('').reduce((sum, d) => sum + parseInt(d), 0) : daySum;
 
-    let conductorSum = allDigits.reduce((sum, d) => sum + d, 0);
+    const conductorSum = allDigits.reduce((sum, d) => sum + d, 0);
     let conductorNumber = conductorSum;
     while (conductorNumber > 9) {
       conductorNumber = conductorNumber.toString().split('').reduce((sum, d) => sum + parseInt(d), 0);
     }
 
     const yearSum = year.split('').reduce((sum, d) => sum + parseInt(d), 0);
-    let kuaBase = yearSum > 9 ? yearSum.toString().split('').reduce((sum, d) => sum + parseInt(d), 0) : yearSum;
+    const kuaBase = yearSum > 9 ? yearSum.toString().split('').reduce((sum, d) => sum + parseInt(d), 0) : yearSum;
     
     let kuaNumber: number;
     let kuaCalculation: string;

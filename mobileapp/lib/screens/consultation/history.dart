@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../models/consultation_history.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/api/user_api_service.dart';
@@ -16,16 +17,12 @@ class HistoryScreen extends StatefulWidget {
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
 
-class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateMixin {
-  late TabController _tabController;
+class _HistoryScreenState extends State<HistoryScreen> {
+  ConsultationType? _filter; // null = all
   late final AuthService _authService;
   late final UserApiService _userApiService;
 
   List<ConsultationHistory> _allHistory = [];
-  List<ConsultationHistory> _callHistory = [];
-  List<ConsultationHistory> _videoHistory = [];
-  List<ConsultationHistory> _audioHistory = [];
-  List<ConsultationHistory> _chatHistory = [];
   bool _isLoading = true;
   bool _isAstrologer = false;
 
@@ -41,12 +38,11 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
     _userApiService = getIt<UserApiService>();
     _isAstrologer = _authService.currentUser?.isAstrologer == true;
 
-    // Astrologers get 4 tabs (All, Video, Audio, Chat), Customers get 3 tabs (All, Calls, Chats)
-    _tabController = TabController(
-      length: _isAstrologer ? 4 : 3,
-      vsync: this,
-      initialIndex: widget.initialTabIndex ?? 0,
-    );
+    // Keep the old tab indices callers pass: customers (All, Calls, Chats), astrologers (All, Video, Audio, Chat).
+    final i = widget.initialTabIndex ?? 0;
+    _filter = _isAstrologer
+        ? const [null, ConsultationType.video, ConsultationType.call, ConsultationType.chat][i.clamp(0, 3)]
+        : const [null, ConsultationType.call, ConsultationType.chat][i.clamp(0, 2)];
     _loadConsultationHistory();
   }
 
@@ -78,10 +74,6 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
 
       setState(() {
         _allHistory = consultations;
-        _callHistory = consultations.where((c) => c.type == ConsultationType.call || c.type == ConsultationType.video).toList();
-        _videoHistory = consultations.where((c) => c.type == ConsultationType.video).toList();
-        _audioHistory = consultations.where((c) => c.type == ConsultationType.call).toList();
-        _chatHistory = consultations.where((c) => c.type == ConsultationType.chat).toList();
         _isLoading = false;
       });
     } catch (e) {
@@ -94,7 +86,6 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
 
   @override
   void dispose() {
-    _tabController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -102,152 +93,93 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 243, 245, 249),
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: Text('Consultation History', style: AppTextStyles.heading4.copyWith(color: AppColors.white)),
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
+        title: const Text('Consultations'),
+        backgroundColor: B.bg,
+        foregroundColor: B.ink,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        centerTitle: true,
         actions: [
-          // Search button
           IconButton(
-            icon: const Icon(Icons.search, color: AppColors.white),
+            icon: const Icon(Icons.search),
             tooltip: 'Search',
             onPressed: () => _showSearchDialog(),
           ),
-          // Sort button
           PopupMenuButton<String>(
-            icon: const Icon(Icons.sort, color: AppColors.white),
+            icon: const Icon(Icons.sort),
             tooltip: 'Sort',
-            onSelected: (value) {
-              setState(() {
-                _sortBy = value;
-              });
-            },
+            onSelected: (value) => setState(() => _sortBy = value),
             itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'date_desc',
-                child: Row(
-                  children: [
-                    Icon(Icons.arrow_downward, size: 18, color: _sortBy == 'date_desc' ? AppColors.primary : null),
+              for (final (v, ic, l) in const [
+                ('date_desc', Icons.arrow_downward, 'Newest first'),
+                ('date_asc', Icons.arrow_upward, 'Oldest first'),
+                ('amount_desc', Icons.currency_rupee, 'Highest amount'),
+                ('amount_asc', Icons.currency_rupee, 'Lowest amount'),
+              ])
+                PopupMenuItem(
+                  value: v,
+                  child: Row(children: [
+                    Icon(ic, size: 18, color: _sortBy == v ? B.red : B.mute),
                     const SizedBox(width: 8),
-                    const Text('Newest First'),
-                  ],
+                    Text(l),
+                  ]),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'date_asc',
-                child: Row(
-                  children: [
-                    Icon(Icons.arrow_upward, size: 18, color: _sortBy == 'date_asc' ? AppColors.primary : null),
-                    const SizedBox(width: 8),
-                    const Text('Oldest First'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'amount_desc',
-                child: Row(
-                  children: [
-                    Icon(Icons.attach_money, size: 18, color: _sortBy == 'amount_desc' ? AppColors.primary : null),
-                    const SizedBox(width: 8),
-                    const Text('Highest Amount'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'amount_asc',
-                child: Row(
-                  children: [
-                    Icon(Icons.money_off, size: 18, color: _sortBy == 'amount_asc' ? AppColors.primary : null),
-                    const SizedBox(width: 8),
-                    const Text('Lowest Amount'),
-                  ],
-                ),
-              ),
             ],
           ),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppColors.white,
-          labelColor: AppColors.white,
-          unselectedLabelColor: AppColors.white.withValues(alpha: 0.7),
-          isScrollable: _isAstrologer, // Scrollable for 4 tabs
-          tabs: _isAstrologer
-              ? const [
-                  Tab(text: 'All'),
-                  Tab(text: 'Video'),
-                  Tab(text: 'Audio'),
-                  Tab(text: 'Chat'),
-                ]
-              : const [
-                  Tab(text: 'All'),
-                  Tab(text: 'Calls'),
-                  Tab(text: 'Chats'),
-                ],
-        ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: B.red))
           : Column(
               children: [
-                // Search filter indicator
-                if (_searchQuery.isNotEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.search, size: 16, color: AppColors.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Searching: "$_searchQuery"',
-                            style: AppTextStyles.bodySmall.copyWith(color: AppColors.primary),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _searchQuery = '';
-                              _searchController.clear();
-                            });
-                          },
-                          child: const Icon(Icons.close, size: 18, color: AppColors.primary),
-                        ),
-                      ],
-                    ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: AmSegmented<ConsultationType?>(
+                    options: const [
+                      (null, 'All'),
+                      (ConsultationType.chat, 'Chat'),
+                      (ConsultationType.call, 'Call'),
+                      (ConsultationType.video, 'Video'),
+                    ],
+                    value: _filter,
+                    onChanged: (v) => setState(() => _filter = v),
                   ),
-                // Tab content
+                ),
+                if (_searchQuery.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Row(children: [
+                      const Icon(Icons.search, size: 16, color: B.mute),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text('Searching "$_searchQuery"',
+                            overflow: TextOverflow.ellipsis, style: const TextStyle(color: B.mute, fontSize: 13)),
+                      ),
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _searchQuery = '';
+                          _searchController.clear();
+                        }),
+                        child: const Icon(Icons.close, size: 18, color: B.mute, semanticLabel: 'Clear search'),
+                      ),
+                    ]),
+                  ),
                 Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: _isAstrologer
-                        ? [
-                            _buildAllHistory(),
-                            _buildHistory(_videoHistory, 'No video consultations yet'),
-                            _buildHistory(_audioHistory, 'No audio consultations yet'),
-                            _buildHistory(_chatHistory, 'No chat consultations yet'),
-                          ]
-                        : [
-                            _buildAllHistory(),
-                            _buildHistory(_callHistory, 'No call consultations yet'),
-                            _buildHistory(_chatHistory, 'No chat consultations yet'),
-                          ],
+                  child: _buildHistory(
+                    _filter == null ? _allHistory : _allHistory.where((c) => c.type == _filter).toList(),
+                    switch (_filter) {
+                      null => 'No consultations yet',
+                      ConsultationType.chat => 'No chats yet',
+                      ConsultationType.call => 'No calls yet',
+                      ConsultationType.video => 'No video calls yet',
+                    },
                   ),
                 ),
               ],
             ),
     );
-  }
-
-  Widget _buildAllHistory() {
-    final allHistory = List<ConsultationHistory>.from(_allHistory);
-    _sortList(allHistory);
-    return _buildHistory(allHistory, 'No consultations yet');
   }
 
   void _sortList(List<ConsultationHistory> list) {
@@ -268,7 +200,6 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
   }
 
   Widget _buildHistory(List<ConsultationHistory> history, String emptyMessage) {
-    // Apply search filter
     var filteredHistory = history;
     if (_searchQuery.isNotEmpty) {
       final query = _searchQuery.toLowerCase();
@@ -280,425 +211,119 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
     }
 
     if (filteredHistory.isEmpty) {
-      if (_searchQuery.isNotEmpty) {
-        return _buildEmptyState('No results for "$_searchQuery"');
-      }
-      return _buildEmptyState(emptyMessage);
+      return Center(
+        child: AmEmpty(
+          icon: Icons.history,
+          title: _searchQuery.isNotEmpty ? 'No results for "$_searchQuery"' : emptyMessage,
+          text: 'Your consultations will appear here',
+        ),
+      );
     }
 
-    // Apply sorting to a copy
     final sortedHistory = List<ConsultationHistory>.from(filteredHistory);
     _sortList(sortedHistory);
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: sortedHistory.length,
-      itemBuilder: (context, index) {
-        final consultation = sortedHistory[index];
-        return _buildHistoryCard(consultation);
-      },
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [AmGroup(children: [for (final c in sortedHistory) _buildHistoryRow(c)])],
     );
   }
 
-  Widget _buildEmptyState(String message) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.history, size: 80, color: AppColors.grey400),
-          const SizedBox(height: 16),
-          Text(
-            message,
-            style: AppTextStyles.heading5.copyWith(color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Your consultation history will appear here',
-            style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
-          ),
-        ],
-      ),
+  Widget _buildHistoryRow(ConsultationHistory c) {
+    final missed = c.status == ConsultationStatus.cancelled;
+    final parts = <String>[
+      missed ? 'Missed' : _typeLabel(c.type),
+      if (!missed && c.duration.isNotEmpty) c.duration,
+      if (c.status == ConsultationStatus.pending) 'Ongoing',
+      DateFormat('d MMM').format(c.createdAt),
+    ];
+    return AmRow(
+      icon: _getConsultationIcon(c.type),
+      iconTone: _getConsultationTone(c.type),
+      title: c.astrologerName,
+      subtitle: parts.join(' · '),
+      value: missed ? '—' : '₹${c.amount.toStringAsFixed(0)}',
+      onTap: () => _viewDetails(c),
     );
   }
 
-  Widget _buildHistoryCard(ConsultationHistory consultation) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: _getConsultationColor(consultation.type).withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    _getConsultationIcon(consultation.type),
-                    color: _getConsultationColor(consultation.type),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        consultation.astrologerName,
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${consultation.type.name.toUpperCase()} • ${consultation.duration}',
-                        style: AppTextStyles.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _buildStatusBadge(consultation.status),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  _formatDate(consultation.createdAt),
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                Text(
-                  '₹${consultation.amount.toStringAsFixed(0)}',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-            if (consultation.status == ConsultationStatus.completed && consultation.rating != null) ...[
-              const SizedBox(height: 8),
-              const Divider(),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Text(
-                    'Your Rating: ',
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  Row(
-                    children: List.generate(5, (index) {
-                      return Icon(
-                        index < consultation.rating!.floor()
-                            ? Icons.star
-                            : Icons.star_border,
-                        color: Colors.amber,
-                        size: 16,
-                      );
-                    }),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    consultation.rating!.toStringAsFixed(1),
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (consultation.status == ConsultationStatus.completed) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _viewDetails(consultation),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primary,
-                        side: BorderSide(color: AppColors.primary),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: const Text('View Details'),
-                    ),
-                  ),
-                  // Only show "Consult Again" for customers, not astrologers
-                  if (_authService.currentUser?.isAstrologer != true) ...[
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () => _consultAgain(consultation),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: AppColors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        child: const Text('Consult Again'),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatusBadge(ConsultationStatus status) {
-    Color backgroundColor;
-    Color textColor;
-    String text;
-
-    switch (status) {
-      case ConsultationStatus.completed:
-        backgroundColor = AppColors.success.withValues(alpha: 0.1);
-        textColor = AppColors.success;
-        text = 'Completed';
-        break;
-      case ConsultationStatus.cancelled:
-        backgroundColor = AppColors.error.withValues(alpha: 0.1);
-        textColor = AppColors.error;
-        text = 'Cancelled';
-        break;
-      case ConsultationStatus.pending:
-        backgroundColor = AppColors.warning.withValues(alpha: 0.1);
-        textColor = AppColors.warning;
-        text = 'Pending';
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        text,
-        style: AppTextStyles.bodySmall.copyWith(
-          color: textColor,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final difference = now.difference(date);
-    
-    if (difference.inDays == 0) {
-      return 'Today ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-    } else if (difference.inDays == 1) {
-      return 'Yesterday';
-    } else if (difference.inDays < 7) {
-      return '${difference.inDays} days ago';
-    } else {
-      return '${date.day}/${date.month}/${date.year}';
-    }
-  }
+  String _typeLabel(ConsultationType t) => switch (t) {
+        ConsultationType.call => 'Voice',
+        ConsultationType.video => 'Video',
+        ConsultationType.chat => 'Chat',
+      };
 
   void _viewDetails(ConsultationHistory consultation) {
-    // Show consultation details in a bottom sheet
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => _buildDetailsBottomSheet(consultation),
-    );
-  }
-
-  Widget _buildDetailsBottomSheet(ConsultationHistory consultation) {
     final isAstrologer = _authService.currentUser?.isAstrologer == true;
     final platformCommission = consultation.amount * 0.20; // 20% platform fee
     final astrologerEarnings = consultation.amount * 0.80; // 80% to astrologer
-
-    return Container(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: _getConsultationColor(consultation.type).withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  _getConsultationIcon(consultation.type),
-                  color: _getConsultationColor(consultation.type),
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Consultation Details',
-                      style: AppTextStyles.heading5,
-                    ),
-                    Text(
-                      consultation.type.name.toUpperCase(),
-                      style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(tooltip: 'Close', 
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 16),
-
-          // Show different labels based on user type
-          _buildDetailRow(
-            isAstrologer ? 'Client' : 'Astrologer',
-            consultation.astrologerName,
-          ),
-          _buildDetailRow('Duration', consultation.duration),
-          _buildDetailRow('Date', _formatDate(consultation.createdAt)),
-          _buildDetailRow('Status', consultation.status.name.toUpperCase()),
-
-          const SizedBox(height: 8),
-          const Divider(),
-          const SizedBox(height: 8),
-
-          // Payment breakdown
-          Text(
-            'Payment Details',
-            style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          _buildDetailRow('Total Amount', '₹${consultation.amount.toStringAsFixed(0)}'),
-          _buildDetailRow('Platform Fee (20%)', '₹${platformCommission.toStringAsFixed(0)}'),
-          if (isAstrologer) ...[
+    showAmSheet(
+      context,
+      title: consultation.astrologerName,
+      child: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Text('${_typeLabel(consultation.type)} · ${DateFormat('d MMM, h:mm a').format(consultation.createdAt)}',
+            style: const TextStyle(color: B.mute, fontSize: 13)),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+          child: Column(children: [
+            _buildDetailRow('Duration', consultation.duration, first: true),
+            _buildDetailRow('Status', switch (consultation.status) {
+              ConsultationStatus.completed => 'Completed',
+              ConsultationStatus.cancelled => 'Missed',
+              ConsultationStatus.pending => 'Ongoing',
+            }),
+            _buildDetailRow(isAstrologer ? 'Total amount' : 'Charged', '₹${consultation.amount.toStringAsFixed(0)}'),
+            _buildDetailRow('Platform fee (20%)', '₹${platformCommission.toStringAsFixed(0)}'),
             _buildDetailRow(
-              'Your Earnings (80%)',
+              isAstrologer ? 'Your earnings (80%)' : 'Astrologer received',
               '₹${astrologerEarnings.toStringAsFixed(0)}',
-              valueColor: AppColors.success,
+              valueColor: isAstrologer ? B.success : null,
             ),
-          ] else ...[
-            _buildDetailRow(
-              'Astrologer Received',
-              '₹${astrologerEarnings.toStringAsFixed(0)}',
-            ),
-          ],
-
-          if (consultation.rating != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Text(
-                  'Your Rating: ',
-                  style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
-                ),
-                Row(
-                  children: List.generate(5, (index) {
-                    return Icon(
-                      index < consultation.rating!.floor() ? Icons.star : Icons.star_border,
-                      color: Colors.amber,
-                      size: 20,
-                    );
-                  }),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  consultation.rating!.toStringAsFixed(1),
-                  style: AppTextStyles.bodyMedium,
-                ),
-              ],
-            ),
-          ],
-
-          if (consultation.review != null && consultation.review!.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              'Your Review',
-              style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              consultation.review!,
-              style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
-            ),
-          ],
-
-          const SizedBox(height: 24),
-
-          // Action button - only show "Consult Again" for customers
-          if (!isAstrologer) ...[
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _consultAgain(consultation);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text('Consult Again'),
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
+            _buildDetailRow('Session ID', consultation.id),
+          ]),
+        ),
+        if (consultation.rating != null) ...[
+          const SizedBox(height: 14),
+          Text(isAstrologer ? 'Rating' : 'Your rating', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < 5; i++)
+              Icon(i < consultation.rating!.round() ? Icons.star_rounded : Icons.star_outline_rounded, color: B.yellow600, size: 28),
+          ]),
         ],
-      ),
+        if (consultation.review != null && consultation.review!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(consultation.review!, textAlign: TextAlign.center, style: const TextStyle(color: B.mute, fontSize: 13)),
+        ],
+        if (!isAstrologer) ...[
+          const SizedBox(height: 16),
+          AmButton(
+            'Consult again',
+            icon: Icon(_getConsultationIcon(consultation.type)),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _consultAgain(consultation);
+            },
+          ),
+        ],
+      ]),
     );
   }
 
-  Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+  Widget _buildDetailRow(String label, String value, {Color? valueColor, bool first = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: first ? null : const BoxDecoration(border: Border(top: BorderSide(color: B.line))),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
-          ),
-          Text(
-            value,
-            style: AppTextStyles.bodyMedium.copyWith(
-              fontWeight: FontWeight.w600,
-              color: valueColor,
+          Text(label, style: const TextStyle(color: B.mute, fontSize: 13)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: valueColor ?? B.ink, fontFeatures: const [FontFeature.tabularFigures()]),
             ),
           ),
         ],
@@ -709,31 +334,29 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
   IconData _getConsultationIcon(ConsultationType type) {
     switch (type) {
       case ConsultationType.call:
-        return Icons.call;
+        return Icons.call_outlined;
       case ConsultationType.video:
-        return Icons.videocam;
+        return Icons.videocam_outlined;
       case ConsultationType.chat:
-        return Icons.chat;
+        return Icons.chat_bubble_outline;
     }
   }
 
-  Color _getConsultationColor(ConsultationType type) {
+  AmTone _getConsultationTone(ConsultationType type) {
     switch (type) {
       case ConsultationType.call:
-        return AppColors.primary;
+        return AmTone.danger;
       case ConsultationType.video:
-        return Colors.purple;
+        return AmTone.neutral;
       case ConsultationType.chat:
-        return AppColors.success;
+        return AmTone.warn;
     }
   }
 
   void _consultAgain(ConsultationHistory consultation) {
     // Navigate to astrologer details page
     if (consultation.astrologerId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Astrologer information not available')),
-      );
+      showAmToast(context, 'Astrologer details are not available', tone: AmTone.warn);
       return;
     }
 
@@ -748,97 +371,61 @@ class _HistoryScreenState extends State<HistoryScreen> with TickerProviderStateM
   }
 
   void _showSearchDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.search, color: AppColors.primary),
-            const SizedBox(width: 8),
-            const Text('Search Consultations'),
-          ],
-        ),
-        content: Column(
+    void clear(BuildContext ctx) {
+      _searchController.clear();
+      setState(() {
+        _searchQuery = '';
+      });
+      Navigator.pop(ctx);
+    }
+
+    showAmSheet<void>(
+      context,
+      title: 'Search consultations',
+      child: (context) => StatefulBuilder(
+        builder: (context, setSheet) => Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
+            AmField(
+              label: _isAstrologer ? 'Client name, phone or email' : 'Astrologer name',
               controller: _searchController,
               autofocus: true,
-              decoration: InputDecoration(
-                hintText: _isAstrologer
-                    ? 'Search by client name, phone, or email'
-                    : 'Search by astrologer name',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(tooltip: 'Clear', 
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {
-                            _searchQuery = '';
-                          });
-                          Navigator.pop(context);
-                        },
-                      )
-                    : null,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onChanged: (value) {
-                // Update UI in dialog
-                (context as Element).markNeedsBuild();
-              },
+              hint: 'Search',
+              prefix: const Icon(Icons.search, color: B.mute),
+              suffix: _searchController.text.isNotEmpty
+                  ? IconButton(tooltip: 'Clear', icon: const Icon(Icons.clear, color: B.mute), onPressed: () => clear(context))
+                  : null,
+              // Update UI in sheet
+              onChanged: (_) => setSheet(() {}),
             ),
             if (_searchQuery.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
-                  Text(
-                    'Current filter: ',
-                    style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
-                  ),
+                  const Text('Current filter: ', style: TextStyle(color: B.mute, fontSize: 12.5)),
                   Chip(
                     label: Text(_searchQuery),
-                    onDeleted: () {
-                      _searchController.clear();
-                      setState(() {
-                        _searchQuery = '';
-                      });
-                      Navigator.pop(context);
-                    },
+                    onDeleted: () => clear(context),
                     deleteIcon: const Icon(Icons.close, size: 16),
+                    backgroundColor: B.yellow50,
+                    side: BorderSide.none,
+                    shape: const StadiumBorder(),
                   ),
                 ],
               ),
             ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              _searchController.clear();
-              setState(() {
-                _searchQuery = '';
-              });
-              Navigator.pop(context);
-            },
-            child: const Text('Clear'),
-          ),
-          ElevatedButton(
-            onPressed: () {
+            const SizedBox(height: 16),
+            AmButton('Search', onPressed: () {
               setState(() {
                 _searchQuery = _searchController.text.trim();
               });
               Navigator.pop(context);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.white,
-            ),
-            child: const Text('Search'),
-          ),
-        ],
+            }),
+            const SizedBox(height: 6),
+            AmButton('Clear', kind: AmButtonKind.text, onPressed: () => clear(context)),
+          ],
+        ),
       ),
     );
   }

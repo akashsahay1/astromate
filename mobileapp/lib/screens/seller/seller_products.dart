@@ -1,19 +1,19 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../common/design/account_widgets.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../services/api/seller_api_service.dart';
-import '../bookings/puja_services.dart' show BookingsMessage, rupees;
+import '../bookings/puja_services.dart' show BookingsTopBar, rupees;
 import 'seller_home.dart' show SellerHeader, sellerErrorView;
 
-/// Review state of a seller product as a coloured chip: Pending / Live / Rejected / Hidden.
-(String, Color) _productStatus(Map<String, dynamic> p) {
-  if (p['is_active'] == false) return ('Hidden', AD.mutedFg);
+/// Review state of a seller product as a badge: In review / Live / Not approved / Hidden.
+AmBadge _productStatus(Map<String, dynamic> p) {
+  if (p['is_active'] == false) return const AmBadge('Hidden');
   return switch (p['approval_status']) {
-    'pending' => ('In review', const Color(0xFFB7791F)),
-    'rejected' => ('Rejected', AD.primary),
-    _ => ('Live', AD.success),
+    'pending' => const AmBadge('In review', tone: AmTone.warn),
+    'rejected' => const AmBadge('Not approved', tone: AmTone.danger),
+    _ => const AmBadge('Live', tone: AmTone.success),
   };
 }
 
@@ -28,6 +28,7 @@ class SellerProductsTab extends StatefulWidget {
 class _SellerProductsTabState extends State<SellerProductsTab> {
   late Future<List<Map<String, dynamic>>> _future = SellerApi.products();
   final Set<String> _busy = {};
+  String _filter = 'all';
 
   Future<void> _refresh() async {
     setState(() => _future = SellerApi.products());
@@ -35,7 +36,7 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
   }
 
   void _snack(String m, {bool error = false}) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), backgroundColor: error ? AD.primary : null));
+      showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
 
   Future<void> _edit([Map<String, dynamic>? p]) async {
     final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => SellerProductForm(product: p)));
@@ -43,17 +44,12 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
   }
 
   Future<void> _remove(Map<String, dynamic> p) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Remove ${p['name']}?'),
-        content: const Text('It will be hidden from the shop. Past orders are not affected, and you can show it again later.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep it')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove', style: TextStyle(color: AD.primary))),
-        ],
-      ),
-    );
+    final ok = await amConfirm(context,
+        title: 'Remove ${p['name']}?',
+        message: 'It will be hidden from the shop. Past orders stay as they are, and you can show it again later.',
+        confirm: 'Remove',
+        cancel: 'Keep it',
+        destructive: true);
     if (ok == true) await _run(p, () => SellerApi.deleteProduct('${p['product_id']}'), 'Product removed from the shop');
   }
 
@@ -72,99 +68,126 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
     }
   }
 
+  bool _matches(Map<String, dynamic> p) => switch (_filter) {
+        'live' => p['is_active'] != false && p['approval_status'] != 'pending' && p['approval_status'] != 'rejected',
+        'review' => p['is_active'] != false && p['approval_status'] == 'pending',
+        _ => true,
+      };
+
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      color: AD.offer,
-      onRefresh: _refresh,
-      child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
-        const SliverToBoxAdapter(child: SellerHeader(title: 'Products', subtitle: 'New products go live after our team approves them')),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          sliver: SliverToBoxAdapter(child: AstroButton('Add a product', icon: Icons.add, onPressed: () => _edit())),
-        ),
-        FutureBuilder<List<Map<String, dynamic>>>(
-          future: _future,
-          builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) {
-              return const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator(color: AD.astro)));
-            }
-            if (snap.hasError) {
-              return SliverToBoxAdapter(child: sellerErrorView(snap.error!, onRetry: _refresh, onNotApproved: widget.onNotApproved));
-            }
-            final list = snap.data!;
-            if (list.isEmpty) {
-              return SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 320,
-                  child: BookingsMessage(
-                      icon: Icons.inventory_2_outlined, text: 'No products yet. Add your first product to start selling.', action: 'Add a product', onAction: _edit),
+    return Stack(children: [
+      RefreshIndicator(
+        color: B.red,
+        onRefresh: _refresh,
+        child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+          const SliverToBoxAdapter(child: SellerHeader(title: 'Products', subtitle: 'New products go live after our team approves them')),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            sliver: SliverToBoxAdapter(
+              child: AmSegmented(
+                options: const [('all', 'All'), ('live', 'Live'), ('review', 'In review')],
+                value: _filter,
+                onChanged: (v) => setState(() => _filter = v),
+              ),
+            ),
+          ),
+          FutureBuilder<List<Map<String, dynamic>>>(
+            future: _future,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator(color: B.red)));
+              }
+              if (snap.hasError) {
+                return SliverToBoxAdapter(child: sellerErrorView(snap.error!, onRetry: _refresh, onNotApproved: widget.onNotApproved));
+              }
+              final all = snap.data!;
+              final list = all.where(_matches).toList();
+              if (list.isEmpty) {
+                return SliverToBoxAdapter(
+                  child: all.isEmpty
+                      ? AmEmpty(
+                          icon: Icons.inventory_2_outlined,
+                          title: 'No products yet',
+                          text: 'Add your first product to start selling.',
+                          action: AmButton('Add a product', small: true, expand: false, icon: const Icon(Icons.add), onPressed: _edit),
+                        )
+                      : const AmEmpty(icon: Icons.inventory_2_outlined, title: 'Nothing here', text: 'No products match this filter.'),
+                );
+              }
+              return SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                sliver: SliverList.separated(
+                  itemCount: list.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) => _card(list[i]),
                 ),
               );
-            }
-            return SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
-              sliver: SliverList.separated(
-                itemCount: list.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (_, i) => _card(list[i]),
-              ),
-            );
-          },
+            },
+          ),
+        ]),
+      ),
+      Positioned(
+        right: 20,
+        bottom: 16,
+        child: FloatingActionButton(
+          heroTag: 'seller-add-product',
+          tooltip: 'Add a product',
+          backgroundColor: B.red,
+          foregroundColor: Colors.white,
+          shape: const CircleBorder(),
+          onPressed: () => _edit(),
+          child: const Icon(Icons.add),
         ),
-      ]),
-    );
+      ),
+    ]);
   }
 
   Widget _card(Map<String, dynamic> p) {
-    final (label, color) = _productStatus(p);
     final busy = _busy.contains('${p['product_id']}');
     final img = p['featured_image'] as String?;
     final note = '${p['approval_note'] ?? ''}'.trim();
     final hidden = p['is_active'] == false;
     return Material(
-      color: AD.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: AD.border)),
+      color: B.surface,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
         onTap: busy ? null : () => _edit(p),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(10, 10, 0, 10),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: SizedBox(
-                  width: 72,
-                  height: 72,
+                  width: 56,
+                  height: 56,
                   child: img == null
-                      ? Container(color: AD.muted, child: const Icon(Icons.image_outlined, color: AD.mutedFg))
+                      ? Container(color: B.fill, child: const Icon(Icons.image_outlined, color: B.faint))
                       : Image.network(img, fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(color: AD.muted, child: const Icon(Icons.broken_image_outlined, color: AD.mutedFg))),
+                          errorBuilder: (_, _, _) => Container(color: B.fill, child: const Icon(Icons.broken_image_outlined, color: B.faint))),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${p['name'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AD.ink)),
-                  const SizedBox(height: 4),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.ink)),
+                  const SizedBox(height: 2),
                   Text('${rupees((p['price'] as num?)?.toDouble() ?? 0)} · Stock ${p['stock_quantity'] ?? 0} · ${p['category'] ?? ''}',
-                      style: const TextStyle(fontSize: 13, color: AD.mutedFg)),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                    child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
-                  ),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: B.mute)),
                 ]),
               ),
+              const SizedBox(width: 8),
+              _productStatus(p),
               if (busy)
-                const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+                const Padding(
+                    padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: B.red)))
               else
                 PopupMenuButton<String>(
                   tooltip: 'Product actions',
-                  icon: const Icon(Icons.more_vert, color: AD.mutedFg, semanticLabel: 'Product actions'),
+                  icon: const Icon(Icons.more_vert, color: B.mute, semanticLabel: 'Product actions'),
                   onSelected: (v) => switch (v) {
                     'edit' => _edit(p),
                     'show' => _run(p, () => SellerApi.saveProduct('${p['product_id']}', {'is_active': true}), 'Product is visible again'),
@@ -174,18 +197,16 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
                     hidden
                         ? const PopupMenuItem(value: 'show', child: Text('Show in shop again'))
-                        : const PopupMenuItem(value: 'remove', child: Text('Remove from shop', style: TextStyle(color: AD.primary))),
+                        : const PopupMenuItem(value: 'remove', child: Text('Remove from shop', style: TextStyle(color: B.red))),
                   ],
                 ),
             ]),
             if (p['approval_status'] == 'rejected' && !hidden) ...[
               const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: AD.primary.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(10)),
-                child: Text('Not approved${note.isEmpty ? '' : ': $note'}. Edit and save to send it for review again.',
-                    style: const TextStyle(fontSize: 13, color: AD.ink)),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: AmNote('Not approved${note.isEmpty ? '' : ': $note'}. Edit and save to send it for review again.',
+                    icon: Icons.error_outline, tone: AmTone.danger),
               ),
             ],
           ]),
@@ -213,6 +234,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
   late final _price = TextEditingController(text: _num(_p['price']));
   late final _mrp = TextEditingController(text: _num(_p['compare_price']));
   late final _stock = TextEditingController(text: _num(_p['stock_quantity']));
+  late final _weight = TextEditingController(text: _num(_p['weight']));
   late final _brand = TextEditingController(text: _p['brand'] as String?);
   late final _sku = TextEditingController(text: _p['sku'] as String?);
   late String? _category = _p['category'] as String?;
@@ -221,6 +243,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
   bool _categoriesFailed = false;
   bool _uploading = false;
   bool _saving = false;
+  bool _categoryMissing = false;
   bool _imagesTouched = false; // only send photos when changed: a photo change sends a live product back to review
 
   bool get _isEdit => widget.product != null;
@@ -258,14 +281,14 @@ class _SellerProductFormState extends State<SellerProductForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _desc, _price, _mrp, _stock, _brand, _sku]) {
+    for (final c in [_name, _desc, _price, _mrp, _stock, _weight, _brand, _sku]) {
       c.dispose();
     }
     super.dispose();
   }
 
   void _snack(String m, {bool error = false}) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), backgroundColor: error ? AD.primary : null));
+      showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
 
   Future<void> _addImage() async {
     final XFile? f;
@@ -293,6 +316,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
   }
 
   Future<void> _save() async {
+    setState(() => _categoryMissing = _category == null);
     if (!_form.currentState!.validate()) return;
     if (_category == null) return _snack('Choose a category', error: true);
     String? opt(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
@@ -303,6 +327,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
       'price': double.parse(_price.text.trim()),
       'compare_price': _mrp.text.trim().isEmpty ? null : double.parse(_mrp.text.trim()),
       'stock_quantity': int.parse(_stock.text.trim()),
+      'weight': _weight.text.trim().isEmpty ? null : double.parse(_weight.text.trim()),
       'brand': opt(_brand),
       'sku': opt(_sku),
       if (_imagesTouched || !_isEdit) ...{
@@ -323,141 +348,173 @@ class _SellerProductFormState extends State<SellerProductForm> {
     }
   }
 
+  static final _money = [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))];
+
   @override
   Widget build(BuildContext context) {
     final approved = _isEdit && _p['approval_status'] == 'approved';
-    return Form(
-      key: _form,
-      child: AccountScaffold(title: _isEdit ? 'Edit product' : 'Add product', children: [
-        if (approved)
-          const Text('This product is live. Changing its name, price or photos sends it back for review, and it is hidden until approved.',
-              style: TextStyle(fontSize: 13, color: AC.mute)),
-        AccountPanel(children: [
-          const Text('Photos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AC.accent)),
-          Wrap(spacing: 10, runSpacing: 10, children: [
-            for (var i = 0; i < _images.length; i++) _thumb(i),
-            if (_images.length < _maxImages)
-              Semantics(
-                button: true,
-                label: 'Add photo',
-                child: InkWell(
-                  onTap: _uploading ? null : _addImage,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    width: 84,
-                    height: 84,
-                    decoration: BoxDecoration(color: AD.muted, borderRadius: BorderRadius.circular(12), border: Border.all(color: AC.line)),
-                    child: _uploading
-                        ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
-                        : const Icon(Icons.add_a_photo_outlined, color: AC.accent),
+    return Scaffold(
+      backgroundColor: B.bg,
+      body: SafeArea(
+        bottom: false,
+        child: Form(
+          key: _form,
+          child: Column(children: [
+            BookingsTopBar(_isEdit ? 'Edit product' : 'New product'),
+            Expanded(
+              child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+                if (approved) ...[
+                  const AmNote('This product is live. Changing its name, price or photos sends it back for review, and it is hidden until approved.'),
+                  const SizedBox(height: 16),
+                ],
+                SizedBox(
+                  height: 80,
+                  child: ListView(scrollDirection: Axis.horizontal, children: [
+                    for (var i = 0; i < _images.length; i++) ...[_thumb(i), const SizedBox(width: 8)],
+                    if (_images.length < _maxImages) _addTile(),
+                  ]),
+                ),
+                const SizedBox(height: 6),
+                const Text('The first photo is the cover customers see. Use clear photos on a plain background.',
+                    style: TextStyle(fontSize: 12, color: B.mute)),
+                const SizedBox(height: 16),
+                AmField(
+                  label: 'Product name',
+                  controller: _name,
+                  hint: 'e.g. 5 Mukhi Rudraksha Mala',
+                  maxLength: 200,
+                  textCapitalization: TextCapitalization.sentences,
+                  validator: (v) => (v ?? '').trim().length < 2 ? 'Enter the product name' : null,
+                ),
+                const SizedBox(height: 14),
+                _categoryField(),
+                const SizedBox(height: 14),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: AmField(
+                      label: 'Price',
+                      controller: _price,
+                      hint: '0',
+                      prefix: const AmPrefixText('₹'),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: _money,
+                      validator: (v) => (double.tryParse((v ?? '').trim()) ?? 0) > 0 ? null : 'Enter a price',
+                    ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AmField(
+                      label: 'MRP (optional)',
+                      controller: _mrp,
+                      hint: '0',
+                      prefix: const AmPrefixText('₹'),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: _money,
+                      validator: (v) {
+                        if ((v ?? '').trim().isEmpty) return null;
+                        final mrp = double.tryParse(v!.trim()) ?? 0, price = double.tryParse(_price.text.trim()) ?? 0;
+                        return mrp < price ? 'Must be at least the price' : null;
+                      },
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 14),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: AmField(
+                      label: 'Stock',
+                      controller: _stock,
+                      hint: 'How many',
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                      validator: (v) => int.tryParse((v ?? '').trim()) == null ? 'Enter the stock (0 or more)' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AmField(
+                      label: 'Weight (g)',
+                      controller: _weight,
+                      hint: 'Optional',
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: _money,
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 14),
+                AmField(
+                  label: 'Description',
+                  controller: _desc,
+                  hint: 'Material, size, benefits, what is in the box…',
+                  maxLines: 5,
+                  maxLength: 5000,
+                  textCapitalization: TextCapitalization.sentences,
                 ),
-              ),
+                const SizedBox(height: 14),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: AmField(label: 'Brand (optional)', controller: _brand, hint: 'Brand')),
+                  const SizedBox(width: 12),
+                  Expanded(child: AmField(label: 'SKU (optional)', controller: _sku, hint: 'SKU')),
+                ]),
+              ]),
+            ),
+            AmDock(children: [
+              AmButton(_isEdit ? 'Save changes' : 'Submit for review', loading: _saving, onPressed: _uploading ? null : _save),
+            ]),
           ]),
-          const Text('The first photo is the main one customers see. Use clear photos on a plain background.',
-              style: TextStyle(fontSize: 11, color: AC.mute)),
-        ]),
-        AccountPanel(children: [
-          AccountField(
-            label: 'Product name',
-            child: TextFormField(
-              controller: _name,
-              maxLength: 200,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: AC.input(hint: 'e.g. 5 Mukhi Rudraksha Mala'),
-              validator: (v) => (v ?? '').trim().length < 2 ? 'Enter the product name' : null,
-            ),
-          ),
-          AccountField(label: 'Category', child: _categoryField()),
-          AccountField(
-            label: 'Description',
-            child: TextFormField(
-              controller: _desc,
-              maxLines: 5,
-              minLines: 3,
-              maxLength: 5000,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: AC.input(hint: 'Material, size, benefits, what is in the box…'),
-            ),
-          ),
-        ]),
-        AccountPanel(children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: AccountField(
-                label: 'Selling price',
-                child: TextFormField(
-                  controller: _price,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
-                  decoration: AC.input(prefix: '₹ '),
-                  validator: (v) => (double.tryParse((v ?? '').trim()) ?? 0) > 0 ? null : 'Enter a price',
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: AccountField(
-                label: 'MRP (optional)',
-                child: TextFormField(
-                  controller: _mrp,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
-                  decoration: AC.input(prefix: '₹ '),
-                  validator: (v) {
-                    if ((v ?? '').trim().isEmpty) return null;
-                    final mrp = double.tryParse(v!.trim()) ?? 0, price = double.tryParse(_price.text.trim()) ?? 0;
-                    return mrp < price ? 'Must be at least the price' : null;
-                  },
-                ),
-              ),
-            ),
-          ]),
-          AccountField(
-            label: 'Stock available',
-            child: TextFormField(
-              controller: _stock,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-              decoration: AC.input(hint: 'How many you can ship'),
-              validator: (v) => int.tryParse((v ?? '').trim()) == null ? 'Enter the stock (0 or more)' : null,
-            ),
-          ),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: AccountField(label: 'Brand (optional)', child: TextFormField(controller: _brand, decoration: AC.input()))),
-            const SizedBox(width: 12),
-            Expanded(child: AccountField(label: 'SKU (optional)', child: TextFormField(controller: _sku, decoration: AC.input()))),
-          ]),
-        ]),
-        AstroButton(_saving ? 'Saving…' : (_isEdit ? 'Save changes' : 'Submit for review'), onPressed: _saving || _uploading ? null : _save),
-        const SizedBox(height: 8),
-      ]),
+        ),
+      ),
     );
   }
 
   Widget _categoryField() {
     if (_categoriesFailed) {
-      return Row(children: [
-        const Expanded(child: Text('Could not load categories.', style: TextStyle(color: AC.mute))),
-        TextButton(onPressed: _loadCategories, child: const Text('Retry')),
-      ]);
+      return AmNote('Could not load categories.',
+          icon: Icons.wifi_off,
+          tone: AmTone.danger,
+          child: Row(children: [
+            const Expanded(child: Text('Could not load categories.', style: TextStyle(fontSize: 13, color: B.red700))),
+            AmButton('Retry', kind: AmButtonKind.text, small: true, expand: false, onPressed: _loadCategories),
+          ]));
     }
-    if (_categories == null) return const LinearProgressIndicator();
-    return DropdownButtonFormField<String>(
-      initialValue: _category,
-      isExpanded: true,
-      decoration: AC.input(hint: 'Choose a category'),
-      items: [for (final c in _categories!) DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))],
+    if (_categories == null) return const LinearProgressIndicator(color: B.red, backgroundColor: B.fill);
+    return AmSelect<String>(
+      label: 'Category',
+      value: _category,
+      options: _categories!,
+      labelOf: (c) => c,
+      hint: 'Choose a category',
+      errorText: _categoryMissing && _category == null ? 'Choose a category' : null,
       onChanged: (v) => setState(() => _category = v),
-      validator: (v) => v == null ? 'Choose a category' : null,
     );
   }
+
+  Widget _addTile() => Semantics(
+        button: true,
+        label: 'Add photo',
+        child: InkWell(
+          onTap: _uploading ? null : _addImage,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 80,
+            height: 80,
+            decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: B.line, width: 1.5)),
+            child: _uploading
+                ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: B.red)))
+                : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(Icons.photo_camera_outlined, color: B.ink, size: 20),
+                    SizedBox(height: 2),
+                    Text('Add', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: B.ink)),
+                  ]),
+          ),
+        ),
+      );
 
   Widget _thumb(int i) => Stack(children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: Image.network(_images[i].$2, width: 84, height: 84, fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(width: 84, height: 84, color: AD.muted, child: const Icon(Icons.broken_image_outlined))),
+          child: Image.network(_images[i].$2, width: 80, height: 80, fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Container(width: 80, height: 80, color: B.fill, child: const Icon(Icons.broken_image_outlined, color: B.faint))),
         ),
         if (i == 0)
           Positioned(
@@ -465,8 +522,8 @@ class _SellerProductFormState extends State<SellerProductForm> {
             bottom: 4,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(color: AD.astro, borderRadius: BorderRadius.circular(6)),
-              child: const Text('Main', style: TextStyle(color: AD.white, fontSize: 10, fontWeight: FontWeight.w700)),
+              decoration: BoxDecoration(color: B.ink, borderRadius: BorderRadius.circular(6)),
+              child: const Text('Cover', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
             ),
           ),
         Positioned(
@@ -479,7 +536,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
               _images.removeAt(i);
               _imagesTouched = true;
             }),
-            icon: const CircleAvatar(radius: 12, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 14, color: AD.white, semanticLabel: 'Remove photo')),
+            icon: const CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 13, color: Colors.white, semanticLabel: 'Remove photo')),
           ),
         ),
       ]);

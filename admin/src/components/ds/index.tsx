@@ -124,7 +124,7 @@ export function StatusTag({ status }: { status?: string | null }) {
 }
 
 /* ---------------- Avatar / person ---------------- */
-const AVATAR_COLORS = ['#312e81', '#8b85d6', '#c9a227', '#5b6fd6', '#b65b8f', '#4f8a8b', '#a0a3b8', '#7c5cbf'];
+const AVATAR_COLORS = ['#DB0007', '#8b85d6', '#c9a227', '#5b6fd6', '#b65b8f', '#4f8a8b', '#a0a3b8', '#7c5cbf'];
 export function Avatar({ name, src, size = 36, status }: { name?: string; src?: string | null; size?: number; status?: 'online' | 'offline' }) {
   const n = (name || '?').trim();
   const initials = n.split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase();

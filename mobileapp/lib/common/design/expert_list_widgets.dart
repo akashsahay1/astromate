@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'brand.dart';
 import '../../models/astrologer.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
@@ -8,17 +9,17 @@ import 'astro_design.dart';
 /// Client design pieces for the Chat / Call astrologer lists (Lovable routes/astrologers.index.tsx).
 class EX {
   EX._();
-  static const red = Color(0xFFEE2B2F);
-  static const coral = Color(0xFFFF6A2B);
-  static const yellow = Color(0xFFFFC81E);
-  static const goldLine = Color(0xFFB8860B);
-  static const green = Color(0xFF1F9D55);
-  static const blue = Color(0xFF1E6FD9);
+  static const red = B.red;
+  static const coral = Color(0xFFEA1A1F);
+  static const yellow = B.yellow;
+  static const goldLine = B.yellow;
+  static const green = B.success;
+  static const blue = B.red; // was blue: action buttons are red
   static const heading = Color(0xFFA8672A);
   static const banner = Color(0xFFF1EDE3);
-  static const line = Color(0xFFE3E3E3);
-  static const sub = Color(0xFF555555);
-  static const bg = Color(0xFFF3F3F3);
+  static const line = B.line;
+  static const sub = B.mute;
+  static const bg = B.bg;
 }
 
 /// Red→coral header: greeting + logo pill + small yellow dot.
@@ -216,7 +217,7 @@ class ExpertCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AD.white,
           border: Border.all(color: EX.line),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           boxShadow: [BoxShadow(color: AD.ink.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))],
         ),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -259,8 +260,12 @@ class ExpertCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Flexible(
-                  child: Text(a.displayName, maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, height: 1.2)),
+                  // full username (max 15) always shown on one line: shrinks slightly on narrow cards, never "…"
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(a.displayName, maxLines: 1, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, height: 1.2)),
+                  ),
                 ),
                 const SizedBox(width: 5),
                 const Icon(Icons.verified_outlined, size: 18, color: EX.green),
@@ -268,13 +273,15 @@ class ExpertCard extends StatelessWidget {
                 const Spacer(),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: BoxDecoration(color: EX.green, borderRadius: BorderRadius.circular(4)),
+                  decoration: BoxDecoration(color: B.yellow, borderRadius: BorderRadius.circular(6)),
                   child: Text('₹${rate.toStringAsFixed(rate % 1 == 0 ? 0 : 1)}/min',
-                      style: const TextStyle(color: AD.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                      style: const TextStyle(color: B.ink, fontSize: 13, fontWeight: FontWeight.w700)),
                 ),
               ]),
               const SizedBox(height: 8),
-              Text(a.skills.join(', '), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: EX.sub, height: 1.4)),
+              // one specialty on one line, same as Home: "Tarot Reading & More" when there are several
+              Text(a.skills.isEmpty ? '' : (a.skills.length > 1 ? '${a.skills.first} & More' : a.skills.first),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: EX.sub, height: 1.4)),
               const SizedBox(height: 6),
               _meta(Icons.translate, a.languages.join(' & ')),
               const SizedBox(height: 6),
@@ -287,9 +294,9 @@ class ExpertCard extends StatelessWidget {
                     onPressed: onAction,
                     style: OutlinedButton.styleFrom(
                       padding: EdgeInsets.zero,
-                      foregroundColor: EX.blue,
-                      side: const BorderSide(color: EX.blue, width: 1.5),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                      foregroundColor: _quiet ? B.ink2 : B.red,
+                      side: BorderSide(color: _quiet ? B.ink2 : B.red, width: 1.5),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     child: Text(actionLabel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                   ),
@@ -301,6 +308,9 @@ class ExpertCard extends StatelessWidget {
       ),
     );
   }
+
+  // busy/offline experts get a grey "Notify" instead of the red call/chat action
+  bool get _quiet => actionLabel.toLowerCase().startsWith('notify');
 
   Widget _meta(IconData icon, String text) => Row(children: [
         Icon(icon, size: 14, color: EX.sub),

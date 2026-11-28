@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/design/account_widgets.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
+import 'transaction_history.dart' show AmKv;
 
-/// Add Fund in the client design (Lovable profile "fund" sheet). Returns the chosen amount via Navigator.pop;
+/// Add money sheet body (shown via showAmSheet from the wallet). Returns the chosen amount via Navigator.pop;
 /// the wallet screen runs the Razorpay payment.
 class AddFundScreen extends StatefulWidget {
   final double currentBalance;
@@ -36,38 +38,57 @@ class _AddFundScreenState extends State<AddFundScreen> {
     Navigator.pop(context, v);
   }
 
+  void _add(int by) => setState(() {
+        final next = ((int.tryParse(_amount.text) ?? 0) + by).clamp(0, AddFundScreen.max.toInt());
+        _amount.text = '$next';
+        _error = null;
+      });
+
+  static String _f(double v) => v.toStringAsFixed(2);
+
   @override
   Widget build(BuildContext context) {
     final b = widget.currentBalance;
-    return AccountScaffold(title: 'Add Fund', children: [
-      AccountPanel(children: [
-        Text('Current balance: ₹${b.toStringAsFixed(b % 1 == 0 ? 0 : 2)}', style: const TextStyle(fontSize: 13, color: AC.mute)),
-        AccountField(
-          label: 'Amount (₹)',
-          hint: _error ?? 'Between ₹10 and ₹50,000 per top-up',
-          child: TextField(
-            controller: _amount,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
-            decoration: AC.input(hint: '500', prefix: '₹ '),
-            onChanged: (_) => setState(() => _error = null),
-            onSubmitted: (_) => _submit(),
-          ),
-        ),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final v in [100, 500, 1000, 2000])
-            AccountOption('₹$v', pill: true, selected: _amount.text == '$v', onTap: () => setState(() {
-                  _amount.text = '$v';
-                  _error = null;
-                })),
-        ]),
-        AccountPrimaryButton('Add Fund', onPressed: _submit),
-      ]),
-      const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 4),
-        child: Text('Payments are processed securely by Razorpay. The amount is added to your wallet as soon as the payment succeeds.',
-            style: TextStyle(fontSize: 12, color: AC.mute, height: 1.4)),
+    final v = double.tryParse(_amount.text) ?? 0;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Text('Current balance ₹${b.toStringAsFixed(b % 1 == 0 ? 0 : 2)}', style: const TextStyle(fontSize: 12.5, color: B.mute)),
+      const SizedBox(height: 12),
+      AmField(
+        label: 'Amount',
+        controller: _amount,
+        hint: '500',
+        autofocus: true,
+        prefix: const AmPrefixText('₹'),
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+        helper: 'Between ₹10 and ₹50,000 per top-up',
+        onChanged: (_) => setState(() => _error = null),
+        onSubmitted: (_) => _submit(),
       ),
+      if (_error != null) ...[const SizedBox(height: 6), AmNote(_error!, tone: AmTone.danger, icon: Icons.error_outline)],
+      const SizedBox(height: 10),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final a in [100, 500, 1000])
+          ActionChip(
+            label: Text('+₹$a'),
+            onPressed: () => _add(a),
+            backgroundColor: B.fill,
+            side: BorderSide.none,
+            shape: const StadiumBorder(),
+            labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: B.ink),
+          ),
+      ]),
+      const SizedBox(height: 12),
+      // ponytail: no GST line — the Razorpay order is for exactly this amount (no tax is added server-side).
+      AmKv(rows: [('Added to wallet', '₹${_f(v)}')], total: ('You pay', '₹${_f(v)}')),
+      const SizedBox(height: 14),
+      AmButton('Pay ₹${v.toStringAsFixed(v % 1 == 0 ? 0 : 2)}', onPressed: _submit),
+      const SizedBox(height: 10),
+      const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(Icons.shield_outlined, size: 14, color: B.mute),
+        SizedBox(width: 4),
+        Flexible(child: Text('Secured by Razorpay · UPI, cards, net banking', style: TextStyle(fontSize: 11.5, color: B.mute))),
+      ]),
     ]);
   }
 }

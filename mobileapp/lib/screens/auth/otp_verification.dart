@@ -1,11 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../services/service_locator.dart';
 import '../../services/auth/auth_service.dart';
 import '../../models/enums.dart';
+import 'auth_kit.dart';
 
 /// Verification purposes for OTP screen
 enum OtpPurpose {
@@ -168,7 +169,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
       } else {
         timer.cancel();
         if (mounted && !_isDisposed) {
-          _showSnackBar(
+          _toast(
             'OTP expired. Please request a new one.',
             isError: true,
           );
@@ -241,16 +242,14 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
 
   /// Build individual OTP input field
   Widget _buildOtpField(int index) {
+    final focused = _focusNodes[index].hasFocus;
     return Container(
-      width: 60,
-      height: 60,
+      width: 52,
+      height: 58,
       decoration: BoxDecoration(
-        color: Colors.transparent,
+        color: focused ? B.surface : B.fill,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.grey300,
-          width: 1,
-        ),
+        border: focused ? Border.all(color: B.ink, width: 1.5) : null,
       ),
       child: KeyboardListener(
         focusNode: FocusNode(),
@@ -262,13 +261,10 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
             enabled: !_isVerifying,
             textAlign: TextAlign.center,
             keyboardType: TextInputType.number,
+            autofillHints: index == 0 ? const [AutofillHints.oneTimeCode] : null,
             maxLength: 1,
-            cursorColor: AppColors.grey300,
-            style: AppTextStyles.heading2.copyWith(
-              color: AppColors.textPrimary,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0,
-            ),
+            cursorColor: B.red,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: B.ink),
             decoration: const InputDecoration(
               counterText: '',
               filled: false,
@@ -283,7 +279,11 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(1),
             ],
-            onChanged: (value) => _onOtpFieldChanged(value, index),
+            onTap: () => setState(() {}),
+            onChanged: (value) {
+              setState(() {});
+              _onOtpFieldChanged(value, index);
+            },
           ),
         ),
       ),
@@ -313,7 +313,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
           errorMsg += ' ($remainingAttempts attempts left)';
         }
 
-        _showSnackBar(errorMsg, isError: true);
+        _toast(errorMsg, isError: true);
         _safeClearOtpController();
         return;
       }
@@ -328,7 +328,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
           await _handleAuthFlow(verifyResult);
       }
     } catch (e) {
-      _showSnackBar('Error: ${e.toString()}', isError: true);
+      _toast('Error: ${e.toString()}', isError: true);
       _safeClearOtpController();
     } finally {
       if (mounted) {
@@ -347,7 +347,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
       // If existing user is an astrologer, welcome them back
       if (user != null && user.isAstrologer) {
         if (mounted) {
-          _showSnackBar('Welcome back! Logging you in...', isError: false);
+          _toast('Welcome back! Logging you in...', isError: false);
           await Future.delayed(const Duration(milliseconds: 500));
           if (mounted) {
             Navigator.pushReplacementNamed(context, '/astrologer/dashboard');
@@ -358,7 +358,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
 
       // Phone is already registered to a non-astrologer account
       if (mounted) {
-        _showSnackBar(
+        _toast(
           'This phone number is already registered to another account.',
           isError: true,
         );
@@ -374,14 +374,14 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
     );
 
     if (mounted && registerResult['success']) {
-      _showSnackBar('Account created successfully!', isError: false);
+      _toast('Account created successfully!', isError: false);
       await Future.delayed(const Duration(milliseconds: 500));
 
       if (mounted) {
         Navigator.pushReplacementNamed(context, '/astrologer/dashboard');
       }
     } else {
-      _showSnackBar(
+      _toast(
         registerResult['error'] ?? 'Failed to create account',
         isError: true,
       );
@@ -403,7 +403,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
       await _authService.refreshCurrentUser();
 
       if (mounted) {
-        _showSnackBar('Email verified successfully!', isError: false);
+        _toast('Email verified successfully!', isError: false);
         await Future.delayed(const Duration(milliseconds: 500));
 
         if (mounted) {
@@ -412,7 +412,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
         }
       }
     } catch (e) {
-      _showSnackBar('Failed to update profile: ${e.toString()}', isError: true);
+      _toast('Failed to update profile: ${e.toString()}', isError: true);
       _safeClearOtpController();
     }
   }
@@ -424,7 +424,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
     if (userExists) {
       // User exists - login flow
       if (mounted) {
-        _showSnackBar('Login successful!', isError: false);
+        _toast('Login successful!', isError: false);
         await Future.delayed(const Duration(milliseconds: 500));
 
         if (mounted) {
@@ -462,7 +462,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
             }
           } else {
             await _authService.signOut();
-            _showSnackBar(
+            _toast(
               'This account type cannot access the mobile app',
               isError: true,
             );
@@ -500,15 +500,15 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
       );
 
       if (result['success']) {
-        _showSnackBar('OTP sent successfully!', isError: false);
+        _toast('OTP sent successfully!', isError: false);
         _startCountdownTimer();
         _startResendTimer();
         _safeClearOtpController();
       } else {
-        _showSnackBar(result['error'] ?? 'Failed to send OTP', isError: true);
+        _toast(result['error'] ?? 'Failed to send OTP', isError: true);
       }
     } catch (e) {
-      _showSnackBar('Error: ${e.toString()}', isError: true);
+      _toast('Error: ${e.toString()}', isError: true);
     } finally {
       if (mounted) {
         setState(() => _isResending = false);
@@ -516,28 +516,11 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
     }
   }
 
-  void _showSnackBar(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.error : AppColors.success,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
+  void _toast(String message, {bool isError = false}) {
+    showAmToast(context, message, tone: isError ? AmTone.danger : AmTone.success);
   }
 
-  String get _appBarTitle {
-    switch (_purpose) {
-      case OtpPurpose.emailVerification:
-        return 'Verify Email';
-      case OtpPurpose.astrologerSignup:
-        return 'Verify Phone';
-      case OtpPurpose.auth:
-        return _authType == 'email' ? 'Verify Email' : 'Verify Phone';
-    }
-  }
+  bool get _isEmail => _purpose == OtpPurpose.emailVerification || _authType == 'email';
 
   String get _verifyingText {
     switch (_purpose) {
@@ -552,188 +535,75 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final expired = _remainingSeconds <= 0;
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: AppColors.backgroundLight,
-        appBar: AppBar(
-          title: Text(
-            _appBarTitle,
-            style: AppTextStyles.heading5.copyWith(color: AppColors.white, letterSpacing: 0),
-          ),
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.white,
-          elevation: 0,
-        ),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
+        backgroundColor: B.bg,
+        appBar: AppBar(backgroundColor: B.bg, foregroundColor: B.ink, elevation: 0, scrolledUnderElevation: 0),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          children: [
+            Center(
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: const BoxDecoration(color: B.yellow50, shape: BoxShape.circle),
+                child: Icon(_isEmail ? Icons.mail_outline : Icons.smartphone, size: 32, color: B.warnInk),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(_isEmail ? 'Check your email' : 'Check your phone',
+                textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink)),
+            const SizedBox(height: 6),
+            Text.rich(
+              TextSpan(style: const TextStyle(fontSize: 14, color: B.mute, height: 1.5), children: [
+                const TextSpan(text: 'Enter the 4-digit code we sent to\n'),
+                TextSpan(text: _otpSentTo, style: const TextStyle(color: B.ink, fontWeight: FontWeight.w700)),
+              ]),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const SizedBox(height: 20),
-
-                // Icon
-                Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    _authType == 'email'
-                        ? Icons.email_outlined
-                        : Icons.phone_android,
-                    size: 40,
-                    color: AppColors.primary,
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // Title
-                Text(
-                  'Enter Verification Code',
-                  style: AppTextStyles.heading3.copyWith(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: -0.5,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-
-                const SizedBox(height: 8),
-
-                // Subtitle
-                Text(
-                  'We sent a 4-digit code to',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondary,
-                    letterSpacing: 0,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-
-                const SizedBox(height: 4),
-
-                // Email or Phone number
-                Text(
-                  _otpSentTo,
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-
-                const SizedBox(height: 32),
-
-                // OTP Input Fields
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (int i = 0; i < 4; i++) ...[
-                      _buildOtpField(i),
-                      if (i < 3) const SizedBox(width: 12),
-                    ],
-                  ],
-                ),
-
-                const SizedBox(height: 24),
-
-                // Timer
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.grey100,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.timer_outlined,
-                        size: 18,
-                        color: _remainingSeconds < 60
-                            ? AppColors.error
-                            : AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        _formatTime(_remainingSeconds),
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: _remainingSeconds < 60
-                              ? AppColors.error
-                              : AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 32),
-
-                // Resend OTP button
-                TextButton(
-                  onPressed: _canResend && !_isResending ? _resendOTP : null,
-                  child: _isResending
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              AppColors.primary,
-                            ),
-                          ),
-                        )
-                      : Text(
-                          _canResend
-                              ? 'Resend OTP'
-                              : 'Resend OTP in ${_resendCooldown}s',
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: _canResend
-                                ? AppColors.primary
-                                : AppColors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0,
-                          ),
-                        ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // Loading indicator
-                if (_isVerifying)
-                  Column(
-                    children: [
-                      const SizedBox(height: 20),
-                      CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          AppColors.primary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        _verifyingText,
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textSecondary,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                    ],
-                  ),
+                for (int i = 0; i < 4; i++) ...[
+                  _buildOtpField(i),
+                  if (i < 3) const SizedBox(width: 10),
+                ],
               ],
             ),
-          ),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text("Didn't get it? ", style: TextStyle(fontSize: 13, color: B.mute)),
+                if (_isResending)
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: B.red))
+                else
+                  GestureDetector(
+                    onTap: _canResend ? _resendOTP : null,
+                    child: Text(_canResend ? 'Resend' : 'Resend in ${_resendCooldown}s',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _canResend ? B.red : B.faint)),
+                  ),
+                Text(expired ? ' · Code expired' : ' · Code expires in ${_formatTime(_remainingSeconds).replaceFirst(RegExp('^0'), '')}',
+                    style: TextStyle(fontSize: 13, color: _remainingSeconds < 60 ? B.red : B.mute)),
+              ],
+            ),
+            if (_isVerifying) ...[
+              const SizedBox(height: 16),
+              Text(_verifyingText, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: B.mute)),
+            ],
+          ],
         ),
+        bottomNavigationBar: keyboardDock(context, [
+          AmButton(
+            _isEmail ? 'Verify email' : 'Verify',
+            loading: _isVerifying,
+            onPressed: _otp.length == 4 ? () => _verifyOTP(_otp) : null,
+          ),
+        ]),
       ),
     );
   }

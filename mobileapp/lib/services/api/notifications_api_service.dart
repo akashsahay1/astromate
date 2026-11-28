@@ -68,7 +68,7 @@ class NotificationsApiService {
           'recipient_type': recipientType,
           'title': title,
           'message': message,
-          if (data != null) 'data': data,
+          'data': ?data,
           'sound': sound,
         },
       );
@@ -164,7 +164,7 @@ class NotificationsApiService {
         ApiEndpoints.pushNotifications,
         data: {
           'recipient_id': recipientId,
-          if (notificationIds != null) 'notification_ids': notificationIds,
+          'notification_ids': ?notificationIds,
           'mark_all': markAll,
         },
       );

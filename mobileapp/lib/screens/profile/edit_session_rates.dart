@@ -1,10 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../common/utils/validation_patterns.dart';
-import '../../config/config.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 
@@ -25,7 +23,6 @@ class _EditSessionRatesScreenState extends State<EditSessionRatesScreen> {
 
   bool _isLoading = true;
   bool _isUpdating = false;
-  bool _isAstrologer = false;
 
   @override
   void initState() {
@@ -49,303 +46,159 @@ class _EditSessionRatesScreenState extends State<EditSessionRatesScreen> {
         _chatRateController.text = user.chatRate?.toString() ?? '';
         _callRateController.text = user.callRate?.toString() ?? '';
         _videoRateController.text = user.videoRate?.toString() ?? '';
-        _isAstrologer = user.isAstrologer == true;
       }
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
     }
   }
 
+  // Rates stay editable after approval; the server enforces what may change (and returns a plain message if not).
   Future<void> _updateProfile() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
-    setState(() {
-      _isUpdating = true;
-    });
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isUpdating = true);
 
     try {
       final updateData = <String, dynamic>{};
-
-      if (_chatRateController.text.trim().isNotEmpty) {
-        updateData['chat_rate'] = double.parse(_chatRateController.text.trim());
-      }
-      if (_callRateController.text.trim().isNotEmpty) {
-        updateData['call_rate'] = double.parse(_callRateController.text.trim());
-      }
-      if (_videoRateController.text.trim().isNotEmpty) {
-        updateData['video_rate'] = double.parse(_videoRateController.text.trim());
-      }
+      if (_chatRateController.text.trim().isNotEmpty) updateData['chat_rate'] = double.parse(_chatRateController.text.trim());
+      if (_callRateController.text.trim().isNotEmpty) updateData['call_rate'] = double.parse(_callRateController.text.trim());
+      if (_videoRateController.text.trim().isNotEmpty) updateData['video_rate'] = double.parse(_videoRateController.text.trim());
 
       await _authService.updateUserProfile(updateData);
       await _authService.refreshCurrentUser();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Session rates updated successfully!'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        showAmToast(context, 'Rates saved', tone: AmTone.success);
         Navigator.of(context).pop(true);
       }
     } catch (e) {
-      String errorMessage = 'Failed to update rates';
-      final errorString = e.toString();
-      final extractedMessage = ValidationPatterns.extractExceptionMessage(errorString);
-      if (extractedMessage != null) {
-        errorMessage = extractedMessage;
-      }
-
+      final errorMessage = ValidationPatterns.extractExceptionMessage(e.toString()) ?? 'Failed to update rates';
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMessage),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, errorMessage, tone: AmTone.danger);
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          _isUpdating = false;
-        });
-      }
+      if (mounted) setState(() => _isUpdating = false);
     }
-  }
-
-  Widget _buildRateField({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    String? Function(String?)? validator,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [
-        // ignore: deprecated_member_use
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-      ],
-      validator: validator,
-      style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textPrimaryLight),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondaryLight),
-        prefixIcon: Icon(icon, color: AppColors.primary, size: 20),
-        suffixText: '₹/min',
-        suffixStyle: AppTextStyles.bodyMedium.copyWith(
-          color: AppColors.textSecondaryLight,
-          fontWeight: FontWeight.w500,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.error, width: 2),
-        ),
-        filled: true,
-        fillColor: AppColors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      ),
-    );
   }
 
   String? _validateRate(String? value, String rateType) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Please enter $rateType rate';
-    }
+    if (value == null || value.trim().isEmpty) return 'Please enter $rateType rate';
     final rate = double.tryParse(value.trim());
-    if (rate == null) {
-      return 'Please enter a valid number';
-    }
-    if (rate < 1) {
-      return 'Rate must be at least ₹1';
-    }
-    if (rate > 10000) {
-      return 'Rate cannot exceed ₹10,000';
-    }
+    if (rate == null) return 'Please enter a valid number';
+    if (rate < 1) return 'Rate must be at least ₹1';
+    if (rate > 10000) return 'Rate cannot exceed ₹10,000';
     return null;
+  }
+
+  String _fmt(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
+
+  Widget _rateRow(IconData icon, String title, String type, TextEditingController c) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(color: B.red50, borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, size: 18, color: B.red),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: c,
+              builder: (_, v, _) {
+                final r = double.tryParse(v.text.trim());
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  Text(r == null ? 'Not set' : '₹${_fmt(r)} per minute', style: const TextStyle(color: B.mute, fontSize: 12)),
+                ]);
+              },
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 120,
+          child: TextFormField(
+            controller: c,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+            validator: (v) => _validateRate(v, type),
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: B.ink),
+            cursorColor: B.red,
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: B.surface,
+              prefixText: '₹ ',
+              prefixStyle: const TextStyle(color: B.mute, fontWeight: FontWeight.w600),
+              hintText: '0',
+              hintStyle: const TextStyle(color: B.faint),
+              errorMaxLines: 3,
+              errorStyle: const TextStyle(fontSize: 11, color: B.red),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.line)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.ink, width: 1.5)),
+              errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.red, width: 1.5)),
+              focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.red, width: 1.5)),
+            ),
+          ),
+        ),
+      ]),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.grey50,
-      appBar: AppBar(
-        title: const Text('Session Rates'),
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
-        elevation: 0,
-      ),
+      backgroundColor: B.bg,
+      appBar: AppBar(title: const Text('Consultation rates')),
+      bottomNavigationBar: _isLoading
+          ? null
+          : AmDock(children: [AmButton('Save rates', loading: _isUpdating, onPressed: _isUpdating ? null : _updateProfile)]),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Section heading
-                    Text(
-                      'Session Rates',
-                      style: AppTextStyles.bodyLarge.copyWith(
-                        color: AppColors.textPrimaryLight,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Chat Rate
-                    _buildRateField(
-                      controller: _chatRateController,
-                      label: 'Chat Rate',
-                      icon: Icons.chat_bubble_outline,
-                      validator: (value) => _validateRate(value, 'chat'),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Call Rate
-                    _buildRateField(
-                      controller: _callRateController,
-                      label: 'Call Rate',
-                      icon: Icons.phone_outlined,
-                      validator: (value) => _validateRate(value, 'call'),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Video Rate
-                    _buildRateField(
-                      controller: _videoRateController,
-                      label: 'Video Rate',
-                      icon: Icons.videocam_outlined,
-                      validator: (value) => _validateRate(value, 'video'),
-                    ),
-                    const SizedBox(height: 32),
-
-                    // Update Button or Contact Support
-                    if (_isAstrologer)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+          ? const Center(child: CircularProgressIndicator(color: B.red))
+          : Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                children: [
+                  AmGroup(children: [
+                    _rateRow(Icons.chat_bubble_outline, 'Chat', 'chat', _chatRateController),
+                    _rateRow(Icons.phone_outlined, 'Voice call', 'call', _callRateController),
+                    _rateRow(Icons.videocam_outlined, 'Video call', 'video', _videoRateController),
+                  ]),
+                  const SizedBox(height: 14),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _callRateController,
+                    builder: (_, v, _) {
+                      final r = double.tryParse(v.text.trim()) ?? 0;
+                      // ponytail: preview assumes the default 25% platform commission; per-expert rates live only on the server.
+                      final earn = (r * 10 * 0.75).floor();
+                      return AmNote(
+                        '',
+                        icon: Icons.currency_rupee,
+                        tone: AmTone.success,
+                        child: Text.rich(
+                          TextSpan(style: const TextStyle(fontSize: 13, color: B.success, height: 1.4), children: [
+                            const TextSpan(text: 'You keep 75% (standard commission). '),
+                            if (r > 0) ...[
+                              TextSpan(text: 'A 10-minute call at ₹${_fmt(r)} earns you '),
+                              TextSpan(text: '₹$earn', style: const TextStyle(fontWeight: FontWeight.w700)),
+                              const TextSpan(text: '.'),
+                            ],
+                          ]),
                         ),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.info_outline,
-                              color: AppColors.primary,
-                              size: 32,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'To update your account details, please contact our support team',
-                              textAlign: TextAlign.center,
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                color: AppColors.textPrimaryLight,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            InkWell(
-                              onTap: () async {
-                                final messenger = ScaffoldMessenger.of(context);
-                                final Uri emailUri = Uri(
-                                  scheme: 'mailto',
-                                  path: Config.supportEmail,
-                                  query: 'subject=Account Update Request',
-                                );
-                                final canLaunch = await canLaunchUrl(emailUri);
-                                if (canLaunch) {
-                                  await launchUrl(emailUri);
-                                } else {
-                                  if (mounted) {
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text('Email: ${Config.supportEmail}'),
-                                        backgroundColor: AppColors.primary,
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.email_outlined,
-                                      color: AppColors.white,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      Config.supportEmail,
-                                      style: AppTextStyles.bodyMedium.copyWith(
-                                        color: AppColors.white,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      SizedBox(
-                        height: 52,
-                        child: ElevatedButton(
-                          onPressed: _isUpdating ? null : _updateProfile,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: AppColors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            elevation: 2,
-                          ),
-                          child: _isUpdating
-                              ? const SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                                  ),
-                                )
-                              : const Text(
-                                  'Update',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                        ),
-                      ),
-                  ],
-                ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  const Padding(
+                    padding: EdgeInsets.only(left: 2),
+                    child: Text('Allowed: ₹1 to ₹10,000 per minute.', style: TextStyle(fontSize: 12, color: B.mute)),
+                  ),
+                ],
               ),
             ),
     );

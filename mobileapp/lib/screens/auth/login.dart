@@ -1,8 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/svg.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import '../../common/utils/error_handler.dart';
@@ -146,345 +145,87 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: AppColors.error,
-      ),
-    );
+    showAmToast(context, message, tone: AmTone.danger);
   }
 
   void _showCountryPicker() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Text(
-                'Select Country',
-                style: AppTextStyles.heading4.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const Divider(),
-            ..._countries.map((country) => ListTile(
-              leading: Text(
-                country['flag']!,
-                style: const TextStyle(fontSize: 24),
-              ),
-              title: Text(country['name']!),
-              trailing: Text(
-                country['code']!,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              onTap: () {
-                setState(() {
-                  _selectedCountryCode = country['code']!;
-                  _selectedCountryFlag = country['flag']!;
-                });
-                Navigator.pop(context);
-              },
-            )),
-          ],
-        ),
-      ),
+    showAmSheet<void>(
+      context,
+      title: 'Country',
+      child: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final c in _countries)
+          ListTile(
+            leading: Text(c['flag']!, style: const TextStyle(fontSize: 22)),
+            title: Text(c['name']!),
+            trailing: Text(c['code']!, style: const TextStyle(color: B.mute, fontWeight: FontWeight.w600)),
+            onTap: () {
+              setState(() {
+                _selectedCountryCode = c['code']!;
+                _selectedCountryFlag = c['flag']!;
+              });
+              Navigator.pop(ctx);
+            },
+          ),
+      ]),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.white,
-      body: SafeArea(
-        child: Column(
+    final busy = _isLoading || _isGoogleLoading;
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: B.bg,
+        appBar: AppBar(
+          backgroundColor: B.bg,
+          foregroundColor: B.ink,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: true,
+          title: const Text('Log in', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
-            // Skip button
-            Align(
-              alignment: Alignment.centerRight,
+            Container(
+              height: 150,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: B.yellow, borderRadius: BorderRadius.circular(26)),
+              child: Container(
+                width: 84,
+                height: 84,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(22), boxShadow: B.sh1),
+                child: Image.asset('assets/images/logo_mark.png', width: 60, height: 60, semanticLabel: 'Astromate'),
+              ),
+            ),
+            const SizedBox(height: 16),
+            AmField(
+              label: 'Mobile number',
+              controller: _phoneController,
+              hint: '10-digit number',
+              keyboardType: TextInputType.phone,
+              autofillHints: const [AutofillHints.telephoneNumberNational],
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+              prefix: GestureDetector(
+                onTap: busy ? null : _showCountryPicker,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(color: B.fill, borderRadius: BorderRadius.circular(99)),
+                  child: Text('$_selectedCountryFlag $_selectedCountryCode', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.ink)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            AmButton('Send OTP', loading: _isLoading, onPressed: _isPhoneValid && !busy ? _onContinue : null),
+            const SizedBox(height: 12),
+            AmSocialButtons(busy: busy, onGoogle: _onGoogleSignIn),
+            const SizedBox(height: 4),
+            Center(
               child: TextButton(
                 onPressed: _onSkip,
-                child: Text(
-                  'Skip',
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ),
-
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  children: [
-                    const SizedBox(height: 20),
-
-                    // Logo
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(28),
-                      child: Image.asset('assets/images/app_icon.png', width: 112, height: 112),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // App name
-                    Image.asset('assets/images/logo_wordmark.png', height: 34, semanticLabel: 'Astromate'),
-
-                    const SizedBox(height: 40),
-
-                    // Login or sign up divider
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: AppColors.grey300)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Text(
-                            'Login or sign up',
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                        Expanded(child: Divider(color: AppColors.grey300)),
-                      ],
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    // Phone input row
-                    Row(
-                      children: [
-                        // Country selector
-                        GestureDetector(
-                          onTap: _showCountryPicker,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 16,
-                            ),
-                            decoration: BoxDecoration(
-                              border: Border.all(color: AppColors.grey300),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                Text(
-                                  _selectedCountryFlag,
-                                  style: const TextStyle(fontSize: 20),
-                                ),
-                                const SizedBox(width: 8),
-                                Icon(
-                                  Icons.keyboard_arrow_down,
-                                  color: AppColors.textSecondary,
-                                  size: 20,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(width: 12),
-
-                        // Phone input
-                        Expanded(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              border: Border.all(color: AppColors.grey300),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 16),
-                                  child: Text(
-                                    _selectedCountryCode,
-                                    style: AppTextStyles.bodyLarge.copyWith(
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _phoneController,
-                                    keyboardType: TextInputType.phone,
-                                    style: AppTextStyles.bodyLarge.copyWith(
-                                      color: AppColors.textPrimary,
-                                    ),
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(10),
-                                    ],
-                                    decoration: InputDecoration(
-                                      hintText: 'Enter Phone number',
-                                      hintStyle: AppTextStyles.bodyLarge.copyWith(
-                                        color: AppColors.textSecondary.withValues(alpha: 0.5),
-                                      ),
-                                      border: InputBorder.none,
-                                      contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 16,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // Continue button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        onPressed: _isPhoneValid && !_isLoading ? _onContinue : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _isPhoneValid
-                              ? AppColors.primary
-                              : AppColors.grey200,
-                          foregroundColor: _isPhoneValid
-                              ? AppColors.white
-                              : AppColors.textSecondary,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          disabledBackgroundColor: AppColors.grey200,
-                          disabledForegroundColor: AppColors.textSecondary,
-                        ),
-                        child: _isLoading
-                            ? SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    AppColors.white,
-                                  ),
-                                ),
-                              )
-                            : Text(
-                                'Continue',
-                                style: AppTextStyles.buttonLarge.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    // Or divider
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: AppColors.grey300)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Text(
-                            'or',
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                        Expanded(child: Divider(color: AppColors.grey300)),
-                      ],
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    // Google Sign In button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: OutlinedButton(
-                        onPressed: _isGoogleLoading ? null : _onGoogleSignIn,
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: AppColors.grey300),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: _isGoogleLoading
-                            ? SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    AppColors.primary,
-                                  ),
-                                ),
-                              )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SvgPicture.asset(
-                                    'assets/images/google.svg',
-                                    width: 24,
-                                    height: 24,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    'Continue with Google',
-                                    style: AppTextStyles.buttonLarge.copyWith(
-                                      color: AppColors.textPrimary,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Terms and Privacy
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text.rich(
-                TextSpan(
-                  text: 'By signing up, you agree to our ',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                  children: [
-                    TextSpan(
-                      text: 'Terms of Use',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textPrimary,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                    const TextSpan(text: '\n& '),
-                    TextSpan(
-                      text: 'Privacy Policy',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textPrimary,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ],
-                ),
-                textAlign: TextAlign.center,
+                child: const Text('Skip for now', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.red)),
               ),
             ),
           ],

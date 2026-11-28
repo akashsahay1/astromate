@@ -227,7 +227,7 @@ export function PracticeFields({ f, set, skills, languages }: FormProps & { skil
   const who = pandit ? 'pandit' : 'astrologer';
   return (
     <div className="ds-form">
-      <div className="ds-field is-full"><Toggle checked={f.is_featured} onChange={v => set({ is_featured: v })} label={`Featured ${who} (shown first in the apps)`} /></div>
+      <div className="ds-field is-full"><Toggle checked={f.is_featured} onChange={v => set({ is_featured: v })} label={`Featured ${who}: the big card on the app Home (only one at a time; turning this on removes it from the current one)`} /></div>
       <Field label="Bio" htmlFor="u-bio" hint="Professional background and specialization" full>
         <Textarea id="u-bio" rows={4} value={f.bio} onChange={e => set({ bio: e.target.value })} placeholder={`Brief description about the ${who}...`} />
       </Field>

@@ -1,16 +1,25 @@
-import 'package:flutter/material.dart';
+import 'dart:ui' show ImageFilter;
+
+import 'package:dio/dio.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/am_widgets.dart';
 import '../../common/design/astro_design.dart';
+import '../../common/design/brand.dart';
 import '../../models/astrologer.dart';
 import '../../models/booking.dart';
+import '../../models/enums.dart' show VerificationStatus;
 import '../../models/product.dart';
 import '../../models/site_content.dart';
+import '../../services/service_locator.dart';
 import '../bookings/puja_services.dart' show PujaDetailScreen, rupees;
 import 'articles.dart';
 
-/// Customer home in the client design (Lovable reference `routes/index.tsx`).
-/// Pure view: all data and actions come from HomeScreen, which keeps the calling/chat/wallet logic.
-class CustomerHomeView extends StatelessWidget {
+/// Customer home (approved design 2026-11-28): one admin banner image with glass chips on top,
+/// then a sheet holding the original card grid and the content sections.
+/// Data and actions come from HomeScreen, which keeps the calling/chat/wallet logic; the banner is fetched here.
+class CustomerHomeView extends StatefulWidget {
   final String userName;
+  final String? userImage;
   final double walletBalance;
   final List<Astrologer> astrologers;
   final List<Product> products;
@@ -37,9 +46,16 @@ class CustomerHomeView extends StatelessWidget {
   final void Function(String tool)
   onTool; // 'kundli' | 'milan' | 'panchang' | 'loshu' | 'lucky' | 'mobile'
 
+  /// Wallet chip "Add"; falls back to [onWallet].
+  final VoidCallback? onAddMoney;
+
+  /// Banner tap with the admin's `target` map ({type:'screen'|'url', screen?, id?, url?}).
+  final void Function(Map<String, dynamic> target)? onBannerTap;
+
   const CustomerHomeView({
     super.key,
     required this.userName,
+    this.userImage,
     required this.walletBalance,
     required this.astrologers,
     required this.products,
@@ -63,154 +79,126 @@ class CustomerHomeView extends StatelessWidget {
     required this.onProduct,
     required this.onTool,
     required this.onPuja,
+    this.onAddMoney,
+    this.onBannerTap,
   });
+
+  @override
+  State<CustomerHomeView> createState() => _CustomerHomeViewState();
+}
+
+class _CustomerHomeViewState extends State<CustomerHomeView> {
+  // ponytail: in-memory only; the banner is cheap to refetch on every open
+  static Map<String, dynamic>? _banner;
+
+  CustomerHomeView get w => widget;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBanner();
+  }
+
+  @override
+  void didUpdateWidget(CustomerHomeView old) {
+    super.didUpdateWidget(old);
+    // Low-balance banner swaps in/out with the wallet, so refetch when the balance changes
+    if (old.walletBalance != w.walletBalance) _loadBanner();
+  }
+
+  /// GET /app/home-banner (shared Dio adds the base URL and Bearer token). null / error / timeout → fallback asset.
+  Future<void> _loadBanner() async {
+    try {
+      final r = await getIt<Dio>().get('/app/home-banner').timeout(const Duration(seconds: 10));
+      final d = r.data;
+      if (d is! Map || d['success'] != true) throw Exception('bad response');
+      final b = (d['data'] as Map?)?['banner'];
+      final next = b is Map && (b['image_url'] as String?)?.isNotEmpty == true ? Map<String, dynamic>.from(b) : null;
+      if (mounted) setState(() => _banner = next);
+    } catch (_) {
+      // Error / timeout → bundled fallback banner
+      if (mounted) setState(() => _banner = null);
+    }
+  }
+
+  Future<void> _refresh() => Future.wait([w.onRefresh(), _loadBanner()]);
 
   /// Fixed-height cards grow with the phone's text size (capped at 1.3 in main.dart).
   double _scale(BuildContext c) => MediaQuery.textScalerOf(c).scale(100) / 100;
 
-  String get _greeting {
-    final h = DateTime.now().hour;
-    return h < 12
-        ? 'good morning'
-        : (h < 17 ? 'good afternoon' : 'good evening');
-  }
-
   @override
   Widget build(BuildContext context) {
-    final featured = astrologers.isNotEmpty ? astrologers.first : null;
+    final featured = w.astrologers.isNotEmpty ? w.astrologers.first : null;
     return ColoredBox(
-      color: AD.white,
+      color: B.bg,
       child: RefreshIndicator(
-        onRefresh: onRefresh,
-        color: AD.offer,
+        onRefresh: _refresh,
+        color: B.red,
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            _header(context),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _servicesGrid(featured),
-                  const SizedBox(height: 36),
-                  AstroSectionHeader(
-                    'Our Astrologist',
-                    onSeeAll: onCallList,
-                    seeAllText: 'See All',
-                  ),
-                  const SizedBox(height: 12),
-                  _astrologerGrid(context),
-                  const SizedBox(height: 28),
-                  _divider('more from Astromate'),
-                  const SizedBox(height: 20),
-                  _quickLinks(context),
-                  const SizedBox(height: 36),
-                  // Design badges were "Save 50% Off" / "Upto 70% Off"; we show the real lowest per-minute rate instead
-                  _promoPair(
-                    context,
-                    (
-                      'Chat',
-                      _fromRate(astrologers.map((a) => a.chatRate)),
-                      'With Astrology\nExperts',
-                      'chat-expert',
-                      onChatList,
-                    ),
-                    (
-                      'Call',
-                      _fromRate(astrologers.map((a) => a.callRate)),
-                      'To Get Personal\nGuidance',
-                      'call-expert',
-                      onCallList,
-                    ),
-                  ),
-                  ..._serviceSection(
-                    context,
-                    'मूल्य योजना',
-                    plans,
-                    'price-plan',
-                    () => onPuja('consultation'),
-                  ),
-                  const SizedBox(height: 36),
-                  _promoPair(
-                    context,
-                    (
-                      'Astro Insights',
-                      null,
-                      'Astrology Readings\nFor You',
-                      'ved-mantra',
-                      () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const AstroInsightsScreen(),
-                        ),
-                      ),
-                    ),
-                    (
-                      'Pooja',
-                      _startsAt(pujas),
-                      'Personalised Pooja\nServices',
-                      'pooja',
-                      () => onPuja('puja'),
-                    ),
-                  ),
-                  ..._serviceSection(
-                    context,
-                    'पूजा सेवाएं',
-                    pujas,
-                    'pooja',
-                    () => onPuja('puja'),
-                  ),
-                  const SizedBox(height: 36),
-                  // Design badges "Save 50% Off" / "Upto 70% Off" replaced by the real starting prices
-                  _promoPair(
-                    context,
-                    (
-                      'Ved Mantra Jaap',
-                      _startsAt(mantras),
-                      'By Verified\nVedic Pandits',
-                      'ved-mantra-jaap',
-                      () => onPuja('mantra'),
-                    ),
-                    (
-                      'Price Plan',
-                      _startsAt(plans),
-                      'To Get Personal\nGuidance',
-                      'price-plan',
-                      () => onPuja('consultation'),
-                    ),
-                  ),
-                  ..._serviceSection(
-                    context,
-                    'वेद मंत्र जाप',
-                    mantras,
-                    'ved-mantra-jaap',
-                    () => onPuja('mantra'),
-                  ),
-                  if (products.isNotEmpty) ...[
-                    const SizedBox(height: 36),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Suggested For You',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: AD.ink,
-                            ),
-                          ),
-                        ),
-                        _arrowPill(onStore),
-                      ],
-                    ),
+            _hero(context),
+            // Sheet overlaps the banner by 26px
+            Transform.translate(
+              offset: const Offset(0, -26),
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: B.bg,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _servicesGrid(featured),
+                    const SizedBox(height: 28),
+                    _sect('Our astrologers', w.onCallList),
+                    const SizedBox(height: 10),
+                    _astrologerGrid(context),
+                    const SizedBox(height: 24),
+                    _divider('more from Astromate'),
                     const SizedBox(height: 16),
-                    _productGrid(context),
+                    _quickLinks(context),
+                    const SizedBox(height: 28),
+                    // Real lowest per-minute rate instead of the design's "Save 50% Off" badges
+                    _promoPair(
+                      context,
+                      ('Chat', _fromRate(w.astrologers.map((a) => a.chatRate)), 'With Astrology\nExperts', 'chat-expert', w.onChatList),
+                      ('Call', _fromRate(w.astrologers.map((a) => a.callRate)), 'To Get Personal\nGuidance', 'call-expert', w.onCallList),
+                    ),
+                    ..._serviceSection(context, 'मूल्य योजना', w.plans, 'price-plan', () => w.onPuja('consultation')),
+                    const SizedBox(height: 28),
+                    _promoPair(
+                      context,
+                      (
+                        'Astro Insights',
+                        null,
+                        'Astrology Readings\nFor You',
+                        'ved-mantra',
+                        () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AstroInsightsScreen())),
+                      ),
+                      ('Pooja', _startsAt(w.pujas), 'Personalised Pooja\nServices', 'pooja', () => w.onPuja('puja')),
+                    ),
+                    ..._serviceSection(context, 'पूजा सेवाएं', w.pujas, 'pooja', () => w.onPuja('puja')),
+                    const SizedBox(height: 28),
+                    _promoPair(
+                      context,
+                      ('Ved Mantra Jaap', _startsAt(w.mantras), 'By Verified\nVedic Pandits', 'ved-mantra-jaap', () => w.onPuja('mantra')),
+                      ('Price Plan', _startsAt(w.plans), 'To Get Personal\nGuidance', 'price-plan', () => w.onPuja('consultation')),
+                    ),
+                    ..._serviceSection(context, 'वेद मंत्र जाप', w.mantras, 'ved-mantra-jaap', () => w.onPuja('mantra')),
+                    if (w.products.isNotEmpty) ...[
+                      const SizedBox(height: 28),
+                      _sect('Suggested for you', w.onStore),
+                      const SizedBox(height: 12),
+                      _productGrid(context),
+                    ],
+                    ..._blogSection(context),
+                    const SizedBox(height: 28),
+                    _helpCard(),
+                    const SizedBox(height: 8),
                   ],
-                  ..._blogSection(context),
-                  const SizedBox(height: 36),
-                  _helpCard(),
-                ],
+                ),
               ),
             ),
           ],
@@ -219,156 +207,69 @@ class CustomerHomeView extends StatelessWidget {
     );
   }
 
-  // Red header: greeting + logo pill + wallet banner (design's cashback slot, real balance instead of a fake offer)
-  Widget _header(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AD.offerGradient),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        MediaQuery.of(context).padding.top + 16,
-        20,
-        18,
+  // ───────────── Banner + glass chips ─────────────
+
+  Widget _hero(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final top = MediaQuery.paddingOf(context).top;
+    final url = _banner?['image_url'] as String?;
+    final target = _banner?['target'];
+    // Bundled fallback: shown while loading, when there is no banner / an error, or the image fails.
+    // The yellow gradient + logo only shows if the asset itself is missing.
+    final gradient = Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [B.yellow100, B.yellow, B.yellow600]),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      alignment: const Alignment(0, 0.25),
+      child: Container(
+        width: 72,
+        height: 72,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(20), boxShadow: B.sh1),
+        child: ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.asset('assets/images/app_icon.png')),
+      ),
+    );
+    final placeholder = Image.asset(
+      'assets/images/home_banner_fallback.jpg',
+      fit: BoxFit.cover,
+      alignment: Alignment.bottomCenter,
+      errorBuilder: (_, _, _) => gradient,
+    );
+    // No admin banner → the fallback opens the horoscope
+    final Map<String, dynamic> tapTarget =
+        url != null && target is Map ? Map<String, dynamic>.from(target) : const {'type': 'screen', 'screen': 'horoscope'};
+    // Banner is 1080:706 (= 375x245, same as the admin preview). Top 37% sits under the status bar and chips,
+    // bottom 11% under the card sheet; admin keeps those plain. Phones with a taller status bar get the extra on top.
+    return SizedBox(
+      height: width * 706 / 1080 + (top - 44).clamp(0, 40),
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _greeting,
-                      style: const TextStyle(
-                        color: AD.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
+          Semantics(
+            button: true,
+            label: 'Banner',
+            child: GestureDetector(
+              onTap: w.onBannerTap == null ? null : () => w.onBannerTap!(tapTarget),
+              child: url == null
+                  ? placeholder
+                  : Image.network(
+                      url,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.bottomCenter,
+                      loadingBuilder: (_, child, p) => p == null ? child : placeholder,
+                      errorBuilder: (_, _, _) => placeholder,
                     ),
-                    Text(
-                      'hello, ${userName.split(' ').first}',
-                      style: const TextStyle(
-                        color: AD.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              GestureDetector(
-                onTap: onCart,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Icon(Icons.shopping_bag_outlined, color: AD.white),
-                    ),
-                    if (cartCount > 0)
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        child: CircleAvatar(
-                          radius: 8,
-                          backgroundColor: AD.gold,
-                          child: Text(
-                            '$cartCount',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              color: AD.astro,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
-                decoration: BoxDecoration(
-                  color: AD.white,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Image.asset(
-                      'assets/images/logo_mark.png',
-                      width: 22,
-                      height: 22,
-                    ),
-                    const SizedBox(width: 6),
-                    Image.asset('assets/images/logo_wordmark.png', height: 14),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
-          const SizedBox(height: 16),
-          GestureDetector(
-            onTap: onWallet,
+          Positioned(
+            left: 14,
+            right: 14,
+            top: top + 6,
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AD.white,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'wallet',
-                    style: TextStyle(
-                      color: AD.offer,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      '₹${walletBalance.toStringAsFixed(walletBalance % 1 == 0 ? 0 : 2)}',
-                      style: const TextStyle(
-                        color: AD.white,
-                        fontSize: 56,
-                        fontWeight: FontWeight.w900,
-                        height: 1,
-                        letterSpacing: -1,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AD.gold,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'add money',
-                    style: TextStyle(
-                      color: AD.astro,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
+                Expanded(child: Align(alignment: Alignment.centerLeft, child: _userChip())),
+                const SizedBox(width: 10),
+                _cartChip(),
               ],
             ),
           ),
@@ -377,44 +278,160 @@ class CustomerHomeView extends StatelessWidget {
     );
   }
 
+  Widget _glass({required Widget child, BorderRadius? radius, BoxShape shape = BoxShape.rectangle}) {
+    final inner = BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+      child: Container(
+        decoration: BoxDecoration(color: B.ink.withValues(alpha: 0.32), shape: shape),
+        child: child,
+      ),
+    );
+    return shape == BoxShape.circle ? ClipOval(child: inner) : ClipRRect(borderRadius: radius ?? BorderRadius.circular(99), child: inner);
+  }
+
+  Widget _userChip() {
+    final first = w.userName.trim().split(' ').first;
+    return _glass(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              button: true,
+              label: 'Account',
+              child: GestureDetector(
+                onTap: w.onProfile,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), shape: BoxShape.circle),
+                  // the user's own photo; the person icon only when there is none (or it fails to load)
+                  child: (w.userImage ?? '').isEmpty
+                      ? const Icon(Icons.person_outline, color: Colors.white, size: 18)
+                      : Image.network(w.userImage!, fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const Icon(Icons.person_outline, color: Colors.white, size: 18)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: GestureDetector(
+                onTap: w.onWallet,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      first.isEmpty ? 'Hello' : first,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1.15),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Wallet ${rupees(w.walletBalance)} · ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 10.5, height: 1.2),
+                          ),
+                        ),
+                        Semantics(
+                          button: true,
+                          label: 'Add money',
+                          excludeSemantics: true,
+                          child: GestureDetector(
+                            onTap: w.onAddMoney ?? w.onWallet,
+                            child: const Text(
+                              'Add',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                height: 1.2,
+                                decoration: TextDecoration.underline,
+                                decorationColor: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cartChip() => Semantics(
+    button: true,
+    label: w.cartCount > 0 ? 'Cart, ${w.cartCount} items' : 'Cart',
+    excludeSemantics: true,
+    child: GestureDetector(
+      onTap: w.onCart,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          _glass(
+            shape: BoxShape.circle,
+            child: const SizedBox(width: 40, height: 40, child: Icon(Icons.shopping_bag_outlined, color: Colors.white, size: 20)),
+          ),
+          if (w.cartCount > 0)
+            Positioned(
+              right: -2,
+              top: -2,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 16),
+                height: 16,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(color: B.yellow, borderRadius: BorderRadius.circular(8)),
+                alignment: Alignment.center,
+                child: Text('${w.cartCount}', style: const TextStyle(fontSize: 10, color: B.ink, fontWeight: FontWeight.w800, height: 1)),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  // ───────────── Card grid (Arvind ji's layout) ─────────────
+
+  BoxDecoration _card({Color? ring}) => BoxDecoration(
+    color: B.surface,
+    borderRadius: BorderRadius.circular(B.rCard - 4),
+    border: ring == null ? null : Border.all(color: ring, width: 1.5),
+    boxShadow: B.sh1,
+  );
+
   Widget _servicesGrid(Astrologer? featured) {
-    final luckyMobile = _serviceTile(
-      'Lucky Mobile\nNumber',
-      'explore more',
-      'lucky-number-phone',
-      () => onTool('mobile'),
-    );
-    final horoscope = _serviceTile(
-      'Horoscope',
-      'explore more',
-      'horoscope-wheel',
-      onHoroscope,
-    );
-    final addMoney = _serviceTile(
-      'Add Money\nWallet',
-      'add money instantly',
-      'add-money-rupee',
-      onWallet,
-    );
+    final luckyMobile = _serviceTile('Lucky Mobile Number', 'explore more', 'lucky-number-phone', () => w.onTool('mobile'));
+    final horoscope = _serviceTile('Horoscope', 'explore more', 'horoscope-wheel', w.onHoroscope);
+    final addMoney = _serviceTile('Add Money Wallet', 'add money', 'add-money-rupee', w.onAddMoney ?? w.onWallet);
     // IntrinsicHeight + stretch: the left card matches the right column's height (bottoms aligned)
     final top = IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: featured != null ? _featuredCard(featured) : _kundliCard(),
-          ),
-          const SizedBox(width: 12),
+          Expanded(child: featured != null ? _featuredCard(featured) : _kundliCard()),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               children: [
                 if (featured != null) ...[
                   _kundliCard(),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Expanded(child: luckyMobile),
                 ] else ...[
                   luckyMobile,
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   horoscope,
                 ],
               ],
@@ -423,19 +440,16 @@ class CustomerHomeView extends StatelessWidget {
         ],
       ),
     );
-    // Design grid: featured spans two rows beside Kundli + Lucky Mobile Number; Horoscope | Add Money below
+    // Featured spans two rows beside Kundli + Lucky Mobile Number; Horoscope | Add Money below
     return Column(
       children: [
         top,
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (featured != null) ...[
-                Expanded(child: horoscope),
-                const SizedBox(width: 12),
-              ],
+              if (featured != null) ...[Expanded(child: horoscope), const SizedBox(width: 10)],
               Expanded(child: addMoney),
             ],
           ),
@@ -447,70 +461,54 @@ class CustomerHomeView extends StatelessWidget {
   Widget _featuredCard(Astrologer a) {
     // Whole card opens the profile; the Call button handles its own tap
     return GestureDetector(
-      onTap: () => onOpenAstrologer(a),
+      onTap: () => w.onOpenAstrologer(a),
       child: Container(
         clipBehavior: Clip.antiAlias,
-        decoration: AD.card(borderColor: AD.brandSoft),
+        decoration: _card(ring: B.red100),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            GestureDetector(
-              onTap: () => onOpenAstrologer(a),
-              child: _photo(a, height: 210),
-            ),
+            _photo(a, height: 152),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      a.displayName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.verified_outlined,
-                          size: 15,
-                          color: AD.primary,
-                        ),
+                        Expanded(child: _nameTick(a, 16)),
                         const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            a.languages.take(2).join(', '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AD.mutedFg,
-                            ),
-                          ),
+                        // rating and experience, right of the username
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.star_rounded, size: 13, color: B.yellow600),
+                              Text(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: B.ink)),
+                            ]),
+                            Text('${a.experienceYears} yrs', style: const TextStyle(fontSize: 10.5, color: B.mute)),
+                          ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
+                    _langRow(a),
+                    const SizedBox(height: 3),
                     Text(
-                      a.skills.take(2).join(' & '),
-                      maxLines: 2,
+                      // one specialty on one line: "Tarot Reading & More" when there are several
+                      _specialty(a),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14),
+                      style: const TextStyle(fontSize: 13, color: B.ink2),
                     ),
-                    const SizedBox(height: 8),
-                    _rate(a.callRate, 22),
+                    const SizedBox(height: 4),
+                    _rate(a.callRate, 18),
                     const Spacer(),
-                    const SizedBox(height: 12),
-                    AstroButton(
-                      'Call',
-                      icon: Icons.call_outlined,
-                      onPressed: () => onCall(a),
-                    ),
+                    const SizedBox(height: 10),
+                    AmButton('Call', small: true, icon: const Icon(Icons.call_outlined), onPressed: () => w.onCall(a)),
                   ],
                 ),
               ),
@@ -521,69 +519,73 @@ class CustomerHomeView extends StatelessWidget {
     );
   }
 
+  /// Free Kundli: title on top, large chart, red button (the bigger card in the right column).
   Widget _kundliCard() {
-    return Container(
-      height: 210,
-      padding: const EdgeInsets.all(12),
-      decoration: AD.card(),
-      child: Column(
-        children: [
-          const Expanded(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: DesignImage('kundli-chart'),
+    return GestureDetector(
+      onTap: () => w.onTool('kundli'),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        decoration: _card(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Free Kundli', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.ink)),
+            const SizedBox(height: 6),
+            const DesignImage('kundli-chart', height: 100), // sized so the right column ≈ the shorter left card
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 40,
+              child: TextButton(
+                onPressed: () => w.onTool('kundli'),
+                style: TextButton.styleFrom(
+                  backgroundColor: B.red,
+                  foregroundColor: Colors.white,
+                  shape: const StadiumBorder(),
+                  textStyle: const TextStyle(fontFamily: B.font, fontWeight: FontWeight.w600, fontSize: 13.5),
+                ),
+                child: const Text('Get now'),
+              ),
             ),
-          ),
-          AstroButton(
-            'free kundli',
-            height: 44,
-            color: AD.primary,
-            onPressed: () => onTool('kundli'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _serviceTile(
-    String title,
-    String sub,
-    String img,
-    VoidCallback onTap,
-  ) {
+  /// Title + subtitle on the left, picture on the right (vertically centred); clipped so it never overflows.
+  Widget _serviceTile(String title, String sub, String img, VoidCallback onTap) {
     return Semantics(
       button: true,
-      label: '${title.replaceAll('\n', ' ')}, $sub',
+      label: '$title, $sub',
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 94),
-          padding: const EdgeInsets.all(14),
-          decoration: AD.card(),
+          constraints: const BoxConstraints(minHeight: 96),
+          clipBehavior: Clip.antiAlias,
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          decoration: _card(),
           child: Row(
             children: [
               Expanded(
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        height: 1.15,
-                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, height: 1.2, color: B.ink),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      sub,
-                      style: const TextStyle(fontSize: 13, color: AD.ink),
-                    ),
+                    const SizedBox(height: 3),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: B.mute)),
                   ],
                 ),
               ),
-              DesignImage(img, width: 46, height: 46),
+              const SizedBox(width: 6),
+              DesignImage(img, width: 48, height: 48),
             ],
           ),
         ),
@@ -591,23 +593,39 @@ class CustomerHomeView extends StatelessWidget {
     );
   }
 
+  // ───────────── Sections ─────────────
+
+  /// Section header: bold title, red "See all" link.
+  Widget _sect(String title, VoidCallback? onSeeAll) => Row(
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.ink))),
+      if (onSeeAll != null)
+        TextButton(
+          onPressed: onSeeAll,
+          style: TextButton.styleFrom(
+            foregroundColor: B.red,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: const Size(0, 36),
+            textStyle: const TextStyle(fontFamily: B.font, fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+          child: const Text('See all'),
+        ),
+    ],
+  );
+
   Widget _astrologerGrid(BuildContext context) {
-    if (loadingAstrologers) {
+    if (w.loadingAstrologers) {
       return const Padding(
         padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator(color: AD.astro)),
+        child: Center(child: CircularProgressIndicator(color: B.red)),
       );
     }
-    final list = astrologers.length > 1
-        ? astrologers.skip(1).take(4).toList()
-        : astrologers;
+    final list = w.astrologers.length > 1 ? w.astrologers.skip(1).take(4).toList() : w.astrologers;
     if (list.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 16),
-        child: Text(
-          'No astrologers online right now',
-          style: TextStyle(color: AD.mutedFg),
-        ),
+        child: Text('No astrologers online right now', style: TextStyle(color: B.mute)),
       );
     }
     return GridView.builder(
@@ -617,9 +635,9 @@ class CustomerHomeView extends StatelessWidget {
       itemCount: list.length,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        mainAxisExtent: 268 * _scale(context),
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        mainAxisExtent: 248 * _scale(context),
       ),
       itemBuilder: (_, i) => _astrologerCard(list[i]),
     );
@@ -627,17 +645,21 @@ class CustomerHomeView extends StatelessWidget {
 
   Widget _astrologerCard(Astrologer a) {
     return GestureDetector(
-      onTap: () => onOpenAstrologer(a),
+      onTap: () => w.onOpenAstrologer(a),
       child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: AD.card(),
+        padding: const EdgeInsets.all(12),
+        decoration: _card(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ClipOval(child: _photo(a, height: 64, width: 64)),
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
+                  child: ClipOval(child: _photo(a, height: 56, width: 56)),
+                ),
                 const Spacer(),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -645,107 +667,69 @@ class CustomerHomeView extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 17,
-                          color: AD.gold,
-                        ),
+                        const Icon(Icons.star_rounded, size: 16, color: B.yellow600),
                         Text(
                           a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                         ),
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AD.astro,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        'EXP ${a.experienceYears}+ Yrs',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AD.white,
-                        ),
-                      ),
-                    ),
+                    AmBadge('${a.experienceYears}+ yrs', tone: AmTone.warn),
                   ],
                 ),
               ],
             ),
             const SizedBox(height: 8),
+            _nameTick(a, 15),
+            const SizedBox(height: 2),
+            _langRow(a),
+            const SizedBox(height: 4),
             Text(
-              a.displayName,
+              _specialty(a),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-                color: AD.astro,
-                height: 1.15,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Row(
-              children: [
-                const Icon(Icons.translate, size: 13, color: AD.mutedFg),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    a.languages.take(2).join(', '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: AD.mutedFg),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              a.skills.take(2).join(', '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14),
+              style: const TextStyle(fontSize: 12.5, color: B.ink2),
             ),
             const Spacer(),
-            _rate(a.callRate, 19),
-            const SizedBox(height: 10),
-            AstroButton(
-              'Call',
-              icon: Icons.call_outlined,
-              height: 40,
-              radius: 10,
-              onPressed: () => onCall(a),
-            ),
+            _rate(a.callRate, 16),
+            const SizedBox(height: 8),
+            AmButton('Call', small: true, icon: const Icon(Icons.call_outlined), onPressed: () => w.onCall(a)),
           ],
         ),
       ),
     );
   }
 
+  /// One specialty on one line: "Tarot Reading & More" when there are several.
+  String _specialty(Astrologer a) => a.skills.isEmpty ? '' : (a.skills.length > 1 ? '${a.skills.first} & More' : a.skills.first);
+
+  /// Username (max 15 chars) on one line; shrinks a little on narrow phones instead of being cut.
+  Widget _nameTick(Astrologer a, double size) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: Text(a.displayName, maxLines: 1,
+        style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: B.ink, height: 1.15)),
+  );
+
+  /// Red verified tick on the left of the languages line (as in the original card).
+  Widget _langRow(Astrologer a) => Row(
+    children: [
+      Icon(a.verificationStatus == VerificationStatus.verified ? Icons.verified_outlined : Icons.translate, size: 14, color: a.verificationStatus == VerificationStatus.verified ? B.red : B.mute),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Text(a.languages.take(2).join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: B.mute)),
+      ),
+    ],
+  );
+
   Widget _rate(double rate, double size) => RichText(
     text: TextSpan(
-      style: TextStyle(
-        color: AD.ink,
-        fontFamily: 'NunitoSans',
-        fontSize: size,
-        fontWeight: FontWeight.w800,
-      ),
+      style: TextStyle(color: B.ink, fontFamily: B.font, fontSize: size, fontWeight: FontWeight.w800),
       children: [
         TextSpan(text: '₹${rate.toStringAsFixed(rate % 1 == 0 ? 0 : 2)}'),
-        TextSpan(
-          text: '/min',
-          style: TextStyle(fontSize: size * 0.6, fontWeight: FontWeight.w600),
-        ),
+        TextSpan(text: '/min', style: TextStyle(fontSize: size * 0.62, fontWeight: FontWeight.w500)),
       ],
     ),
   );
@@ -755,15 +739,11 @@ class CustomerHomeView extends StatelessWidget {
     final fallback = Container(
       height: height,
       width: width,
-      color: AD.muted,
+      color: B.yellow50,
       alignment: Alignment.center,
       child: Text(
         a.displayName.isNotEmpty ? a.displayName[0] : '?',
-        style: TextStyle(
-          fontSize: height / 3,
-          fontWeight: FontWeight.w800,
-          color: AD.astro,
-        ),
+        style: TextStyle(fontSize: height / 3, fontWeight: FontWeight.w800, color: B.warnInk),
       ),
     );
     if (url == null || url.isEmpty) return fallback;
@@ -772,49 +752,38 @@ class CustomerHomeView extends StatelessWidget {
       height: height,
       width: width ?? double.infinity,
       fit: BoxFit.cover,
-      alignment: Alignment.topCenter,
+      alignment: Alignment.topCenter, // faces are near the top
       errorBuilder: (_, _, _) => fallback,
     );
   }
 
   Widget _divider(String text) => Row(
     children: [
-      const Expanded(child: Divider(color: AD.border)),
+      const Expanded(child: Divider(color: B.line)),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text(
-          text,
-          style: const TextStyle(fontSize: 14, color: AD.mutedFg),
-        ),
+        child: Text(text, style: const TextStyle(fontSize: 12.5, color: B.mute)),
       ),
-      const Expanded(child: Divider(color: AD.border)),
+      const Expanded(child: Divider(color: B.line)),
     ],
   );
 
   Widget _quickLinks(BuildContext context) {
     final links = <(String, String, VoidCallback)>[
-      (
-        'Chat now',
-        'free-chat',
-        onChatList,
-      ), // design said "Free chat"; chats are paid, so no free claim
-      ('Astromate Store', 'astromate-store', onStore),
-      ('Kundli Milan', 'kundli-milan-rings', () => onTool('milan')),
-      (
-        'Lucky Number',
-        'lucky-number-phone',
-        () => onTool('lucky'),
-      ), // was Gemstone (same as Store)
-      ('Panchang', 'panchang-kalash', () => onTool('panchang')),
-      ('Lo Sho Grid Calculator', 'lo-sho-grid', () => onTool('loshu')),
+      ('Chat now', 'free-chat', w.onChatList), // design said "Free chat"; chats are paid, so no free claim
+      ('Astromate Store', 'astromate-store', w.onStore),
+      ('Kundli Milan', 'kundli-milan-rings', () => w.onTool('milan')),
+      ('Lucky Number', 'lucky-number-phone', () => w.onTool('lucky')),
+      ('Panchang', 'panchang-kalash', () => w.onTool('panchang')),
+      ('Lo Shu Grid', 'lo-sho-grid', () => w.onTool('loshu')),
     ];
     return GridView.count(
       crossAxisCount: 3,
       padding: EdgeInsets.zero,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 12,
-      mainAxisSpacing: 12,
+      crossAxisSpacing: 8,
+      mainAxisSpacing: 8,
       childAspectRatio: 0.98 / _scale(context),
       children: [
         for (final (label, img, tap) in links)
@@ -822,21 +791,24 @@ class CustomerHomeView extends StatelessWidget {
             onTap: tap,
             child: Container(
               padding: const EdgeInsets.all(10),
-              decoration: AD.card(radius: 16),
+              decoration: _card(),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: DesignImage(img)),
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(color: B.yellow50, borderRadius: BorderRadius.circular(10)),
+                      child: DesignImage(img),
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     label,
-                    textAlign: TextAlign.center,
                     maxLines: 2,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                    ),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.2),
                   ),
                 ],
               ),
@@ -856,12 +828,8 @@ class CustomerHomeView extends StatelessWidget {
 
   /// "Starts @₹599": lowest price in a loaded service list (null while loading / empty).
   String? _startsAt(List<PujaService>? list) {
-    final prices = (list ?? const <PujaService>[])
-        .map((s) => s.price)
-        .where((p) => p > 0);
-    return prices.isEmpty
-        ? null
-        : 'Starts @${rupees(prices.reduce((a, b) => a < b ? a : b))}';
+    final prices = (list ?? const <PujaService>[]).map((s) => s.price).where((p) => p > 0);
+    return prices.isEmpty ? null : 'Starts @${rupees(prices.reduce((a, b) => a < b ? a : b))}';
   }
 
   Widget _promoPair(
@@ -873,7 +841,7 @@ class CustomerHomeView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: _promoCard(context, a.$1, a.$2, a.$3, a.$4, a.$5)),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(child: _promoCard(context, b.$1, b.$2, b.$3, b.$4, b.$5)),
       ],
     ),
@@ -881,7 +849,7 @@ class CustomerHomeView extends StatelessWidget {
 
   Widget _loadingGrid() => const SizedBox(
     height: 120,
-    child: Center(child: CircularProgressIndicator(color: AD.astro)),
+    child: Center(child: CircularProgressIndicator(color: B.red)),
   );
 
   /// मूल्य योजना / पूजा सेवाएं / वेद मंत्र जाप: up to six "Just ₹X" tiles; hidden when the list is empty.
@@ -894,9 +862,9 @@ class CustomerHomeView extends StatelessWidget {
   ) {
     if (list != null && list.isEmpty) return const [];
     return [
-      const SizedBox(height: 36),
-      AstroSectionHeader(title, chip: true, onSeeAll: onSeeAll),
-      const SizedBox(height: 16),
+      const SizedBox(height: 28),
+      _sect(title, onSeeAll),
+      const SizedBox(height: 10),
       if (list == null)
         _loadingGrid()
       else
@@ -909,33 +877,21 @@ class CustomerHomeView extends StatelessWidget {
                 description: s.descriptionEn ?? s.descriptionHi,
                 imageUrl: s.imageUrl,
                 fallbackImage: fallback,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => PujaDetailScreen(service: s),
-                  ),
-                ),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PujaDetailScreen(service: s))),
               ),
           ],
         ),
     ];
   }
 
-  /// ब्लॉग एवं लेख: three latest posts (read time in the bar), arrow opens the blog list.
+  /// ब्लॉग एवं लेख: three latest posts (read time in the bar), See all opens the blog list.
   List<Widget> _blogSection(BuildContext context) {
-    final list = blogs;
+    final list = w.blogs;
     if (list != null && list.isEmpty) return const [];
     return [
-      const SizedBox(height: 36),
-      AstroSectionHeader(
-        'ब्लॉग एवं लेख',
-        chip: true,
-        onSeeAll: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const BlogListScreen()),
-        ),
-      ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 28),
+      _sect('ब्लॉग एवं लेख', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlogListScreen()))),
+      const SizedBox(height: 10),
       if (list == null)
         _loadingGrid()
       else
@@ -948,24 +904,14 @@ class CustomerHomeView extends StatelessWidget {
                 description: p.summaryEn ?? p.summaryHi,
                 imageUrl: p.imageUrl,
                 fallbackImage: 'ved-mantra',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => BlogPostScreen(post: p)),
-                ),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BlogPostScreen(post: p))),
               ),
           ],
         ),
     ];
   }
 
-  Widget _promoCard(
-    BuildContext context,
-    String title,
-    String? badge,
-    String sub,
-    String img,
-    VoidCallback onTap,
-  ) {
+  Widget _promoCard(BuildContext context, String title, String? badge, String sub, String img, VoidCallback onTap) {
     return Semantics(
       button: true,
       label: [title, ?badge, sub.replaceAll('\n', ' ')].join('. '),
@@ -974,34 +920,23 @@ class CustomerHomeView extends StatelessWidget {
         onTap: onTap,
         child: Container(
           // min, not fixed: a wrapped title + badge can grow the card at large text sizes
-          constraints: BoxConstraints(minHeight: 168 * _scale(context)),
+          constraints: BoxConstraints(minHeight: 150 * _scale(context)),
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: AD.white,
-            borderRadius: BorderRadius.circular(AD.radiusCard),
-            boxShadow: AD.shadowCard,
-          ),
+          decoration: _card(),
           child: Stack(
             children: [
               Positioned(
-                right: 8,
+                right: 4,
                 bottom: -24,
                 child: Container(
-                  width: 112,
-                  height: 112,
-                  decoration: const BoxDecoration(
-                    color: AD.muted,
-                    shape: BoxShape.circle,
-                  ),
+                  width: 104,
+                  height: 104,
+                  decoration: const BoxDecoration(color: B.yellow50, shape: BoxShape.circle),
                 ),
               ),
-              Positioned(
-                right: 4,
-                bottom: 0,
-                child: DesignImage(img, height: 96, width: 96),
-              ),
+              Positioned(right: 2, bottom: 0, child: DesignImage(img, height: 84, width: 84)),
               Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1011,44 +946,12 @@ class CustomerHomeView extends StatelessWidget {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: AD.astro,
-                          ),
-                        ),
-                        if (badge != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AD.primary.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              badge,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AD.primary,
-                              ),
-                            ),
-                          ),
+                        Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink)),
+                        if (badge != null) AmBadge(badge, tone: AmTone.danger),
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      sub,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AD.mutedFg,
-                        height: 1.3,
-                      ),
-                    ),
+                    Text(sub, style: const TextStyle(fontSize: 11, color: B.mute, height: 1.3)),
                   ],
                 ),
               ),
@@ -1059,26 +962,8 @@ class CustomerHomeView extends StatelessWidget {
     );
   }
 
-  Widget _arrowPill(VoidCallback onTap) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: 48,
-      height: 32,
-      decoration: BoxDecoration(
-        color: AD.ink,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: const Icon(
-        Icons.arrow_forward,
-        color: AD.white,
-        size: 20,
-        semanticLabel: 'See all',
-      ),
-    ),
-  );
-
   Widget _productGrid(BuildContext context) {
-    final list = products.take(6).toList();
+    final list = w.products.take(6).toList();
     return GridView.builder(
       shrinkWrap: true,
       padding: EdgeInsets.zero,
@@ -1086,55 +971,37 @@ class CustomerHomeView extends StatelessWidget {
       itemCount: list.length,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 20,
-        mainAxisExtent: 214 * _scale(context),
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 16,
+        mainAxisExtent: 206 * _scale(context),
       ),
       itemBuilder: (_, i) {
         final p = list[i];
         final img = p.fixedImageUrl;
         return GestureDetector(
-          onTap: () => onProduct(p),
+          onTap: () => w.onProduct(p),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AspectRatio(
                 aspectRatio: 4 / 5,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    color: AD.muted,
+                    color: B.fill,
                     child: img == null
-                        ? const Icon(
-                            Icons.shopping_bag_outlined,
-                            color: AD.mutedFg,
-                          )
+                        ? const Icon(Icons.shopping_bag_outlined, color: B.mute)
                         : Image.network(
                             img,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                const Icon(Icons.image_not_supported_outlined),
+                            errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported_outlined, color: B.mute),
                           ),
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                p.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                '₹${p.price.toStringAsFixed(0)}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              const SizedBox(height: 6),
+              Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              Text(rupees(p.price), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
             ],
           ),
         );
@@ -1144,25 +1011,18 @@ class CustomerHomeView extends StatelessWidget {
 
   Widget _helpCard() {
     final items = <(String, IconData, VoidCallback)>[
-      ('support', Icons.chat_bubble_outline, onSupport),
-      ('update profile', Icons.person_outline, onProfile),
-      ('wallet', Icons.account_balance_wallet_outlined, onWallet),
+      ('Support', Icons.chat_bubble_outline, w.onSupport),
+      ('Profile', Icons.person_outline, w.onProfile),
+      ('Wallet', Icons.account_balance_wallet_outlined, w.onWallet),
     ];
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AD.white,
-        borderRadius: BorderRadius.circular(AD.radiusCard),
-        boxShadow: AD.shadowCard,
-      ),
+      decoration: _card(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'help and support',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 16),
+          const Text('Help and support', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 14),
           Row(
             children: [
               for (final (label, icon, tap) in items)
@@ -1172,22 +1032,13 @@ class CustomerHomeView extends StatelessWidget {
                     child: Column(
                       children: [
                         Container(
-                          width: 56,
-                          height: 56,
-                          decoration: const BoxDecoration(
-                            color: AD.muted,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(icon, color: AD.astro),
+                          width: 52,
+                          height: 52,
+                          decoration: const BoxDecoration(color: B.yellow50, shape: BoxShape.circle),
+                          child: Icon(icon, color: B.red),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            decoration: TextDecoration.underline,
-                          ),
-                        ),
+                        const SizedBox(height: 6),
+                        Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
                       ],
                     ),
                   ),

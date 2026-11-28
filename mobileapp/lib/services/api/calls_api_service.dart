@@ -22,7 +22,7 @@ class CallsApiService {
         queryParameters: {
           'userId': userId,
           'userType': userType,
-          if (status != null) 'status': status,
+          'status': ?status,
           'limit': limit,
           'page': page,
         },

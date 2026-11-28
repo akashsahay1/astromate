@@ -11,7 +11,7 @@
 .logo { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; }
 .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; margin-bottom: 26px; background: #F7F7FB; border: 1px solid var(--am-line); border-radius: 14px; }
 .roles button { border: 0; background: transparent; border-radius: 10px; padding: 9px; font-size: 13.5px; color: var(--am-mute); cursor: pointer; }
-.roles button.on { background: var(--am-indigo); color: #fff; font-weight: 600; box-shadow: 0 4px 12px rgba(49, 46, 129, .25); }
+.roles button.on { background: var(--am-indigo); color: #fff; font-weight: 600; box-shadow: 0 4px 12px rgba(219, 0, 7, .25); }
 .title { margin: 0 0 4px; font-size: 26px; font-weight: 800; color: var(--am-ink); }
 .sub { margin: 0 0 22px; color: var(--am-mute); }
 .error { margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: var(--am-danger-soft); color: #b91c1c; font-size: 13px; }

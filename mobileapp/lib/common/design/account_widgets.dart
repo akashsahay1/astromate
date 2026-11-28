@@ -1,14 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'brand.dart';
 
 /// Client design "account sheet" pieces (Lovable routes/profile.tsx: .account-sheet / -panel / -option / -primary).
 class AC {
   AC._();
-  static const sheet = Color(0xFFF4F4F9);
+  static const sheet = B.bg;
   static const card = Colors.white;
-  static const ink = Color(0xFF111111);
-  static const mute = Color(0xFF6B6B70);
-  static const line = Color(0xFFE6E6E8);
-  static const accent = Color(0xFF33307E);
+  static const ink = B.ink;
+  static const mute = B.mute;
+  static const line = B.line;
+  static const accent = B.red; // was indigo
 
   static InputDecoration input({String? hint, Widget? suffix, String? prefix}) => InputDecoration(
         hintText: hint,

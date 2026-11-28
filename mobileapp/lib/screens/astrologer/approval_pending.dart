@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../models/enums.dart';
 import '../../models/user.dart' as app_user;
 import '../../services/auth/auth_service.dart';
@@ -33,7 +34,7 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
     if (u != null && u.isAdminVerified && u.isActive) {
       Navigator.pushNamedAndRemoveUntil(context, '/astrologer/dashboard', (r) => false);
     } else if (tell) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Still waiting for approval')));
+      showAmToast(context, 'Still waiting for approval', tone: AmTone.warn);
     }
   }
 
@@ -69,30 +70,14 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
       ('City', [u.city, u.state].where((e) => (e ?? '').isNotEmpty).join(', ')),
       ('Bank', [u.bankName, if (acct.length > 4) '••••${acct.substring(acct.length - 4)}', u.ifscCode].where((e) => (e ?? '').isNotEmpty).join(' · ')),
     ];
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AD.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.8,
-        builder: (_, ctrl) => ListView(controller: ctrl, padding: const EdgeInsets.fromLTRB(20, 20, 20, 32), children: [
-          const Text('My submitted details', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AD.ink)),
-          const SizedBox(height: 4),
-          const Text('Under review — these can\'t be changed until our team responds.', style: TextStyle(color: AD.mutedFg)),
-          const SizedBox(height: 16),
-          for (final (k, v) in rows)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(k, style: const TextStyle(fontSize: 12, color: AD.mutedFg)),
-                const SizedBox(height: 2),
-                Text(v.isEmpty ? '—' : v, style: const TextStyle(fontSize: 15, color: AD.ink)),
-              ]),
-            ),
-        ]),
-      ),
+    showAmSheet(
+      context,
+      title: 'My submitted details',
+      child: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const AmNote('Under review. These can\'t be changed until our team responds.', icon: Icons.schedule),
+        const SizedBox(height: 12),
+        AmGroup(children: [for (final (k, v) in rows) AmRow(title: k, subtitle: v.isEmpty ? '—' : v)]),
+      ]),
     );
   }
 
@@ -107,88 +92,88 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
     final rejected = u?.verificationStatus == VerificationStatus.rejected;
     final complete = u?.isProfileComplete ?? false;
     final approvedButInactive = u != null && u.isAdminVerified && !u.isActive;
-    final (IconData icon, Color color, String title, String text) = approvedButInactive
-        ? (Icons.block, AD.offer, 'Account inactive', 'Your account is not active right now. Please contact support.')
+    final missing = u?.profileMissing ?? const <String>[];
+    final reason = u?.rejectionReason ?? '';
+    final (IconData icon, bool red, String title, String text) = approvedButInactive
+        ? (Icons.block, true, 'Account inactive', 'Your account is not active right now. Please contact support.')
         : rejected
-            ? (Icons.error_outline, AD.offer, 'Changes needed', 'Your profile was not approved yet. Please fix it and it will be reviewed again.')
+            ? (Icons.error_outline, true, 'Changes needed', 'Your profile was not approved yet. Please fix it and it will be reviewed again.')
             : complete
-                ? (Icons.hourglass_top, AD.gold, 'Under review', 'Thank you! Our team is checking your profile. We will email you once you are approved.')
-                : (Icons.assignment_ind_outlined, AD.astro, 'Complete your profile', 'Add your details so our team can review and approve you. You can start consultations after approval.');
+                ? (Icons.schedule, false, 'Under review', 'Thank you. Our team is checking your profile and will email you once you\'re approved.')
+                : (Icons.person_outline, false, 'Complete your profile', 'Add these so our team can review you. You can start consultations after approval.');
+    final underReview = complete && !rejected && !approvedButInactive;
+    final firstName = (u?.name ?? '').trim().split(' ').first;
 
     return Scaffold(
-      backgroundColor: AD.canvas,
+      backgroundColor: B.bg,
       body: SafeArea(
         child: RefreshIndicator(
+          color: B.red,
           onRefresh: _refresh,
-          child: ListView(padding: const EdgeInsets.fromLTRB(20, 28, 20, 24), children: [
-            Text('Hi ${u?.name ?? ''}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AD.ink)),
-            const SizedBox(height: 4),
-            const Text('Astrologer account', style: TextStyle(color: AD.mutedFg)),
-            const SizedBox(height: 20),
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
+            Text(firstName.isEmpty ? 'Namaste' : 'Namaste, $firstName', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.ink)),
+            const SizedBox(height: 2),
+            const Text('Astrologer account', style: TextStyle(fontSize: 13, color: B.mute)),
+            const SizedBox(height: 16),
             Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: AD.white, borderRadius: BorderRadius.circular(AD.radiusCard), border: Border.all(color: AD.border)),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(icon, color: color, size: 40),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: red ? B.red50 : B.yellow, borderRadius: BorderRadius.circular(14)),
+                  child: Icon(icon, color: red ? B.red : B.ink, size: 22),
+                ),
                 const SizedBox(height: 12),
-                Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AD.ink)),
-                const SizedBox(height: 8),
-                Text(text, style: const TextStyle(fontSize: 14, height: 1.4, color: AD.mutedFg)),
-                if (!complete && (u?.profileMissing ?? []).isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  const Text('Still needed:', style: TextStyle(fontWeight: FontWeight.w700, color: AD.ink)),
+                Row(children: [
+                  Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink))),
+                  if (underReview) const AmBadge('1–2 days', tone: AmTone.warn),
+                ]),
+                // Changes needed: the reviewer's note is quoted instead of the generic text
+                if (rejected && reason.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  AmNote('"$reason"', icon: Icons.chat_bubble_outline, tone: AmTone.danger),
+                ] else ...[
                   const SizedBox(height: 6),
-                  for (final m in u!.profileMissing!)
+                  Text(text, style: const TextStyle(fontSize: 13.5, height: 1.4, color: B.mute)),
+                ],
+                if (!complete && missing.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text('STILL NEEDED', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+                  const SizedBox(height: 6),
+                  for (final m in missing)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
+                      padding: const EdgeInsets.only(bottom: 6),
                       child: Row(children: [
-                        const Icon(Icons.radio_button_unchecked, size: 16, color: AD.mutedFg),
+                        const Icon(Icons.close, size: 16, color: B.red),
                         const SizedBox(width: 8),
-                        Expanded(child: Text(m, style: const TextStyle(color: AD.ink))),
+                        Expanded(child: Text(m, style: const TextStyle(fontSize: 13.5, color: B.ink))),
                       ]),
                     ),
                 ],
-                if (rejected && (u?.rejectionReason ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: AD.muted, borderRadius: BorderRadius.circular(12)),
-                    child: Text('Reason: ${u!.rejectionReason}', style: const TextStyle(color: AD.ink)),
-                  ),
-                ],
               ]),
             ),
-            const SizedBox(height: 20),
-            if (!approvedButInactive)
-              SizedBox(
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: complete && !rejected ? _showDetails : _openProfile,
-                  style: ElevatedButton.styleFrom(backgroundColor: AD.astro, foregroundColor: AD.white, elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                  child: Text(complete && !rejected ? 'View my submitted details' : rejected ? 'Fix my profile' : 'Complete profile',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 50,
-              child: OutlinedButton(
-                onPressed: _checking ? null : () => _refresh(tell: true),
-                style: OutlinedButton.styleFrom(foregroundColor: AD.astro, side: const BorderSide(color: AD.border),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                child: _checking
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Check approval status'),
-              ),
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            if (!approvedButInactive) ...[
+              underReview
+                  ? AmButton('View my submitted details', kind: AmButtonKind.dark, icon: const Icon(Icons.visibility_outlined), onPressed: _showDetails)
+                  : AmButton(rejected ? 'Fix my profile' : 'Complete profile', icon: rejected ? const Icon(Icons.edit_outlined) : null, onPressed: _openProfile),
+              const SizedBox(height: 10),
+            ],
+            AmButton('Check approval status',
+                kind: AmButtonKind.outline, icon: const Icon(Icons.refresh), loading: _checking, onPressed: () => _refresh(tell: true)),
+            const SizedBox(height: 16),
             TextButton(
               onPressed: () => launchUrl(Uri.parse('mailto:support@astromate.online')),
-              child: const Text('Need help? support@astromate.online'),
+              style: TextButton.styleFrom(foregroundColor: B.mute),
+              child: const Text('Need help? support@astromate.online', style: TextStyle(fontSize: 13)),
             ),
-            TextButton(onPressed: _logout, child: const Text('Log out', style: TextStyle(color: AD.mutedFg))),
+            TextButton(
+              onPressed: _logout,
+              style: TextButton.styleFrom(foregroundColor: B.mute),
+              child: const Text('Log out', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            ),
           ]),
         ),
       ),

@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'text_styles.dart';
+import '../design/brand.dart';
 
 class AppTheme {
   /// Light theme for customers (red accent)
@@ -12,11 +13,7 @@ class AppTheme {
       );
 
   /// Light theme for astrologers (green accent)
-  static ThemeData get astrologerLightTheme => _buildLightTheme(
-        primary: AppColors.astrologerPrimary,
-        primaryLight: AppColors.astrologerPrimaryLight,
-        primaryDark: AppColors.astrologerPrimaryDark,
-      );
+  static ThemeData get astrologerLightTheme => lightTheme; // one brand theme for every role
 
   /// Build a light theme with custom primary colors
   static ThemeData _buildLightTheme({
@@ -26,7 +23,7 @@ class AppTheme {
   }) {
     return ThemeData(
       useMaterial3: true,
-      fontFamily: 'NunitoSans', // client design font
+      fontFamily: 'Poppins', // brand font (same as the website)
       brightness: Brightness.light,
       
       // Color Scheme
@@ -54,13 +51,16 @@ class AppTheme {
       ),
       
       // App Bar Theme
-      appBarTheme: AppBarTheme(
-        backgroundColor: primary,
-        foregroundColor: AppColors.white,
+      scaffoldBackgroundColor: B.bg,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: B.bg,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: B.ink,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: true,
-        titleTextStyle: AppTextStyles.appBarTitle,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
+        titleTextStyle: TextStyle(fontFamily: B.font, fontSize: 17, fontWeight: FontWeight.w600, color: B.ink),
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
       ),
       
       // Bottom Navigation Bar Theme
@@ -98,10 +98,10 @@ class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: primary,
           foregroundColor: AppColors.white,
-          elevation: 2,
-          shadowColor: primary.withValues(alpha: 0.3),
+          elevation: 0,
+          minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
           textStyle: AppTextStyles.buttonMedium,
@@ -111,10 +111,11 @@ class AppTheme {
       // Outlined Button Theme
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: primary,
-          side: BorderSide(color: primary),
+          foregroundColor: B.ink,
+          side: const BorderSide(color: B.line, width: 1.5),
+          minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
           textStyle: AppTextStyles.buttonMedium,
@@ -136,33 +137,20 @@ class AppTheme {
       // Input Decoration Theme
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.grey50,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.borderLight),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: primary, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.error),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.error, width: 2),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        hintStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.grey500),
-        labelStyle: AppTextStyles.labelMedium.copyWith(color: AppColors.grey700),
-        errorStyle: AppTextStyles.errorText,
+        fillColor: B.surface,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.line)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.line)),
+        disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.fill)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.ink, width: 1.5)),
+        errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.red, width: 1.5)),
+        focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.red, width: 1.5)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        hintStyle: const TextStyle(color: B.faint),
+        labelStyle: const TextStyle(color: B.ink2, fontWeight: FontWeight.w600),
+        floatingLabelBehavior: FloatingLabelBehavior.always, // label sits above, never inside the border text
+        errorStyle: const TextStyle(color: B.red, fontSize: 12),
       ),
-      
+
       // Checkbox Theme
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
@@ -189,18 +177,9 @@ class AppTheme {
 
       // Switch Theme
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return primary;
-          }
-          return AppColors.grey400;
-        }),
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return primary.withValues(alpha: 0.5);
-          }
-          return AppColors.grey300;
-        }),
+        thumbColor: WidgetStateProperty.all(Colors.white),
+        trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? B.success : const Color(0xFFD9D2C8)),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
       ),
 
       // Floating Action Button Theme
@@ -220,8 +199,9 @@ class AppTheme {
       // Dialog Theme
       dialogTheme: DialogThemeData(
         backgroundColor: AppColors.white,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(24),
         ),
         elevation: 8,
         titleTextStyle: AppTextStyles.heading5,
@@ -232,17 +212,18 @@ class AppTheme {
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: AppColors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
         elevation: 8,
+        showDragHandle: true,
       ),
       
       // Snack Bar Theme
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.grey800,
+        backgroundColor: B.ink,
         contentTextStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.white),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
         ),
         behavior: SnackBarBehavior.floating,
       ),

@@ -196,7 +196,10 @@ final _otpRegex = RegExp(r'^\d{6}$');
 
 // Validation utility functions
 bool isValidPhoneNumber(String phone) {
+  // Only spaces and dashes may be stripped; letters or a second '+' make it invalid.
+  if (RegExp(r'[^\d\s\-+]').hasMatch(phone) || phone.contains('++')) return false;
   final cleanPhone = phone.replaceAll(_nonPhoneCharsRegex, '');
+  if (cleanPhone.startsWith('+91')) return RegExp(r'^\+91\d{10}$').hasMatch(cleanPhone);
   return _phoneRegex.hasMatch(cleanPhone);
 }
 
@@ -214,7 +217,9 @@ String formatPhoneNumber(String phone) {
 }
 
 bool isValidEmail(String email) {
-  return _emailRegex.hasMatch(email.trim());
+  final e = email.trim();
+  if (e.contains('..') || e.startsWith('.') || e.contains('.@')) return false;
+  return _emailRegex.hasMatch(e);
 }
 
 bool isValidPassword(String password) {

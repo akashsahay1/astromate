@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -132,7 +132,9 @@ void main() {
         );
 
         expect(find.byType(CircleAvatar), findsOneWidget);
-        expect(find.byType(NetworkImage), findsOneWidget);
+        // NetworkImage is an image provider, not a widget: check the avatar uses it.
+        final avatar = tester.widget<CircleAvatar>(find.byType(CircleAvatar));
+        expect(avatar.backgroundImage, isA<NetworkImage>());
       });
 
       testWidgets('should handle different sizes', (WidgetTester tester) async {
@@ -404,6 +406,7 @@ class AvatarWidget extends StatelessWidget {
     return CircleAvatar(
       radius: size / 2,
       backgroundImage: imageUrl != null ? NetworkImage(imageUrl!) : null,
+      onBackgroundImageError: imageUrl != null ? (_, _) {} : null, // fall back to the coloured circle
       backgroundColor: Colors.blue,
       child: imageUrl == null
           ? Text(

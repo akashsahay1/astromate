@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 // Future API integration
 // import '../../services/api/user_api_service.dart';
 import '../../services/local/local_storage_service.dart';
@@ -73,7 +73,7 @@ class _AstrologerRateManagementScreenState extends State<AstrologerRateManagemen
     } catch (e) {
       debugPrint('Error loading rates: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Failed to load current rates'), backgroundColor: AppColors.error));
+        showAmToast(context, 'Could not load your rates', tone: AmTone.danger);
       }
     }
 
@@ -103,7 +103,7 @@ class _AstrologerRateManagementScreenState extends State<AstrologerRateManagemen
 
       if (rateUpdates.isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No changes to update'), backgroundColor: AppColors.info));
+          showAmToast(context, 'No changes to update', tone: AmTone.neutral);
         }
         setState(() => _isUpdating = false);
         return;
@@ -122,12 +122,12 @@ class _AstrologerRateManagementScreenState extends State<AstrologerRateManagemen
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Rates updated successfully'), backgroundColor: AppColors.success));
+        showAmToast(context, 'Rates updated', tone: AmTone.success);
       }
     } catch (e) {
       debugPrint('Error updating rates: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()), backgroundColor: AppColors.error));
+        showAmToast(context, e.toString(), tone: AmTone.danger);
       }
     }
 
@@ -137,272 +137,98 @@ class _AstrologerRateManagementScreenState extends State<AstrologerRateManagemen
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: const Text('Rate Management'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
+        title: const Text('Rates', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: B.ink)),
+        backgroundColor: B.bg,
+        foregroundColor: B.ink,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         actions: [IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _loadCurrentRates)],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: B.red))
           : Form(
               key: _formKey,
-              child: SingleChildScrollView(
+              child: ListView(
                 padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header info
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.info.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.info.withValues(alpha: 0.3)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.info_outline, color: AppColors.info),
-                              const SizedBox(width: 8),
-                              Text('Rate Management', style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text('Set your consultation rates per minute. Changes will take effect immediately.', style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary)),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    // Rate cards
-                    ..._rates.map((rate) => _buildRateCard(rate)),
-
-                    const SizedBox(height: 24),
-
-                    // Recommendations
-                    _buildRecommendationsCard(),
-
-                    const SizedBox(height: 24),
-
-                    // Update button
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _isUpdating ? null : _updateRates,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: AppColors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: _isUpdating
-                            ? const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(AppColors.white))),
-                                  SizedBox(width: 12),
-                                  Text('Updating Rates...'),
-                                ],
-                              )
-                            : const Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.save), SizedBox(width: 8), Text('Update Rates')]),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Reset button
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        onPressed: _isUpdating ? null : _resetRates,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: const Text('Reset to Current Values'),
-                      ),
-                    ),
-                  ],
-                ),
+                children: [
+                  AmGroup(children: [for (final r in _rates) _buildRateCard(r)]),
+                  const SizedBox(height: 12),
+                  const AmNote('Set your rate per minute for each way of consulting. Allowed: ₹1 to ₹1000 per minute.', icon: Icons.currency_rupee, tone: AmTone.neutral),
+                  const SizedBox(height: 8),
+                  Center(child: TextButton(onPressed: _isUpdating ? null : _resetRates, style: TextButton.styleFrom(foregroundColor: B.mute), child: const Text('Reset to current values'))),
+                ],
               ),
             ),
+      bottomNavigationBar: _isLoading ? null : AmDock(children: [AmButton('Save rates', loading: _isUpdating, onPressed: _updateRates)]),
     );
   }
 
   Widget _buildRateCard(ConsultationRate rate) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [BoxShadow(color: AppColors.black.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
-                child: Icon(rate.icon, color: AppColors.primary, size: 24),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(rate.displayName, style: AppTextStyles.bodyLarge.copyWith(fontWeight: FontWeight.w600)),
-                    Text(rate.description, style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary)),
-                  ],
-                ),
-              ),
-              Switch(
-                value: rate.isEnabled,
-                onChanged: (value) {
-                  setState(() {
-                    rate.isEnabled = value;
-                  });
-                },
-                activeThumbColor: AppColors.primary,
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          // Current rate and input
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Current Rate', style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary)),
-                    const SizedBox(height: 4),
-                    Text(
-                      '₹${rate.currentRate.toStringAsFixed(2)}/min',
-                      style: AppTextStyles.heading5.copyWith(color: AppColors.success, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('New Rate', style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary)),
-                    const SizedBox(height: 4),
-                    TextFormField(
-                      controller: _controllers[rate.type],
-                      enabled: rate.isEnabled,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        hintText: 'Enter rate',
-                        prefixText: '₹',
-                        suffixText: '/min',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      ),
-                      validator: (value) {
-                        if (!rate.isEnabled) return null;
-                        if (value == null || value.isEmpty) {
-                          return 'Rate is required';
-                        }
-                        final rateValue = double.tryParse(value);
-                        if (rateValue == null) {
-                          return 'Invalid rate';
-                        }
-                        if (rateValue < 1) {
-                          return 'Minimum rate is ₹1/min';
-                        }
-                        if (rateValue > 1000) {
-                          return 'Maximum rate is ₹1000/min';
-                        }
-                        return null;
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          // Pending rate info
-          if (rate.pendingRate != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.schedule, color: AppColors.warning, size: 16),
-                  const SizedBox(width: 8),
-                  Text('Pending: ₹${rate.pendingRate!.toStringAsFixed(2)}/min', style: AppTextStyles.bodySmall.copyWith(color: AppColors.warning)),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRecommendationsCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [BoxShadow(color: AppColors.black.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.lightbulb_outline, color: AppColors.warning),
-              const SizedBox(width: 8),
-              Text('Pricing Recommendations', style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _buildRecommendationItem('💬', 'Chat consultations are typically 20-40% lower than voice calls'),
-          _buildRecommendationItem('📞', 'Voice calls offer better connection and usually priced higher than chat'),
-          _buildRecommendationItem('📹', 'Video calls are premium service, price 50-80% higher than voice'),
-          _buildRecommendationItem('⭐', 'Higher ratings justify premium pricing - build your reputation first'),
-          _buildRecommendationItem('📊', 'Monitor competitor rates and adjust accordingly for better bookings'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRecommendationItem(String emoji, String text) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(emoji, style: const TextStyle(fontSize: 16)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(text, style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary)),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 34,
+          height: 34,
+          margin: const EdgeInsets.only(top: 4),
+          decoration: BoxDecoration(color: rate.isEnabled ? B.red50 : B.fill, borderRadius: BorderRadius.circular(10)),
+          child: Icon(rate.icon, size: 18, color: rate.isEnabled ? B.red : B.mute),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(rate.displayName, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              Text(rate.isEnabled ? 'Now ₹${rate.currentRate.toStringAsFixed(0)} per minute' : 'Off', style: const TextStyle(color: B.mute, fontSize: 12)),
+              if (rate.pendingRate != null)
+                Text('Pending: ₹${rate.pendingRate!.toStringAsFixed(2)}/min', style: const TextStyle(color: B.warnInk, fontSize: 12)),
+            ]),
           ),
-        ],
-      ),
+        ),
+        SizedBox(
+          width: 96,
+          child: TextFormField(
+            controller: _controllers[rate.type],
+            enabled: rate.isEnabled,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            cursorColor: B.red,
+            decoration: InputDecoration(
+              isDense: true,
+              prefixText: '₹ ',
+              filled: true,
+              fillColor: rate.isEnabled ? B.surface : B.fill,
+              errorMaxLines: 2,
+              errorStyle: const TextStyle(fontSize: 11, color: B.red),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.line)),
+              disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.fill)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.ink, width: 1.5)),
+              errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.red, width: 1.5)),
+              focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: const BorderSide(color: B.red, width: 1.5)),
+            ),
+            validator: (value) {
+              if (!rate.isEnabled) return null;
+              if (value == null || value.isEmpty) return 'Rate is required';
+              final rateValue = double.tryParse(value);
+              if (rateValue == null) return 'Invalid rate';
+              if (rateValue < 1) return 'Minimum rate is ₹1/min';
+              if (rateValue > 1000) return 'Maximum rate is ₹1000/min';
+              return null;
+            },
+          ),
+        ),
+        const SizedBox(width: 4),
+        Switch(
+          value: rate.isEnabled,
+          onChanged: (value) => setState(() => rate.isEnabled = value),
+          activeThumbColor: Colors.white,
+          activeTrackColor: B.red,
+        ),
+      ]),
     );
   }
 
@@ -410,6 +236,6 @@ class _AstrologerRateManagementScreenState extends State<AstrologerRateManagemen
     for (final rate in _rates) {
       _controllers[rate.type]?.text = rate.currentRate.toStringAsFixed(2);
     }
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Values reset to current rates'), backgroundColor: AppColors.info));
+    showAmToast(context, 'Values reset to current rates', tone: AmTone.neutral);
   }
 }

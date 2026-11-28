@@ -2,7 +2,7 @@ import { Clock, MessageSquare, Star } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { consultationServices as services, serviceSlug } from "@/data/consultationServices";
 import { Badge } from "@/components/ui/badge";
-import { useBookingFlow } from "@/components/BookingFlowProvider";
+import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useT } from "@/hooks/useLang";
 
 

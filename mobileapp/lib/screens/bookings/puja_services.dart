@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
-import '../../common/design/account_widgets.dart';
+import '../../common/design/am_widgets.dart';
 import '../../common/design/astro_design.dart';
+import '../../common/design/brand.dart';
 import '../../common/widgets/google_places_address_field.dart';
 import '../../models/address.dart';
 import '../../models/booking.dart';
@@ -15,36 +16,36 @@ import 'my_bookings.dart';
 
 String rupees(double v) => '₹${NumberFormat.decimalPattern('en_IN').format(v % 1 == 0 ? v.toInt() : v)}';
 
-/// Round white back button + title, as in the account screens.
+/// Round white back button + title.
 class BookingsTopBar extends StatelessWidget {
   final String title;
   final Widget? trailing;
-  const BookingsTopBar(this.title, {super.key, this.trailing});
+  final bool back;
+  const BookingsTopBar(this.title, {super.key, this.trailing, this.back = true});
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
     child: Row(
       children: [
-        Material(
-          color: AC.card,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => Navigator.maybePop(context),
-            child: const SizedBox(
-              width: 40,
-              height: 40,
-              child: Icon(Icons.chevron_left, color: AC.ink, semanticLabel: 'Back'),
+        if (back) ...[
+          Container(
+            decoration: BoxDecoration(color: B.surface, shape: BoxShape.circle, boxShadow: B.sh1),
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.maybePop(context),
+                child: const SizedBox(width: 36, height: 36, child: Icon(Icons.chevron_left, color: B.ink, semanticLabel: 'Back')),
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
+          const SizedBox(width: 10),
+        ] else
+          const SizedBox(width: 4),
         Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AC.ink),
-          ),
+          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: B.ink)),
         ),
         ?trailing,
       ],
@@ -88,12 +89,12 @@ class PriceLine extends StatelessWidget {
     children: [
       Text(
         rupees(s.price),
-        style: TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: AD.astro),
+        style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: B.red),
       ),
       if (s.hasDiscount)
         Text(
           rupees(s.originalPrice),
-          style: TextStyle(fontSize: size * 0.72, color: AD.mutedFg, decoration: TextDecoration.lineThrough),
+          style: TextStyle(fontSize: size * 0.72, color: B.faint, decoration: TextDecoration.lineThrough),
         ),
     ],
   );
@@ -120,27 +121,23 @@ class _PujaServicesScreenState extends State<PujaServicesScreen> {
   Widget build(BuildContext context) {
     final plans = widget.initialType == 'consultation';
     return Scaffold(
-      backgroundColor: AC.sheet,
+      backgroundColor: B.bg,
       body: SafeArea(
         child: Column(
           children: [
             BookingsTopBar(
-              plans ? 'Price Plans' : 'Puja & Mantra',
+              plans ? 'Price plans' : 'Puja & mantra',
               trailing: TextButton.icon(
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBookingsScreen())),
-                icon: const Icon(Icons.event_note, size: 18, color: AD.astro),
-                label: const Text(
-                  'My bookings',
-                  style: TextStyle(color: AD.astro, fontWeight: FontWeight.w700),
-                ),
+                icon: const Icon(Icons.event_note, size: 18, color: B.red),
+                label: const Text('My bookings', style: TextStyle(color: B.red, fontWeight: FontWeight.w600, fontSize: 13)),
               ),
             ),
             if (!plans)
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
-                child: AccountSegments(
-                  options: const ['puja', 'mantra'],
-                  labels: const ['Puja', 'Ved Mantra'],
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: AmSegmented<String>(
+                  options: const [('puja', 'पूजा'), ('mantra', 'मंत्र जाप')],
                   value: _type,
                   onChanged: (v) => setState(() => _type = v),
                 ),
@@ -156,7 +153,7 @@ class _PujaServicesScreenState extends State<PujaServicesScreen> {
                   }
 
                   if (snap.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator(color: AD.astro));
+                    return const Center(child: CircularProgressIndicator(color: B.red));
                   }
                   if (snap.hasError) {
                     return BookingsMessage(
@@ -180,12 +177,12 @@ class _PujaServicesScreenState extends State<PujaServicesScreen> {
                     );
                   }
                   return RefreshIndicator(
-                    color: AD.offer,
+                    color: B.red,
                     onRefresh: refresh,
                     child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                       itemCount: list.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 14),
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (_, i) => _ServiceCard(list[i]),
                     ),
                   );
@@ -210,69 +207,45 @@ class _ServiceCard extends StatelessWidget {
     return Semantics(
       button: true,
       label: '${s.nameEn}, ${rupees(s.price)}',
-      child: GestureDetector(
-        onTap: () => _open(context),
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: AD.card(radius: 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Stack(
-                children: [
-                  ServiceImage(s, height: 150),
-                  if (s.tagEn != null)
-                    Positioned(
-                      left: 10,
-                      top: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(color: AD.white, borderRadius: BorderRadius.circular(12)),
-                        child: Text(
-                          s.tagEn!,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AD.astro),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.nameEn,
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AD.ink),
-                    ),
-                    if (s.nameHi.isNotEmpty && s.nameHi != s.nameEn) Text(s.nameHi, style: const TextStyle(fontSize: 13, color: AD.mutedFg)),
-                    if (s.detailLine != null) ...[
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(s.type == 'mantra' ? Icons.repeat : Icons.schedule, size: 15, color: AD.mutedFg),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(s.detailLine!, style: const TextStyle(fontSize: 13, color: AD.mutedFg)),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(child: PriceLine(s)),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          width: 110,
-                          child: AstroButton('Book now', height: 40, color: AD.primary, onPressed: () => _open(context)),
-                        ),
-                      ],
-                    ),
-                  ],
+      child: Material(
+        color: B.surface,
+        borderRadius: BorderRadius.circular(B.rCard),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(B.rCard),
+          onTap: () => _open(context),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+            child: Row(
+              children: [
+                Container(
+                  width: 66,
+                  height: 66,
+                  decoration: BoxDecoration(color: B.yellow50, borderRadius: BorderRadius.circular(14)),
+                  clipBehavior: Clip.antiAlias,
+                  child: ServiceImage(s, height: 66),
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Flexible(child: Text(s.nameEn, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.ink))),
+                        if (s.tagEn != null) ...[const SizedBox(width: 6), AmBadge(s.tagEn!, tone: AmTone.warn)],
+                      ]),
+                      if (s.detailLine != null)
+                        Text(s.detailLine!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: B.mute))
+                      else if (s.nameHi.isNotEmpty && s.nameHi != s.nameEn)
+                        Text(s.nameHi, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: B.mute)),
+                      const SizedBox(height: 4),
+                      PriceLine(s, size: 14),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: B.faint, size: 20),
+              ],
+            ),
           ),
         ),
       ),
@@ -291,18 +264,14 @@ class BookingsMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     // scrollable so pull-to-refresh parents still work
-    padding: const EdgeInsets.all(32),
+    padding: const EdgeInsets.all(16),
     children: [
-      const SizedBox(height: 40),
-      Icon(icon, size: 48, color: AD.mutedFg),
-      const SizedBox(height: 12),
-      Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 15, color: AD.mutedFg),
+      const SizedBox(height: 24),
+      AmEmpty(
+        icon: icon,
+        title: text,
+        action: AmButton(action, kind: AmButtonKind.outline, small: true, expand: false, onPressed: onAction),
       ),
-      const SizedBox(height: 16),
-      Center(child: AccountPrimaryButton(action, onPressed: onAction)),
     ],
   );
 }
@@ -315,26 +284,31 @@ class PujaDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = service;
     return Scaffold(
-      backgroundColor: AD.white,
+      backgroundColor: B.bg,
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
-            BookingsTopBar(switch (s.type) {
-              'mantra' => 'Ved Mantra Jaap',
-              'consultation' => 'Price Plan',
-              _ => 'Puja',
-            }),
+            BookingsTopBar(s.nameEn),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                 children: [
-                  ClipRRect(borderRadius: BorderRadius.circular(AD.radiusCard), child: ServiceImage(s, height: 220)),
+                  Container(
+                    height: 210,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(26),
+                      gradient: const RadialGradient(colors: [Color(0xFFFFE9A8), B.yellow50], radius: 0.7),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: ServiceImage(s, height: 210),
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     s.nameEn,
-                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AD.astro),
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: B.ink),
                   ),
-                  if (s.nameHi.isNotEmpty && s.nameHi != s.nameEn) Text(s.nameHi, style: const TextStyle(fontSize: 16, color: AD.mutedFg)),
+                  if (s.nameHi.isNotEmpty && s.nameHi != s.nameEn) Text(s.nameHi, style: const TextStyle(fontSize: 15, color: B.mute)),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
@@ -350,42 +324,32 @@ class PujaDetailScreen extends StatelessWidget {
                   PriceLine(s, size: 24),
                   if (s.descriptionEn != null || s.descriptionHi != null) ...[
                     const SizedBox(height: 18),
-                    const Text(
-                      'About',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AD.ink),
-                    ),
+                    const Text('About', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink)),
                     const SizedBox(height: 6),
-                    if (s.descriptionEn != null) Text(s.descriptionEn!, style: const TextStyle(fontSize: 15, height: 1.45, color: AD.ink)),
+                    if (s.descriptionEn != null) Text(s.descriptionEn!, style: const TextStyle(fontSize: 14, height: 1.5, color: B.ink2)),
                     if (s.descriptionHi != null) ...[
                       const SizedBox(height: 8),
-                      Text(s.descriptionHi!, style: const TextStyle(fontSize: 14, height: 1.45, color: AD.mutedFg)),
+                      Text(s.descriptionHi!, style: const TextStyle(fontSize: 14, height: 1.5, color: B.mute)),
                     ],
                   ],
                   const SizedBox(height: 18),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(color: AD.service, borderRadius: BorderRadius.circular(14)),
+                  AmNote(
+                    '',
                     child: Text(
                       s.type == 'consultation'
                           ? 'Pick a date and time. We assign a verified astrologer, who confirms before the session. '
                                 'Paid from your wallet; cancel before the astrologer confirms for a full refund to your wallet.'
                           : 'Pick a date, time and address. We assign a verified pandit, who confirms before the day. '
                                 'Paid from your wallet; cancel before the pandit confirms for a full refund to your wallet.',
-                      style: const TextStyle(fontSize: 13, height: 1.4, color: AD.ink),
+                      style: const TextStyle(fontSize: 13, height: 1.4, color: B.warnInk),
                     ),
                   ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: AstroButton(
-                'Book now · ${rupees(s.price)}',
-                icon: Icons.event_available,
-                height: 52,
-                onPressed: () => showBookingSheet(context, s),
-              ),
-            ),
+            AmDock(children: [
+              AmButton('Book now · ${rupees(s.price)}', icon: const Icon(Icons.event_available), onPressed: () => showBookingSheet(context, s)),
+            ]),
           ],
         ),
       ),
@@ -394,16 +358,16 @@ class PujaDetailScreen extends StatelessWidget {
 
   Widget _chip(IconData icon, String text) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(color: AD.muted, borderRadius: BorderRadius.circular(14)),
+    decoration: BoxDecoration(color: B.fill, borderRadius: BorderRadius.circular(99)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: AD.astro),
+        Icon(icon, size: 15, color: B.ink2),
         const SizedBox(width: 5),
         Flexible(
           child: Text(
             text,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AD.astro),
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: B.ink),
           ),
         ),
       ],
@@ -416,22 +380,19 @@ Future<void> showBookingSheet(BuildContext context, PujaService s) async {
   final booked = await showModalBottomSheet<Booking>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: AC.sheet,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    backgroundColor: B.surface,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(B.rSheet))),
     builder: (_) => _BookingSheet(s),
   );
   if (booked == null || !context.mounted) return;
-  await showDialog<void>(
-    context: context,
-    builder: (c) => AlertDialog(
-      icon: const Icon(Icons.check_circle, color: AD.success, size: 48),
-      title: const Text('Booking confirmed'),
-      content: Text(
-        '${booked.bookingId} · ${booked.serviceName}\n${DateFormat('EEE d MMM, h:mm a').format(booked.scheduledAt)}\n\n'
-        '${rupees(booked.amount)} was paid from your wallet. We will assign ${booked.type == 'consultation' ? 'an astrologer' : 'a pandit'} shortly.',
-      ),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('View my bookings'))],
-    ),
+  await showAmResult(
+    context,
+    success: true,
+    title: 'Booking confirmed',
+    amount: rupees(booked.amount),
+    message: '${booked.bookingId} · ${booked.serviceName}\n${DateFormat('EEE d MMM, h:mm a').format(booked.scheduledAt)}\n'
+        'Paid from your wallet. We will assign ${booked.type == 'consultation' ? 'an astrologer' : 'a pandit'} shortly.',
+    button: 'View my bookings',
   );
   if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBookingsScreen()));
 }
@@ -585,132 +546,117 @@ class _BookingSheetState extends State<_BookingSheet> {
               child: Container(
                 width: 40,
                 height: 4,
-                decoration: BoxDecoration(color: AC.line, borderRadius: BorderRadius.circular(2)),
+                decoration: BoxDecoration(color: B.line, borderRadius: BorderRadius.circular(2)),
               ),
             ),
             const SizedBox(height: 12),
-            Text(
-              'Book ${s.nameEn}',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AD.astro),
-            ),
+            Text('Book ${s.nameEn}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: B.ink)),
             const SizedBox(height: 14),
-            AccountPanel(
+            Row(
               children: [
-                AccountField(
-                  label: 'Date & time',
-                  hint: 'At least 2 hours from now',
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _pickerBox(Icons.calendar_today, _date == null ? 'Date' : DateFormat('EEE, d MMM y').format(_date!), _pickDate),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: _pickerBox(Icons.access_time, _time == null ? 'Time' : _time!.format(context), _pickTime)),
-                    ],
-                  ),
-                ),
-                if (_needsAddress)
-                  AccountField(
-                    label: 'Address',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_saved.isNotEmpty) ...[
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final a in _saved.take(4))
-                                AccountOption(
-                                  '${a.addressTypeDisplayName} · ${a.city}',
-                                  pill: true,
-                                  selected: _address.text == a.fullAddress,
-                                  onTap: () => setState(() => _address.text = a.fullAddress),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                        GooglePlacesAddressField(
-                          addressController: _address,
-                          label: 'Address',
-                          hint: 'House, street, area, city',
-                          maxLines: 2,
-                          onAddressSelected: () => setState(() {}),
-                        ),
-                      ],
-                    ),
-                  ),
-                AccountField(
-                  label: _needsAddress ? 'Notes for the pandit (optional)' : 'Your questions for the astrologer (optional)',
-                  child: TextField(
-                    controller: _notes,
-                    maxLines: 3,
-                    maxLength: 500,
-                    decoration: AC.input(hint: _needsAddress ? 'Family names, gotra, special requests…' : 'What would you like guidance on?'),
-                  ),
-                ),
+                Expanded(child: _pickerBox('Date', Icons.calendar_today_outlined, _date == null ? null : DateFormat('EEE, d MMM').format(_date!), _pickDate)),
+                const SizedBox(width: 10),
+                Expanded(child: _pickerBox('Time', Icons.schedule, _time?.format(context), _pickTime)),
               ],
             ),
-            const SizedBox(height: 14),
-            AccountPanel(
-              children: [
-                _row(s.nameEn, rupees(s.price)),
-                if (s.hasDiscount) _row('You save', '− ${rupees(s.originalPrice - s.price)}', color: AD.success),
-                const Divider(height: 1, color: AC.line),
-                _row('Total', rupees(s.price), bold: true),
-                _row('Wallet balance', balance == null ? '…' : rupees(balance), color: short > 0 ? AD.primary : AD.mutedFg),
-              ],
+            const Padding(
+              padding: EdgeInsets.only(left: 2, top: 6),
+              child: Text('At least 2 hours from now', style: TextStyle(fontSize: 12, color: B.mute)),
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: const TextStyle(color: AD.primary, fontSize: 13, fontWeight: FontWeight.w600),
+            if (_needsAddress) ...[
+              const SizedBox(height: 14),
+              if (_saved.isNotEmpty) ...[
+                AmChips(
+                  options: [for (final a in _saved.take(4)) '${a.addressTypeDisplayName} · ${a.city}'],
+                  selected: {for (final a in _saved.take(4)) if (_address.text == a.fullAddress) '${a.addressTypeDisplayName} · ${a.city}'},
+                  onToggle: (label) => setState(() {
+                    _address.text = _saved.take(4).firstWhere((a) => '${a.addressTypeDisplayName} · ${a.city}' == label).fullAddress;
+                  }),
+                ),
+                const SizedBox(height: 10),
+              ],
+              GooglePlacesAddressField(
+                addressController: _address,
+                label: 'Address',
+                hint: 'House, street, area, city',
+                maxLines: 2,
+                onAddressSelected: () => setState(() {}),
               ),
             ],
-            const SizedBox(height: 16),
-            if (_busy)
-              const Center(child: CircularProgressIndicator(color: AD.astro))
-            else if (balance != null && short > 0)
-              AstroButton(
+            const SizedBox(height: 14),
+            AmField(
+              label: _needsAddress ? 'Notes for the pandit (optional)' : 'Your questions for the astrologer (optional)',
+              controller: _notes,
+              maxLines: 3,
+              maxLength: 500,
+              hint: _needsAddress ? 'Family names, gotra, special requests…' : 'What would you like guidance on?',
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+              child: Column(
+                children: [
+                  _row(s.nameEn, rupees(s.price)),
+                  if (s.hasDiscount) ...[const SizedBox(height: 8), _row('You save', '− ${rupees(s.originalPrice - s.price)}', color: B.success)],
+                  const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1, color: B.line)),
+                  _row('Total', rupees(s.price), bold: true),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (balance != null && short > 0)
+              AmNote('Wallet ${rupees(balance)} · you need ${rupees(short.ceilToDouble())} more', tone: AmTone.danger, icon: Icons.account_balance_wallet_outlined)
+            else
+              AmNote('Wallet ${balance == null ? '…' : rupees(balance)}', tone: AmTone.neutral, icon: Icons.account_balance_wallet_outlined),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: const TextStyle(color: B.red, fontSize: 13, fontWeight: FontWeight.w600)),
+            ],
+            const SizedBox(height: 14),
+            if (balance != null && short > 0)
+              AmButton(
                 'Add ${rupees(short.ceilToDouble())} to wallet',
-                icon: Icons.account_balance_wallet_outlined,
-                height: 52,
-                color: AD.gold,
-                foreground: AD.astro,
-                onPressed: () => _topUp(short),
+                kind: AmButtonKind.cta,
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                onPressed: _busy ? null : () => _topUp(short),
               )
             else
-              AstroButton('Pay ${rupees(s.price)} from wallet', icon: Icons.lock_outline, height: 52, onPressed: balance == null ? null : _submit),
+              AmButton('Pay ${rupees(s.price)} from wallet', icon: const Icon(Icons.lock_outline), loading: _busy, onPressed: balance == null ? null : _submit),
           ],
         ),
       ),
     );
   }
 
-  Widget _pickerBox(IconData icon, String text, VoidCallback onTap) => Material(
-    color: AC.card,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
-      side: const BorderSide(color: AC.line),
-    ),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: AC.accent),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(text, style: const TextStyle(fontSize: 14, color: AC.ink)),
+  Widget _pickerBox(String label, IconData icon, String? text, VoidCallback onTap) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 6),
+        child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
+      ),
+      Material(
+        color: B.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(B.rField), side: const BorderSide(color: B.line)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(B.rField),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 50),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(text ?? 'Select', style: TextStyle(fontSize: 15, fontWeight: text == null ? FontWeight.w400 : FontWeight.w500, color: text == null ? B.faint : B.ink)),
+                ),
+                Icon(icon, size: 18, color: B.faint),
+              ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
+    ],
   );
 
   Widget _row(String a, String b, {bool bold = false, Color? color}) => Row(
@@ -718,12 +664,12 @@ class _BookingSheetState extends State<_BookingSheet> {
       Expanded(
         child: Text(
           a,
-          style: TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: AC.ink),
+          style: TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.w700 : FontWeight.w400, color: bold ? B.ink : B.mute),
         ),
       ),
       Text(
         b,
-        style: TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: color ?? AC.ink),
+        style: TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: color ?? B.ink),
       ),
     ],
   );

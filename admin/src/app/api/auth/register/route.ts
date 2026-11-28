@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ensureUserIdentity } from '@/lib/user-identity';
+import { ensureUserIdentity, isUsernameTaken, validateUsername } from '@/lib/user-identity';
 import { ObjectId } from 'mongodb';
 import { writeFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -282,7 +282,9 @@ export async function POST(request: NextRequest) {
       birth_place,
       // Merch seller fields
       business_name,
-      gst_number
+      gst_number,
+      // Optional chosen username (astrologer/pandit); otherwise one is generated from the name
+      username
     } = sanitizedBody;
 
     // Validate required fields based on auth type
@@ -515,6 +517,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Chosen username (experts only): same rules as the profile edit; a clash is a 409 the app can show next to the field
+    const chosenUsername = isExpert && typeof username === 'string' && username.trim() ? username.trim() : null;
+    if (chosenUsername) {
+      const err = validateUsername(chosenUsername);
+      if (err) return NextResponse.json({ success: false, error: 'INVALID_USERNAME', message: err }, { status: 400 });
+    }
+
     // Hash password if email registration
     let hashedPassword = null;
     if (auth_type === 'email' && password) {
@@ -546,6 +555,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (chosenUsername && await isUsernameTaken(usersCollection, chosenUsername, existingUserId ?? undefined)) {
+      return NextResponse.json({ success: false, error: 'USERNAME_TAKEN', message: 'That username is already taken. Please choose another.' }, { status: 409 });
+    }
+
     const userData: Record<string, unknown> = {
       _id: isUpdatingExisting && existingUserId ? existingUserId : new ObjectId(),
       user_id: isUpdatingExisting && existingUserId ? (existingCustomId || existingUserId.toString()) : generateUserId(),
@@ -558,6 +571,7 @@ export async function POST(request: NextRequest) {
       verification_status: 'unverified',
       is_online: false,
       wallet_balance: 0,
+      ...(chosenUsername && { username: chosenUsername, username_lc: chosenUsername.toLowerCase() }),
       created_at: existingCreatedAt,
       updated_at: now,
       registration_ip: ip,
@@ -712,7 +726,15 @@ export async function POST(request: NextRequest) {
       }
     } else {
       // Create new user
-      result = await usersCollection.insertOne(userData);
+      try {
+        result = await usersCollection.insertOne(userData);
+      } catch (e) {
+        // two sign-ups raced for the same username: the unique username_lc index rejects the second
+        if ((e as { code?: number }).code === 11000 && /username_lc/.test(String((e as Error).message))) {
+          return NextResponse.json({ success: false, error: 'USERNAME_TAKEN', message: 'That username is already taken. Please choose another.' }, { status: 409 });
+        }
+        throw e;
+      }
 
       if (!result.insertedId) {
         return NextResponse.json({

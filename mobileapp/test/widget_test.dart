@@ -1,21 +1,18 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:astromate/main.dart';
+import 'package:astromate/common/themes/app_theme.dart';
+import 'package:astromate/screens/onboarding/onboarding.dart';
 
+// The full app needs Firebase and the service locator, so this smoke test
+// renders the first screen a new user sees, with the real brand theme.
 void main() {
-  testWidgets('App starts with splash screen', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const AstromateApp());
+  testWidgets('Onboarding shows the first slide', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.lightTheme, home: const OnboardingScreen()));
+    await tester.pump();
 
-    // Verify that splash screen is shown
-    expect(find.text('Astromate'), findsOneWidget);
-    expect(find.text('Connect with Verified Astrologers'), findsOneWidget);
+    expect(find.text('Guidance from verified astrologers'), findsOneWidget);
   });
 }

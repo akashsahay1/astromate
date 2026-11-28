@@ -2,10 +2,10 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/brand.dart';
+import '../../common/design/am_widgets.dart';
 import '../../common/constants/dimensions.dart';
 import '../../common/utils/error_handler.dart';
 import '../../models/chat.dart';
@@ -150,12 +150,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to join chat: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to join chat: $e', tone: AmTone.danger);
       }
     }
   }
@@ -198,58 +193,20 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     final totalAmount = data['totalAmount'] ?? 0;
 
     if (mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          backgroundColor: AppColors.white,
-          surfaceTintColor: AppColors.white,
-          title: Text(
-            'Chat Ended',
-            style: AppTextStyles.heading5.copyWith(
-              color: AppColors.textPrimaryLight,
-            ),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'This chat session has ended.',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textPrimaryLight,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Duration: $durationMinutes minutes',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondaryLight,
-                ),
-              ),
-              Text(
-                'Total: ₹$totalAmount',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondaryLight,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context); // Close dialog
-                Navigator.pop(context); // Go back from chat screen
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.white,
-              ),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
+      showAmDialog(
+        context,
+        dismissible: false,
+        icon: Icons.chat_bubble_outline_rounded,
+        title: 'Chat ended',
+        message: 'This chat session has ended.',
+        body: AmGroup(children: [
+          AmRow(title: 'Duration', value: '$durationMinutes min'),
+          AmRow(title: 'Total', value: '₹$totalAmount'),
+        ]),
+      ).then((ok) {
+        // Go back from chat screen
+        if (ok == true && mounted) Navigator.pop(context);
+      });
     }
   }
 
@@ -344,25 +301,13 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
   void _showLowBalanceWarning(int remainingMinutes) {
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('⚠️ Low balance warning: $remainingMinutes minutes remaining'),
-          backgroundColor: AppColors.warning,
-          duration: const Duration(seconds: 5),
-        ),
-      );
+      showAmToast(context, 'Low balance: $remainingMinutes minutes left', tone: AmTone.warn, duration: const Duration(seconds: 5));
     }
   }
 
   void _handleInsufficientBalance() {
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('❌ Insufficient balance. Chat will end shortly.'),
-          backgroundColor: AppColors.error,
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      showAmToast(context, 'Balance too low. The chat will end shortly.', tone: AmTone.danger, duration: const Duration(seconds: 3));
       
       // End chat after a short delay
       Future.delayed(const Duration(seconds: 3), () {
@@ -379,8 +324,8 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     final showBillingInfo = _isAstrologer ? _astrologerTimer != null : _billingService.isSessionActive;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: _buildAppBar(),
+      backgroundColor: B.bg,
+      appBar: _buildAppBar(showBillingInfo),
       body: Column(
         children: [
           if (showBillingInfo) _buildBillingInfo(),
@@ -392,7 +337,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     );
   }
 
-  PreferredSizeWidget _buildAppBar() {
+  PreferredSizeWidget _buildAppBar(bool showBilling) {
     // Show the other person's info (astrologer for customer, customer for astrologer)
     final otherPersonName = _isAstrologer
         ? widget.chatSession.user.name
@@ -403,62 +348,56 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     final isOtherPersonOnline = _isAstrologer
         ? true // Customers are considered online if they're in chat
         : widget.chatSession.astrologer.isOnline;
+    final status = _otherUserTyping ? 'typing…' : (isOtherPersonOnline ? 'Online' : 'Offline');
+    final statusColor = _otherUserTyping || isOtherPersonOnline ? B.success : B.mute;
+    // Running time and cost stay visible in the header
+    final badge = _isAstrologer
+        ? '${_formatElapsedTime()} · ₹${_calculateEarnings().toStringAsFixed(0)}'
+        : '${_billingService.getFormattedElapsedTime()} · ${_billingService.getFormattedTotalBilled()}';
 
     return AppBar(
-      backgroundColor: AppColors.primary,
-      leading: IconButton(tooltip: 'Back', 
-        icon: const Icon(Icons.arrow_back, color: AppColors.white),
+      backgroundColor: B.surface,
+      surfaceTintColor: B.surface,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleSpacing: 0,
+      shape: const Border(bottom: BorderSide(color: B.line)),
+      leading: IconButton(tooltip: 'Back',
+        icon: const Icon(Icons.arrow_back, color: B.ink),
         onPressed: () => Navigator.of(context).pop(),
       ),
       title: Row(
         children: [
           _buildChatPartnerAvatar(otherPersonName, otherPersonImage),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  otherPersonName,
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    color: AppColors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: isOtherPersonOnline
-                            ? AppColors.success
-                            : AppColors.error,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      isOtherPersonOnline ? 'Online' : 'Offline',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.white.withValues(alpha: 0.8),
-                      ),
-                    ),
-                  ],
-                ),
+                Text(otherPersonName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.ink)),
+                Text(status, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: statusColor)),
               ],
             ),
           ),
+          if (showBilling) ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: B.yellow100, borderRadius: BorderRadius.circular(99)),
+              child: Text(badge,
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: B.warnInk, fontFeatures: [FontFeature.tabularFigures()])),
+            ),
+          ],
         ],
       ),
       actions: [
-        IconButton(tooltip: 'Call', 
-          icon: const Icon(Icons.call, color: AppColors.white),
+        IconButton(tooltip: 'Call',
+          icon: const Icon(Icons.call_outlined, color: B.ink, size: 22),
           onPressed: _startCall,
         ),
-        IconButton(tooltip: 'More options', 
-          icon: const Icon(Icons.more_vert, color: AppColors.white),
+        IconButton(tooltip: 'More options',
+          icon: const Icon(Icons.more_vert, color: B.ink),
           onPressed: _showMoreOptions,
         ),
       ],
@@ -469,19 +408,15 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     final fullImageUrl = _getFullImageUrl(imageUrl);
     final hasImage = fullImageUrl.isNotEmpty;
 
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: AppColors.white, width: 2),
-      ),
+    return SizedBox(
+      width: 38,
+      height: 38,
       child: ClipOval(
         child: hasImage
             ? Image.network(
                 fullImageUrl,
-                width: 40,
-                height: 40,
+                width: 38,
+                height: 38,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return _buildFallbackAvatar(name);
@@ -498,27 +433,11 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         : 'U';
 
     return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.white.withValues(alpha: 0.3),
-            AppColors.white.withValues(alpha: 0.1),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        shape: BoxShape.circle,
-      ),
+      width: 38,
+      height: 38,
+      decoration: const BoxDecoration(color: B.yellow100, shape: BoxShape.circle),
       child: Center(
-        child: Text(
-          initials,
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        child: Text(initials, style: const TextStyle(fontSize: 13, color: B.warnInk, fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -551,38 +470,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.chat_bubble_outline,
-              size: 40,
-              color: AppColors.primary.withValues(alpha: 0.6),
-            ),
-          ),
-          const SizedBox(height: Dimensions.spacingLg),
-          Text(
-            'Start Conversation',
-            style: AppTextStyles.bodyLarge.copyWith(
-              color: AppColors.textPrimaryLight,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: Dimensions.spacingSm),
-          Text(
-            'Send a message to ${widget.chatSession.astrologer.displayName}',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondaryLight,
-            ),
-          ),
-        ],
+      child: AmEmpty(
+        icon: Icons.chat_bubble_outline,
+        title: 'Start the conversation',
+        text: 'Send a message to ${widget.chatSession.astrologer.displayName}',
       ),
     );
   }
@@ -609,87 +500,62 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       margin: const EdgeInsets.symmetric(vertical: Dimensions.spacingLg),
       child: Row(
         children: [
-          Expanded(child: Divider(color: AppColors.borderLight)),
+          Expanded(child: Divider(color: B.line)),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             decoration: BoxDecoration(
-              color: AppColors.grey100,
+              color: B.fill,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Text(
               dateText,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textSecondaryLight,
-                fontWeight: FontWeight.w500,
-              ),
+              style: TextStyle(fontSize: 12, color: B.mute, fontWeight: FontWeight.w500),
             ),
           ),
-          Expanded(child: Divider(color: AppColors.borderLight)),
+          Expanded(child: Divider(color: B.line)),
         ],
       ),
     );
   }
 
   Widget _buildMessageBubble(ChatMessage message, bool isFromUser) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        mainAxisAlignment: isFromUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (!isFromUser) ...[
-            _buildSmallAvatar(),
-            const SizedBox(width: 8),
-          ],
-          Flexible(
-            flex: 7,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: isFromUser ? AppColors.primary : AppColors.white,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(16),
-                  topRight: const Radius.circular(16),
-                  bottomLeft: Radius.circular(isFromUser ? 16 : 4),
-                  bottomRight: Radius.circular(isFromUser ? 4 : 16),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.black.withValues(alpha: 0.05),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (message.type == MessageType.system)
-                    _buildSystemMessage(message)
-                  else if (message.type == MessageType.image && message.hasImage)
-                    _buildImageMessage(message, isFromUser)
-                  else
-                    _buildTextMessage(message, isFromUser),
-                  const SizedBox(height: 4),
-                  Text(
-                    message.formattedTime,
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: isFromUser
-                          ? AppColors.white.withValues(alpha: 0.7)
-                          : AppColors.textSecondaryLight,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    final meta = isFromUser ? Colors.white.withValues(alpha: 0.75) : B.mute;
+    return Align(
+      alignment: isFromUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        decoration: BoxDecoration(
+          color: isFromUser ? B.red : B.surface,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: const Radius.circular(16),
+            bottomLeft: Radius.circular(isFromUser ? 16 : 5),
+            bottomRight: Radius.circular(isFromUser ? 5 : 16),
           ),
-          if (isFromUser) ...[
-            const SizedBox(width: 8),
-            _buildMessageStatus(message),
-          ] else
-            const Spacer(flex: 1),
-        ],
+          boxShadow: isFromUser ? null : B.sh1,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: 1,
+              child: message.type == MessageType.system
+                  ? _buildSystemMessage(message)
+                  : message.type == MessageType.image && message.hasImage
+                      ? _buildImageMessage(message, isFromUser)
+                      : _buildTextMessage(message, isFromUser),
+            ),
+            const SizedBox(height: 2),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(message.formattedTime, style: TextStyle(fontSize: 10, color: meta)),
+              if (isFromUser) ...[const SizedBox(width: 4), _buildMessageStatus(message)],
+            ]),
+          ],
+        ),
       ),
     );
   }
@@ -697,10 +563,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   Widget _buildTextMessage(ChatMessage message, bool isFromUser) {
     return Text(
       message.content,
-      style: AppTextStyles.bodyMedium.copyWith(
-        color: isFromUser ? AppColors.white : AppColors.textPrimaryLight,
-        height: 1.4,
-      ),
+      style: TextStyle(fontSize: 14, color: isFromUser ? Colors.white : B.ink, height: 1.4),
     );
   }
 
@@ -723,7 +586,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               return Container(
                 width: 150,
                 height: 150,
-                color: AppColors.grey100,
+                color: B.fill,
                 child: Center(
                   child: CircularProgressIndicator(
                     value: loadingProgress.expectedTotalBytes != null
@@ -740,7 +603,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                 width: 150,
                 height: 100,
                 decoration: BoxDecoration(
-                  color: AppColors.grey100,
+                  color: B.fill,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Column(
@@ -748,15 +611,13 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                   children: [
                     Icon(
                       Icons.broken_image,
-                      color: AppColors.grey400,
+                      color: B.faint,
                       size: 32,
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Image not available',
-                      style: AppTextStyles.caption.copyWith(
-                        color: AppColors.grey400,
-                      ),
+                      style: TextStyle(fontSize: 12, color: B.faint),
                     ),
                   ],
                 ),
@@ -822,79 +683,12 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.info.withValues(alpha: 0.1),
+        color: B.mute.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         message.content,
-        style: AppTextStyles.bodySmall.copyWith(
-          color: AppColors.info,
-          fontStyle: FontStyle.italic,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSmallAvatar() {
-    // Show the chat partner's avatar (the other person)
-    final otherPersonName = _isAstrologer
-        ? widget.chatSession.user.name
-        : widget.chatSession.astrologer.displayName;
-    final otherPersonImage = _isAstrologer
-        ? widget.chatSession.user.profilePicture
-        : widget.chatSession.astrologer.profileImage;
-    final fullImageUrl = _getFullImageUrl(otherPersonImage);
-    final hasImage = fullImageUrl.isNotEmpty;
-
-    return Container(
-      width: 24,
-      height: 24,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: AppColors.borderLight, width: 1),
-      ),
-      child: ClipOval(
-        child: hasImage
-            ? Image.network(
-                fullImageUrl,
-                width: 24,
-                height: 24,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return _buildSmallFallbackAvatar(otherPersonName);
-                },
-              )
-            : _buildSmallFallbackAvatar(otherPersonName),
-      ),
-    );
-  }
-
-  Widget _buildSmallFallbackAvatar(String name) {
-    final initials = name.isNotEmpty ? name[0].toUpperCase() : 'U';
-
-    return Container(
-      width: 24,
-      height: 24,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary.withValues(alpha: 0.7),
-            AppColors.primary,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        shape: BoxShape.circle,
-      ),
-      child: Center(
-        child: Text(
-          initials,
-          style: AppTextStyles.bodySmall.copyWith(
-            color: AppColors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 10,
-          ),
-        ),
+        style: TextStyle(fontSize: 12, color: B.mute, fontStyle: FontStyle.italic),
       ),
     );
   }
@@ -902,34 +696,28 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   Widget _buildMessageStatus(ChatMessage message) {
     return Icon(
       message.isRead ? Icons.done_all : Icons.done,
-      size: 16,
-      color: message.isRead ? AppColors.primary : AppColors.grey400,
+      size: 14,
+      color: Colors.white.withValues(alpha: message.isRead ? 1 : 0.75),
     );
   }
 
   Widget _buildTypingIndicator() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          _buildSmallAvatar(),
-          const SizedBox(width: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.black.withValues(alpha: 0.05),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: _buildTypingDots(),
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: B.surface,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomRight: Radius.circular(16),
+            bottomLeft: Radius.circular(5),
           ),
-        ],
+          boxShadow: B.sh1,
+        ),
+        child: _buildTypingDots(),
       ),
     );
   }
@@ -952,7 +740,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                   width: 8,
                   height: 8,
                   decoration: const BoxDecoration(
-                    color: AppColors.textSecondaryLight,
+                    color: B.mute,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -965,83 +753,60 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildMessageInput() {
+    OutlineInputBorder border(Color c, [double w = 1]) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: BorderSide(color: c, width: w));
     return Container(
-      padding: const EdgeInsets.all(Dimensions.paddingMd),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+      decoration: const BoxDecoration(
+        color: B.surface,
+        border: Border(top: BorderSide(color: B.line)),
       ),
       child: SafeArea(
+        top: false,
         child: Row(
           children: [
             // Attachment button
-            IconButton(tooltip: 'Attach file', 
+            IconButton(tooltip: 'Attach file',
               onPressed: _isUploadingAttachment ? null : _showAttachmentOptions,
               icon: _isUploadingAttachment
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: B.red),
                     )
-                  : Icon(
-                      Icons.attach_file,
-                      color: AppColors.textSecondaryLight,
-                      size: 24,
-                    ),
+                  : const Icon(Icons.attach_file, color: B.mute, size: 22),
             ),
             Expanded(
               child: TextField(
                 controller: _messageController,
                 focusNode: _messageFocusNode,
+                cursorColor: B.red,
+                style: const TextStyle(fontSize: 14.5, color: B.ink),
                 decoration: InputDecoration(
-                  hintText: 'Type a message...',
-                  hintStyle: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondaryLight,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: AppColors.borderLight),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: AppColors.borderLight),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: AppColors.primary),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
+                  hintText: 'Type a message',
+                  hintStyle: const TextStyle(color: B.faint),
+                  isDense: true,
+                  border: border(B.line),
+                  enabledBorder: border(B.line),
+                  focusedBorder: border(B.ink, 1.5),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                   filled: true,
-                  fillColor: AppColors.backgroundLight,
+                  fillColor: B.surface,
                 ),
-                maxLines: null,
+                minLines: 1,
+                maxLines: 4,
                 textCapitalization: TextCapitalization.sentences,
                 onChanged: _onMessageChanged,
                 onSubmitted: (_) => _sendMessage(),
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              decoration: const BoxDecoration(
-                color: AppColors.primary,
-                shape: BoxShape.circle,
-              ),
-              child: IconButton(tooltip: 'Send', 
+            Material(
+              color: B.red,
+              shape: const CircleBorder(),
+              child: IconButton(tooltip: 'Send',
                 onPressed: _sendMessage,
-                icon: const Icon(
-                  Icons.send,
-                  color: AppColors.white,
-                  size: 20,
-                ),
+                icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
               ),
             ),
           ],
@@ -1062,10 +827,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               leading: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
+                  color: B.red.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.camera_alt, color: AppColors.primary),
+                child: Icon(Icons.camera_alt, color: B.red),
               ),
               title: const Text('Camera'),
               subtitle: const Text('Take a photo'),
@@ -1078,10 +843,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               leading: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.success.withValues(alpha: 0.1),
+                  color: B.success.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.photo_library, color: AppColors.success),
+                child: Icon(Icons.photo_library, color: B.success),
               ),
               title: const Text('Gallery'),
               subtitle: const Text('Choose from gallery'),
@@ -1111,12 +876,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     } catch (e) {
       debugPrint('❌ Error picking image: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to pick image: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to pick image: $e', tone: AmTone.danger);
       }
     }
   }
@@ -1142,13 +902,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         await _chatService.sendImageMessage(widget.chatSession.id, imageUrl);
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Image sent successfully'),
-              backgroundColor: AppColors.success,
-              duration: Duration(seconds: 2),
-            ),
-          );
+          showAmToast(context, 'Image sent', tone: AmTone.success, duration: const Duration(seconds: 2));
         }
       } else {
         throw Exception(result['error'] ?? 'Failed to upload image');
@@ -1156,12 +910,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     } catch (e) {
       debugPrint('❌ Error uploading image: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to upload image: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Failed to upload image: $e', tone: AmTone.danger);
       }
     } finally {
       if (mounted) {
@@ -1215,16 +964,12 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   void _startCall() async {
+    var loading = false;
     try {
       // Show loading indicator
       if (mounted) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => const Center(
-            child: CircularProgressIndicator(),
-          ),
-        );
+        showAmLoading(context, 'Starting call…');
+        loading = true;
       }
 
       // Create a NEW call session via CallService instead of reusing chat session ID
@@ -1235,8 +980,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       );
 
       // Dismiss loading indicator
-      if (mounted) {
-        Navigator.of(context).pop();
+      if (mounted && loading) {
+        hideAmLoading(context);
+        loading = false;
       }
 
       // Prepare call data with the NEW call session ID
@@ -1272,8 +1018,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       }
     } catch (e) {
       // Dismiss loading indicator if still showing
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
+      if (mounted && loading) {
+        hideAmLoading(context);
+        loading = false;
       }
 
       debugPrint('Error starting voice call: $e');
@@ -1294,7 +1041,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.call_end, color: AppColors.error),
+              leading: const Icon(Icons.call_end, color: B.red),
               title: const Text('End Chat'),
               onTap: () {
                 Navigator.pop(context);
@@ -1302,7 +1049,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.report, color: AppColors.warning),
+              leading: const Icon(Icons.report, color: B.warnInk),
               title: const Text('Report Issue'),
               onTap: () {
                 Navigator.pop(context);
@@ -1316,166 +1063,54 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildBillingInfo() {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Dimensions.paddingMd,
-        vertical: Dimensions.paddingSm,
-      ),
-      decoration: BoxDecoration(
-        color: _isAstrologer
-            ? AppColors.success.withValues(alpha: 0.1)
-            : AppColors.primary.withValues(alpha: 0.1),
-        border: Border(
-          bottom: BorderSide(
-            color: _isAstrologer
-                ? AppColors.success.withValues(alpha: 0.3)
-                : AppColors.primary.withValues(alpha: 0.3),
-            width: 1,
-          ),
+    // Time + cost live in the header badge; this line carries the rate and balance / partner.
+    final rate = '₹${widget.chatSession.ratePerMinute.toInt()}/min';
+    final text = _isAstrologer
+        ? 'Chat with ${widget.chatSession.user.name} · $rate'
+        : 'Chat started · $rate · Balance ${_walletService.formattedBalance}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 11.5,
+          color: !_isAstrologer && _billingService.isLowBalance ? B.red : B.mute,
+          fontWeight: !_isAstrologer && _billingService.isLowBalance ? FontWeight.w600 : FontWeight.w400,
         ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _isAstrologer
-                    ? 'Earnings: ₹${_calculateEarnings().toStringAsFixed(0)}'
-                    : 'Current Bill: ${_billingService.getFormattedTotalBilled()}',
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: _isAstrologer ? AppColors.success : AppColors.textPrimaryLight,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Text(
-                '₹${widget.chatSession.ratePerMinute.toInt()}/min',
-                style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textSecondaryLight,
-                ),
-              ),
-            ],
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.timer,
-                    size: 16,
-                    color: _isAstrologer ? AppColors.success : AppColors.primary,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    _isAstrologer ? _formatElapsedTime() : _billingService.getFormattedElapsedTime(),
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: _isAstrologer ? AppColors.success : AppColors.textPrimaryLight,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              if (!_isAstrologer)
-                Text(
-                  'Balance: ${_walletService.formattedBalance}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: _billingService.isLowBalance ? AppColors.warning : AppColors.textSecondaryLight,
-                  ),
-                ),
-              if (_isAstrologer)
-                Text(
-                  'with ${widget.chatSession.user.name}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondaryLight,
-                  ),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }
 
-  void _endChat() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.white,
-        surfaceTintColor: AppColors.white,
-        title: Text(
-          'End Chat',
-          style: AppTextStyles.heading5.copyWith(
-            color: AppColors.textPrimaryLight,
-          ),
-        ),
-        content: Text(
-          'Are you sure you want to end this chat session?',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.textPrimaryLight,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.textSecondaryLight),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              // Close dialog first
-              Navigator.pop(dialogContext);
+  void _endChat() async {
+    final ok = await amConfirm(context, title: 'End chat?', message: 'This will end the chat session.', confirm: 'End chat', destructive: true);
+    if (!ok) return;
 
-              // Show loading indicator
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Ending chat session...'),
-                    duration: Duration(seconds: 1),
-                  ),
-                );
-              }
+    // Show loading indicator
+    if (mounted) {
+      showAmToast(context, 'Ending chat…', duration: const Duration(seconds: 1));
+    }
 
-              try {
-                // Stop billing
-                await _billingService.stopBilling();
-                // Stop astrologer timer if running
-                _astrologerTimer?.cancel();
-                // End chat session via socket and wait for it
-                await _chatService.endChatSession(widget.chatSession.id);
+    try {
+      // Stop billing
+      await _billingService.stopBilling();
+      // Stop astrologer timer if running
+      _astrologerTimer?.cancel();
+      // End chat session via socket and wait for it
+      await _chatService.endChatSession(widget.chatSession.id);
 
-                debugPrint('✅ Chat session ended successfully');
+      debugPrint('✅ Chat session ended successfully');
 
-                // Navigate back
-                if (mounted) {
-                  Navigator.of(context).pop();
-                }
-              } catch (e) {
-                debugPrint('❌ Error ending chat: $e');
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to end chat: $e'),
-                      backgroundColor: AppColors.error,
-                    ),
-                  );
-                }
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: AppColors.white,
-            ),
-            child: const Text('End Chat'),
-          ),
-        ],
-      ),
-    );
+      // Navigate back
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      debugPrint('❌ Error ending chat: $e');
+      if (mounted) {
+        showAmToast(context, 'Could not end chat: $e', tone: AmTone.danger);
+      }
+    }
   }
 
   /// Report this chat (App Store / Play requirement for user-to-user messaging). POST /chat/{id}/report.
@@ -1489,52 +1124,32 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     };
     String reason = 'abusive';
     final details = TextEditingController();
-    final send = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
-          child: SafeArea(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Report this chat', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              const Text('Our team reviews every report within 24 hours. The recent messages are shared with the report.',
-                  style: TextStyle(fontSize: 13, color: Colors.black54)),
-              const SizedBox(height: 8),
-              RadioGroup<String>(
-                groupValue: reason,
-                onChanged: (v) => setSheet(() => reason = v ?? reason),
-                child: Column(children: [
-                  for (final e in reasons.entries)
-                    RadioListTile<String>(value: e.key, title: Text(e.value), dense: true, contentPadding: EdgeInsets.zero),
-                ]),
-              ),
-              TextField(
-                controller: details,
-                maxLines: 3,
-                maxLength: 1000,
-                decoration: const InputDecoration(hintText: 'Add details (optional)', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel'))),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(c, true),
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: AppColors.white),
-                    child: const Text('Send report'),
-                  ),
-                ),
-              ]),
+    final send = await showAmSheet<bool>(
+      context,
+      title: 'Report this chat',
+      child: (c) => StatefulBuilder(
+        builder: (c, setSheet) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Our team reviews every report within 24 hours. The recent messages are shared with the report.',
+              style: TextStyle(fontSize: 13, color: B.mute)),
+          const SizedBox(height: 8),
+          RadioGroup<String>(
+            groupValue: reason,
+            onChanged: (v) => setSheet(() => reason = v ?? reason),
+            child: Column(children: [
+              for (final e in reasons.entries)
+                RadioListTile<String>(value: e.key, title: Text(e.value), dense: true, contentPadding: EdgeInsets.zero, activeColor: B.red),
             ]),
           ),
-        ),
+          const SizedBox(height: 4),
+          AmField(label: 'Details (optional)', controller: details, maxLines: 3, maxLength: 1000, hint: 'Tell us what happened'),
+          const SizedBox(height: 12),
+          AmButton('Send report', onPressed: () => Navigator.pop(c, true)),
+          const SizedBox(height: 6),
+          AmButton('Cancel', kind: AmButtonKind.text, onPressed: () => Navigator.pop(c, false)),
+        ]),
       ),
     );
     if (send != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final res = await http.post(
         Uri.parse('${await Config.baseUrl}/chat/${widget.chatSession.id}/report'),
@@ -1542,12 +1157,12 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         body: json.encode({'reason': reason, 'details': details.text.trim()}),
       ).timeout(const Duration(seconds: 15));
       final body = json.decode(res.body);
-      messenger.showSnackBar(SnackBar(
-        content: Text(res.statusCode == 200 ? (body['message'] ?? 'Report sent') : (body['message'] ?? 'Could not send the report')),
-        backgroundColor: res.statusCode == 200 ? AppColors.success : AppColors.error,
-      ));
+      if (!mounted) return;
+      final ok = res.statusCode == 200;
+      showAmToast(context, ok ? (body['message'] ?? 'Report sent') : (body['message'] ?? 'Could not send the report'), tone: ok ? AmTone.success : AmTone.danger);
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Could not send the report. Check your connection and try again.'), backgroundColor: AppColors.error));
+      if (!mounted) return;
+      showAmToast(context, 'Could not send the report. Check your connection and try again.', tone: AmTone.danger);
     }
   }
 }

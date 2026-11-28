@@ -1,18 +1,13 @@
-import { createContext, useContext, useState, ReactNode } from "react";
+import { useState, ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Smartphone } from "lucide-react";
 import type { BookingData } from "@/lib/bookings";
+import { BookingFlowContext } from "@/hooks/useBookingFlow";
 import { useT } from "@/hooks/useLang";
 
 // Consultations, Pooja and Mantra Jaap are booked in the Astromate app (per client: web = account + shop only).
 // Products are bought on the website through the cart instead (src/lib/cart.ts), not through this dialog.
-interface Ctx {
-  startBooking: (data: BookingData) => void;
-}
-
-const BookingFlowContext = createContext<Ctx>({ startBooking: () => {} });
-
 export function BookingFlowProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const [data, setData] = useState<BookingData | null>(null);
@@ -42,5 +37,3 @@ export function BookingFlowProvider({ children }: { children: ReactNode }) {
     </BookingFlowContext.Provider>
   );
 }
-
-export const useBookingFlow = () => useContext(BookingFlowContext);

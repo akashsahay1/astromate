@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
-import '../../common/design/account_widgets.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../models/booking.dart';
 import '../../services/api/bookings_api_service.dart';
 import '../../services/service_locator.dart';
@@ -9,30 +9,23 @@ import '../../services/wallet/wallet_service.dart';
 import '../wallet/wallet.dart';
 import 'puja_services.dart';
 
-/// Status chip colours shared by the customer and pandit booking cards.
+/// Status badge shared by the customer and pandit booking cards.
 class BookingStatusChip extends StatelessWidget {
   final String status;
   final String? label;
   const BookingStatusChip(this.status, {super.key, this.label});
 
-  static Color colorFor(String s) => switch (s) {
-        'pending' => const Color(0xFFB7791F),
-        'assigned' => const Color(0xFF1E6FD9),
-        'confirmed' => AD.astro,
-        'completed' => AD.success,
-        _ => AD.mutedFg, // cancelled
+  static AmTone toneFor(String s) => switch (s) {
+        'pending' => AmTone.warn,
+        'assigned' => AmTone.dark, // was blue
+        'confirmed' || 'completed' => AmTone.success,
+        'cancelled' => AmTone.danger,
+        _ => AmTone.neutral,
       };
 
   @override
-  Widget build(BuildContext context) {
-    final c = colorFor(status);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-      child: Text(label ?? '${status[0].toUpperCase()}${status.substring(1)}',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c)),
-    );
-  }
+  Widget build(BuildContext context) =>
+      AmBadge(label ?? '${status[0].toUpperCase()}${status.substring(1)}', tone: toneFor(status));
 }
 
 final bookingDateFormat = DateFormat('EEE, d MMM y · h:mm a');
@@ -47,36 +40,38 @@ class MyBookingsScreen extends StatefulWidget {
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
   late Future<List<Booking>> _future = BookingsApi.myBookings();
   final Set<String> _busy = {};
+  bool _past = false;
+
+  static bool _isPast(Booking b) => b.status == 'completed' || b.status == 'cancelled';
 
   Future<void> _refresh() async {
     setState(() => _future = BookingsApi.myBookings());
     await _future.catchError((_) => <Booking>[]);
   }
 
-  void _snack(String m, {bool error = false}) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(m), backgroundColor: error ? AD.primary : null));
+  void _snack(String m, {bool error = false, bool ok = false}) {
+    if (mounted) showAmToast(context, m, tone: error ? AmTone.danger : (ok ? AmTone.success : AmTone.neutral));
+  }
 
   Future<void> _cancel(Booking b) async {
     final paid = b.paymentStatus == 'paid';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Cancel ${b.bookingId}?'),
-        content: Text(paid
-            ? '${b.serviceName} will be cancelled and ${rupees(b.amount)} will be refunded to your Astromate wallet straight away.'
-            : '${b.serviceName} will be cancelled. Nothing was charged for it.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep booking')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cancel booking', style: TextStyle(color: AD.primary))),
-        ],
-      ),
+    final ok = await amConfirm(
+      context,
+      title: 'Cancel ${b.bookingId}?',
+      message: paid
+          ? '${b.serviceName} will be cancelled and ${rupees(b.amount)} will be refunded to your Astromate wallet straight away.'
+          : '${b.serviceName} will be cancelled. Nothing was charged for it.',
+      confirm: 'Cancel booking',
+      cancel: 'Keep booking',
+      destructive: true,
+      icon: Icons.event_busy_outlined,
     );
-    if (ok != true) return;
+    if (!ok || !mounted) return;
     setState(() => _busy.add(b.bookingId));
     try {
       final msg = await BookingsApi.cancel(b.bookingId);
       getIt<WalletService>().loadWalletBalance();
-      _snack(msg);
+      _snack(msg, ok: true);
       await _refresh();
     } catch (e) {
       _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
@@ -90,20 +85,18 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     try {
       await BookingsApi.pay(b.bookingId);
       getIt<WalletService>().loadWalletBalance();
-      _snack('${rupees(b.amount)} paid from your wallet');
+      _snack('${rupees(b.amount)} paid from your wallet', ok: true);
       await _refresh();
     } on InsufficientBalance catch (e) {
       if (!mounted) return;
-      final top = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('Not enough balance'),
-          content: Text('$e Add ${rupees(e.shortfall.ceilToDouble())} to your wallet, then tap Pay again.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add money')),
-          ],
-        ),
+      final top = await showAmDialog(
+        context,
+        icon: Icons.account_balance_wallet_outlined,
+        tone: AmTone.warn,
+        title: 'Not enough balance',
+        message: '$e Add ${rupees(e.shortfall.ceilToDouble())} to your wallet, then tap Pay again.',
+        primary: 'Add money',
+        secondary: 'Not now',
       );
       if (top == true && mounted) {
         await Navigator.push(context,
@@ -119,25 +112,33 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AC.sheet,
+      backgroundColor: B.bg,
       body: SafeArea(
         child: Column(children: [
           const BookingsTopBar('My bookings'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: AmSegmented<bool>(options: const [(false, 'Upcoming'), (true, 'Past')], value: _past, onChanged: (v) => setState(() => _past = v)),
+          ),
           Expanded(
             child: RefreshIndicator(
-              color: AD.offer,
+              color: B.red,
               onRefresh: _refresh,
               child: FutureBuilder<List<Booking>>(
                 future: _future,
                 builder: (context, snap) {
                   if (snap.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator(color: AD.astro));
+                    return const Center(child: CircularProgressIndicator(color: B.red));
                   }
                   if (snap.hasError) {
                     return BookingsMessage(
                         icon: Icons.wifi_off, text: snap.error.toString().replaceFirst('Exception: ', ''), action: 'Try again', onAction: _refresh);
                   }
-                  final list = snap.data!;
+                  final all = snap.data!;
+                  final list = all.where((b) => _isPast(b) == _past).toList();
+                  if (all.isNotEmpty && list.isEmpty) {
+                    return BookingsMessage(icon: Icons.event_note, text: _past ? 'No past bookings yet.' : 'No upcoming bookings.', action: 'Refresh', onAction: _refresh);
+                  }
                   if (list.isEmpty) {
                     return BookingsMessage(
                       icon: Icons.event_note,
@@ -148,9 +149,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   }
                   return ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     itemCount: list.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, i) => _card(list[i]),
                   );
                 },
@@ -165,22 +166,20 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Widget _card(Booking b) {
     final busy = _busy.contains(b.bookingId);
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: AD.card(radius: 18),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text(b.bookingId, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AD.mutedFg)),
-          const SizedBox(width: 8),
-          Text('· ${b.typeLabel}', style: const TextStyle(fontSize: 13, color: AD.mutedFg)),
+          Text('${b.bookingId} · ${b.typeLabel}', style: const TextStyle(fontSize: 11.5, color: B.mute, fontFeatures: [FontFeature.tabularFigures()])),
           const Spacer(),
           BookingStatusChip(b.status),
         ]),
-        const SizedBox(height: 8),
-        Text(b.serviceName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AD.ink)),
-        const SizedBox(height: 6),
-        _line(Icons.event, bookingDateFormat.format(b.scheduledAt)),
+        const SizedBox(height: 4),
+        Text(b.serviceName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink)),
+        Text(bookingDateFormat.format(b.scheduledAt), style: const TextStyle(fontSize: 13, color: B.mute)),
         if (b.address != null) _line(Icons.location_on_outlined, b.address!),
-        _line(Icons.self_improvement, '${b.type == 'consultation' ? 'Astrologer' : 'Pandit'}: ${b.assignedName ?? 'being assigned'}'),
+        // username only (assigned_username from the server)
+        _line(Icons.person_outline, b.assignedName ?? (b.type == 'consultation' ? 'Assigning an astrologer' : 'Assigning a pandit')),
         _line(
           Icons.account_balance_wallet_outlined,
           '${rupees(b.amount)} · ${switch (b.paymentStatus) { 'paid' => 'Paid from wallet', 'refunded' => 'Refunded to wallet', _ => 'Not paid yet' }}',
@@ -189,26 +188,12 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         if (b.canPay || b.customerCanCancel) ...[
           const SizedBox(height: 12),
           if (busy)
-            const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2, color: AD.astro)))
+            const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2, color: B.red)))
           else
             Row(children: [
-              if (b.canPay) ...[
-                Expanded(child: AstroButton('Pay ${rupees(b.amount)}', height: 42, onPressed: () => _pay(b))),
-                const SizedBox(width: 10),
-              ],
-              if (b.customerCanCancel)
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _cancel(b),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AD.primary,
-                      side: const BorderSide(color: Color(0xFFEFC9C6)),
-                      minimumSize: const Size.fromHeight(42),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-                ),
+              if (b.customerCanCancel) Expanded(child: AmButton('Cancel', kind: AmButtonKind.danger, small: true, onPressed: () => _cancel(b))),
+              if (b.canPay && b.customerCanCancel) const SizedBox(width: 10),
+              if (b.canPay) Expanded(child: AmButton('Pay ${rupees(b.amount)}', small: true, onPressed: () => _pay(b))),
             ]),
         ],
       ]),
@@ -218,9 +203,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Widget _line(IconData icon, String text) => Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 16, color: AD.mutedFg),
+          Icon(icon, size: 16, color: B.mute),
           const SizedBox(width: 6),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5, color: AD.ink))),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13, color: B.ink2))),
         ]),
       );
 }

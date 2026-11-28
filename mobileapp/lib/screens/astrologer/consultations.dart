@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../common/utils/error_handler.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/auth/auth_service.dart';
@@ -115,8 +115,7 @@ class AstrologerConsultationsScreen extends StatefulWidget {
   State<AstrologerConsultationsScreen> createState() => _AstrologerConsultationsScreenState();
 }
 
-class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsScreen> {
   late final AuthService _authService;
   late final UserApiService _userApiService;
   late ScrollController _scrollController;
@@ -128,7 +127,6 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
 
   bool _isLoading = true;
   bool _isLoadingMore = false;
-  String _searchQuery = '';
   int _currentPage = 1;
   bool _hasMore = true;
   int _currentTabIndex = 0;
@@ -136,22 +134,9 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
     _scrollController = ScrollController();
     _authService = getIt<AuthService>();
     _userApiService = getIt<UserApiService>();
-
-    // Listen to tab changes
-    _tabController.addListener(() {
-      if (_tabController.indexIsChanging) {
-        setState(() {
-          _currentTabIndex = _tabController.index;
-          _currentPage = 1;
-          _hasMore = true;
-        });
-        _loadConsultations();
-      }
-    });
 
     // Listen to scroll for pagination
     _scrollController.addListener(_onScroll);
@@ -161,7 +146,6 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
 
   @override
   void dispose() {
-    _tabController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -298,18 +282,14 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
         .toList();
   }
 
-  void _onSearchChanged(String query) {
+  void _selectFilter(int i) {
+    if (i == _currentTabIndex) return;
     setState(() {
-      _searchQuery = query;
+      _currentTabIndex = i;
       _currentPage = 1;
+      _hasMore = true;
     });
-    
-    // Debounce the API call
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (_searchQuery == query && mounted) {
-        _loadConsultations();
-      }
-    });
+    _loadConsultations();
   }
 
   void _navigateToConsultationDetails(ConsultationItem consultation) {
@@ -327,67 +307,32 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
 
   @override
   Widget build(BuildContext context) {
+    final list = [_allConsultations, _chatConsultations, _audioConsultations, _videoConsultations][_currentTabIndex];
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: const Text('Consultations'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
+        title: const Text('Sessions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20, color: B.ink)),
+        backgroundColor: B.bg,
+        foregroundColor: B.ink,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         automaticallyImplyLeading: false, // This screen is a tab, no back button
         actions: [
-          IconButton(tooltip: 'Refresh', 
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadConsultations,
-          ),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _loadConsultations),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppColors.white,
-          labelColor: AppColors.white,
-          unselectedLabelColor: AppColors.white.withValues(alpha: 0.7),
-          tabs: const [
-            Tab(text: 'All'),
-            Tab(text: 'Chat'),
-            Tab(text: 'Audio'),
-            Tab(text: 'Video'),
-          ],
-        ),
       ),
       body: Column(
         children: [
-          // Search bar
-          Container(
-            padding: const EdgeInsets.all(16),
-            color: AppColors.white,
-            child: TextField(
-              decoration: InputDecoration(
-                hintText: 'Search consultations...',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: AppColors.background,
-              ),
-              onChanged: _onSearchChanged,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: AmSegmented<int>(
+              options: const [(0, 'All'), (1, 'Chat'), (2, 'Voice'), (3, 'Video')],
+              value: _currentTabIndex,
+              onChanged: _selectFilter,
             ),
           ),
-          
-          // Tab content
           Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _buildConsultationsList(_allConsultations),
-                      _buildConsultationsList(_chatConsultations),
-                      _buildConsultationsList(_audioConsultations),
-                      _buildConsultationsList(_videoConsultations),
-                    ],
-                  ),
+            child: _isLoading ? const Center(child: CircularProgressIndicator(color: B.red)) : _buildConsultationsList(list),
           ),
         ],
       ),
@@ -396,295 +341,77 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
 
   Widget _buildConsultationsList(List<ConsultationItem> consultations) {
     if (consultations.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.assignment_outlined,
-              size: 64,
-              color: AppColors.textSecondary,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No consultations found',
-              style: AppTextStyles.bodyLarge.copyWith(
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+      return RefreshIndicator(
+        color: B.red,
+        onRefresh: _loadConsultations,
+        child: ListView(children: const [
+          AmEmpty(icon: Icons.event_note_outlined, title: 'No sessions yet', text: 'Your chats and calls with customers will show here.'),
+        ]),
       );
     }
 
     return RefreshIndicator(
+      color: B.red,
       onRefresh: _loadConsultations,
-      child: ListView.builder(
+      child: ListView(
         controller: _scrollController,
-        padding: const EdgeInsets.all(16),
-        itemCount: consultations.length + (_isLoadingMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == consultations.length) {
-            // Loading indicator at the end
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(16.0),
-                child: CircularProgressIndicator(),
-              ),
-            );
-          }
-          return _buildConsultationCard(consultations[index]);
-        },
-      ),
-    );
-  }
-
-  Widget _buildConsultationCard(ConsultationItem consultation) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _navigateToConsultationDetails(consultation),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                  child: consultation.clientImage.isEmpty
-                      ? Text(
-                          consultation.clientName[0].toUpperCase(),
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        )
-                      : ClipOval(
-                          child: Image.network(
-                            consultation.clientImage,
-                            width: 40,
-                            height: 40,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) {
-                              return Text(consultation.clientName[0].toUpperCase());
-                            },
-                          ),
-                        ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        consultation.clientName,
-                        style: AppTextStyles.bodyLarge.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          _buildTypeChip(consultation.type),
-                          const SizedBox(width: 8),
-                          _buildStatusChip(consultation.status),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  '₹${consultation.amount.toStringAsFixed(0)}',
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    color: AppColors.success,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            
-            const SizedBox(height: 16),
-            
-            // Time and duration
-            Row(
-              children: [
-                Icon(Icons.access_time, size: 16, color: AppColors.textSecondary),
-                const SizedBox(width: 4),
-                Text(
-                  _formatDateTime(consultation.scheduledTime),
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Icon(Icons.timer, size: 16, color: AppColors.textSecondary),
-                const SizedBox(width: 4),
-                Text(
-                  '${consultation.duration.inMinutes} min',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-            
-            if (consultation.notes?.isNotEmpty == true) ...[
-              const SizedBox(height: 12),
-              Text(
-                consultation.notes!,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-            
-            if (consultation.rating != null) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  ...List.generate(5, (index) {
-                    return Icon(
-                      index < consultation.rating!.floor()
-                          ? Icons.star
-                          : Icons.star_border,
-                      color: AppColors.warning,
-                      size: 16,
-                    );
-                  }),
-                  const SizedBox(width: 8),
-                  Text(
-                    consultation.rating!.toStringAsFixed(1),
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              if (consultation.review?.isNotEmpty == true) ...[
-                const SizedBox(height: 8),
-                Text(
-                  consultation.review!,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-              ],
-            ],
-            
-            // Actions
-            if (consultation.status == ConsultationStatus.active) ...[
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () => _joinConsultation(consultation),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: AppColors.white,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(_getTypeIcon(consultation.type)),
-                          const SizedBox(width: 8),
-                          const Text('Join'),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton(
-                    onPressed: () => _endConsultation(consultation),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.error,
-                      side: const BorderSide(color: AppColors.error),
-                    ),
-                    child: const Text('End'),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-      ),
-    );
-  }
-
-  Widget _buildTypeChip(ConsultationType type) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: _getTypeColor(type).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _getTypeColor(type).withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Icon(
-            _getTypeIcon(type),
-            size: 12,
-            color: _getTypeColor(type),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            _getTypeLabel(type),
-            style: AppTextStyles.bodySmall.copyWith(
-              color: _getTypeColor(type),
-              fontSize: 10,
-            ),
-          ),
+          AmGroup(children: [for (final c in consultations) _buildConsultationCard(c)]),
+          if (_isLoadingMore)
+            const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(color: B.red))),
         ],
       ),
     );
   }
 
-  Widget _buildStatusChip(ConsultationStatus status) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: _getStatusColor(status).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _getStatusColor(status).withValues(alpha: 0.3)),
+  Widget _buildConsultationCard(ConsultationItem c) {
+    final tone = switch (c.type) {
+      ConsultationType.voiceCall => AmTone.danger,
+      ConsultationType.chat => AmTone.warn,
+      ConsultationType.videoCall => AmTone.neutral,
+    };
+    final earned = c.status == ConsultationStatus.completed && c.amount > 0;
+    final Widget trailing = earned
+        ? Text('+₹${c.amount.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: B.ink))
+        : c.status == ConsultationStatus.completed
+            ? const Text('—', style: TextStyle(color: B.mute))
+            : AmBadge(_getStatusLabel(c.status), tone: _getStatusTone(c.status));
+    final detail = [
+      _getTypeLabel(c.type),
+      if (c.duration.inMinutes > 0) '${c.duration.inMinutes} min',
+      _formatDateTime(c.scheduledTime),
+      if (c.rating != null) '${c.rating!.toStringAsFixed(1)} ★',
+    ].join(' · ');
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      AmRow(
+        icon: _getTypeIcon(c.type),
+        iconTone: tone,
+        title: c.clientName,
+        subtitle: detail,
+        trailing: trailing,
+        onTap: () => _navigateToConsultationDetails(c),
       ),
-      child: Text(
-        _getStatusLabel(status),
-        style: AppTextStyles.bodySmall.copyWith(
-          color: _getStatusColor(status),
-          fontSize: 10,
+      if (c.status == ConsultationStatus.active)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          child: Row(children: [
+            Expanded(child: AmButton('Join', small: true, icon: Icon(_getTypeIcon(c.type)), onPressed: () => _joinConsultation(c))),
+            const SizedBox(width: 8),
+            Expanded(child: AmButton('End', small: true, kind: AmButtonKind.danger, onPressed: () => _endConsultation(c))),
+          ]),
         ),
-      ),
-    );
-  }
-
-  Color _getTypeColor(ConsultationType type) {
-    switch (type) {
-      case ConsultationType.chat:
-        return AppColors.primary;
-      case ConsultationType.voiceCall:
-        return AppColors.success;
-      case ConsultationType.videoCall:
-        return AppColors.info;
-    }
+    ]);
   }
 
   IconData _getTypeIcon(ConsultationType type) {
     switch (type) {
       case ConsultationType.chat:
-        return Icons.chat;
+        return Icons.chat_bubble_outline;
       case ConsultationType.voiceCall:
-        return Icons.call;
+        return Icons.call_outlined;
       case ConsultationType.videoCall:
-        return Icons.videocam;
+        return Icons.videocam_outlined;
     }
   }
 
@@ -699,18 +426,12 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
     }
   }
 
-  Color _getStatusColor(ConsultationStatus status) {
-    switch (status) {
-      case ConsultationStatus.active:
-        return AppColors.error;
-      case ConsultationStatus.completed:
-        return AppColors.success;
-      case ConsultationStatus.upcoming:
-        return AppColors.warning;
-      case ConsultationStatus.cancelled:
-        return AppColors.textSecondary;
-    }
-  }
+  AmTone _getStatusTone(ConsultationStatus status) => switch (status) {
+        ConsultationStatus.active => AmTone.danger,
+        ConsultationStatus.completed => AmTone.success,
+        ConsultationStatus.upcoming => AmTone.warn,
+        ConsultationStatus.cancelled => AmTone.neutral,
+      };
 
   String _getStatusLabel(ConsultationStatus status) {
     switch (status) {
@@ -775,12 +496,7 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
 
       if (response['success'] == true) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Joining ${_getTypeLabel(consultation.type).toLowerCase()} with ${consultation.clientName}'),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          showAmToast(context, 'Joining ${_getTypeLabel(consultation.type).toLowerCase()} with ${consultation.clientName}', tone: AmTone.success);
         }
         
         // Refresh consultations to show updated status
@@ -801,73 +517,39 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
     }
   }
 
-  void _endConsultation(ConsultationItem consultation) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('End Consultation'),
-        content: Text('Are you sure you want to end the consultation with ${consultation.clientName}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              
-              // Extract context references before async operations
-              final messenger = ScaffoldMessenger.of(context);
-              
-              try {
-                final token = _authService.authToken;
-                if (token == null) {
-                  throw Exception('Authentication token not found');
-                }
+  Future<void> _endConsultation(ConsultationItem consultation) async {
+    final ok = await amConfirm(context,
+        title: 'End consultation?', message: 'This ends the session with ${consultation.clientName}.', confirm: 'End', destructive: true);
+    if (!ok || !mounted) return;
+    try {
+      final token = _authService.authToken;
+      if (token == null) {
+        throw Exception('Authentication token not found');
+      }
 
-                final sessionType = consultation.type == ConsultationType.chat ? 'chat' : 
-                                   consultation.type == ConsultationType.voiceCall ? 'voice_call' : 'video_call';
+      final sessionType = consultation.type == ConsultationType.chat ? 'chat' :
+                         consultation.type == ConsultationType.voiceCall ? 'voice_call' : 'video_call';
 
-                final response = await _userApiService.updateConsultation(
-                  token,
-                  consultationId: consultation.id,
-                  action: 'end',
-                  sessionType: sessionType,
-                );
+      final response = await _userApiService.updateConsultation(
+        token,
+        consultationId: consultation.id,
+        action: 'end',
+        sessionType: sessionType,
+      );
 
-                if (response['success'] == true) {
-                  if (mounted) {
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text('Consultation ended successfully'),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                  }
-                  
-                  // Refresh consultations to show updated status
-                  _currentPage = 1;
-                  _loadConsultations();
-                } else {
-                  throw Exception(response['message'] ?? 'Failed to end consultation');
-                }
-              } catch (e) {
-                final appError = ErrorHandler.handleError(e, context: 'consultation');
-                ErrorHandler.logError(appError);
-                if (mounted && appError.userMessage.isNotEmpty) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text(appError.userMessage),
-                      backgroundColor: AppColors.error,
-                    ),
-                  );
-                }
-              }
-            },
-            child: const Text('End'),
-          ),
-        ],
-      ),
-    );
+      if (response['success'] == true) {
+        if (mounted) showAmToast(context, 'Consultation ended', tone: AmTone.success);
+
+        // Refresh consultations to show updated status
+        _currentPage = 1;
+        _loadConsultations();
+      } else {
+        throw Exception(response['message'] ?? 'Failed to end consultation');
+      }
+    } catch (e) {
+      final appError = ErrorHandler.handleError(e, context: 'consultation');
+      ErrorHandler.logError(appError);
+      if (mounted && appError.userMessage.isNotEmpty) showAmToast(context, appError.userMessage, tone: AmTone.danger);
+    }
   }
 }

@@ -143,7 +143,7 @@ class PaymentConfig {
         'name': customerName,
       },
       'theme': {
-        'color': '#2196F3', // Your app primary color
+        'color': '#DB0007', // brand red (was blue)
       },
       'method': {'netbanking': true, 'card': true, 'wallet': true, 'upi': true},
     };

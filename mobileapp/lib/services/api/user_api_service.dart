@@ -49,10 +49,12 @@ class UserApiService {
     String? bankName,
     String? ifscCode,
     String? panCardImagePath,
+    String? username,
   }) async {
     try {
       final requestData = <String, dynamic>{
         'full_name': name,
+        if (username != null && username.isNotEmpty) 'username': username,
         'email_address': email,
         if (authType != 'google') 'password': password,
         'phone_number': phone.isNotEmpty ? phone : '',
@@ -74,9 +76,9 @@ class UserApiService {
         if (state != null && state.isNotEmpty) 'state': state,
         if (country != null && country.isNotEmpty) 'country': country,
         if (zip != null && zip.isNotEmpty) 'zip': zip,
-        if (callRate != null) 'call_rate': callRate,
-        if (chatRate != null) 'chat_rate': chatRate,
-        if (videoRate != null) 'video_rate': videoRate,
+        'call_rate': ?callRate,
+        'chat_rate': ?chatRate,
+        'video_rate': ?videoRate,
         // Send bank details as a nested object for astrologers
         if ((role == UserRole.astrologer || role == UserRole.pandit) &&
             accountHolderName != null && accountHolderName.isNotEmpty &&
@@ -176,11 +178,11 @@ class UserApiService {
     try {
       final requestData = {
         'email_address': email,
-        if (password != null) 'password': password,
-        if (authType != null) 'auth_type': authType,
-        if (googleAccessToken != null) 'google_access_token': googleAccessToken,
-        if (googlePhotoUrl != null) 'google_photo_url': googlePhotoUrl,
-        if (googleDisplayName != null) 'google_display_name': googleDisplayName,
+        'password': ?password,
+        'auth_type': ?authType,
+        'google_access_token': ?googleAccessToken,
+        'google_photo_url': ?googlePhotoUrl,
+        'google_display_name': ?googleDisplayName,
       };
 
       debugPrint('🔍 Login Request Data:');
@@ -520,9 +522,9 @@ class UserApiService {
     try {
       final requestData = {
         'amount': amount,
-        if (orderId != null) 'order_id': orderId,
+        'order_id': ?orderId,
         'currency': currency ?? 'INR',
-        if (receipt != null) 'receipt': receipt,
+        'receipt': ?receipt,
         'purpose': purpose ?? 'wallet_recharge',
         'order_type': orderType ?? 'wallet',
       };
@@ -900,8 +902,8 @@ class UserApiService {
       final requestData = {
         'consultation_id': consultationId,
         'action': action,
-        if (notes != null) 'notes': notes,
-        if (sessionType != null) 'session_type': sessionType,
+        'notes': ?notes,
+        'session_type': ?sessionType,
       };
 
       final response = await _dio.put(

@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/order.dart';
 import '../../models/address.dart';
 import 'endpoints.dart';
@@ -27,7 +27,7 @@ class OrdersApiService {
         queryParameters: {
           'userId': userId, // This should be custom user_id like 'user_1756540752442_2s0gyae9'
           'userType': userType,
-          if (status != null) 'status': status,
+          'status': ?status,
           'limit': limit,
           'page': page,
         },
@@ -87,7 +87,7 @@ class OrdersApiService {
           'items': items,
           'shipping_address': shippingAddress.toJson(),
           'payment_method': paymentMethod,
-          if (paymentDetails != null) 'payment_details': paymentDetails,
+          'payment_details': ?paymentDetails,
         },
       );
 
@@ -178,12 +178,12 @@ class OrdersApiService {
       final response = await _dio.put(
         ApiEndpoints.orderById(orderId),
         data: {
-          if (status != null) 'status': status,
-          if (trackingNumber != null) 'tracking_number': trackingNumber,
-          if (adminId != null) 'admin_id': adminId,
-          if (razorpayOrderId != null) 'razorpay_order_id': razorpayOrderId,
-          if (paymentId != null) 'payment_id': paymentId,
-          if (paymentStatus != null) 'payment_status': paymentStatus,
+          'status': ?status,
+          'tracking_number': ?trackingNumber,
+          'admin_id': ?adminId,
+          'razorpay_order_id': ?razorpayOrderId,
+          'payment_id': ?paymentId,
+          'payment_status': ?paymentStatus,
         },
       );
 
@@ -224,7 +224,7 @@ class OrdersApiService {
         data: {
           'status': 'cancelled',
           'user_id': userId,
-          if (reason != null) 'cancellation_reason': reason,
+          'cancellation_reason': ?reason,
         },
       );
 

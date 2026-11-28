@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
-import '../../common/design/account_widgets.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../config/config.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
@@ -55,41 +56,85 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final diff = DateTime.now().difference(d);
     if (diff.inMinutes < 1) return 'just now';
     if (diff.inHours < 1) return '${diff.inMinutes} min ago';
-    if (diff.inDays < 1) return '${diff.inHours} h ago';
-    return DateFormat('d MMM, h:mm a').format(d);
+    return DateFormat('h:mm a').format(d);
+  }
+
+  /// Day header: Today / Yesterday / 26 Nov.
+  String _day(dynamic v) {
+    final d = DateTime.tryParse('$v')?.toLocal();
+    if (d == null) return 'Earlier';
+    final days = DateUtils.dateOnly(DateTime.now()).difference(DateUtils.dateOnly(d)).inDays;
+    return days == 0 ? 'Today' : (days == 1 ? 'Yesterday' : DateFormat('d MMM yyyy').format(d));
+  }
+
+  (IconData, AmTone) _icon(Map<String, dynamic> n) {
+    final t = '${n['type'] ?? ''} ${n['title'] ?? ''}'.toLowerCase();
+    if (t.contains('wallet') || t.contains('payment') || t.contains('₹')) return (Icons.account_balance_wallet_outlined, AmTone.success);
+    if (t.contains('call')) return (Icons.call_outlined, AmTone.danger);
+    if (t.contains('chat') || t.contains('message')) return (Icons.chat_bubble_outline, AmTone.danger);
+    if (t.contains('order') || t.contains('ship')) return (Icons.shopping_bag_outlined, AmTone.warn);
+    if (t.contains('booking') || t.contains('puja')) return (Icons.event_note_outlined, AmTone.warn);
+    return (Icons.notifications_none, AmTone.neutral);
   }
 
   @override
   Widget build(BuildContext context) {
-    return AccountScaffold(title: 'Notifications', children: [
-      if (_loading)
-        const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: AC.accent)))
-      else if (_error != null || _items.isEmpty)
-        AccountPanel(children: [
-          const Icon(Icons.notifications_none, size: 48, color: AC.mute),
-          Text(_error ?? 'No notifications yet', textAlign: TextAlign.center, style: const TextStyle(color: AC.mute)),
-          Center(child: AccountPrimaryButton('Refresh', onPressed: _load)),
-        ])
-      else
-        for (final n in _items)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AC.card,
-              border: Border.all(color: n['is_read'] == true ? AC.line : AC.accent.withValues(alpha: 0.4)),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text('${n['title'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AC.ink))),
-                Text(_when(n['created_at']), style: const TextStyle(fontSize: 11, color: AC.mute)),
-              ]),
-              if ('${n['body'] ?? ''}'.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text('${n['body']}', style: const TextStyle(fontSize: 14, color: AC.mute, height: 1.4)),
+    // Grouped by day, newest first (API order kept within a day)
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final n in _items) {
+      groups.putIfAbsent(_day(n['created_at']), () => []).add(n);
+    }
+    return Scaffold(
+      backgroundColor: B.bg,
+      appBar: AppBar(
+        backgroundColor: B.bg,
+        surfaceTintColor: B.bg,
+        foregroundColor: B.ink,
+        elevation: 0,
+        centerTitle: false,
+        title: const Text('Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      ),
+      body: RefreshIndicator(
+        color: B.red,
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            if (_loading)
+              const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: B.red)))
+            else if (_error != null || _items.isEmpty)
+              AmEmpty(
+                icon: Icons.notifications_none,
+                title: _error == null ? 'No notifications yet' : 'Could not load notifications',
+                text: _error == null ? 'Payments, calls and orders will show up here.' : 'Check your connection and try again.',
+                action: AmButton('Refresh', kind: AmButtonKind.outline, expand: false, onPressed: _load),
+              )
+            else
+              for (final e in groups.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+                  child: Text(e.key.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+                ),
+                AmGroup(children: [
+                  for (final n in e.value)
+                    Builder(builder: (_) {
+                      final (icon, tone) = _icon(n);
+                      final body = '${n['body'] ?? ''}';
+                      return AmRow(
+                        icon: icon,
+                        iconTone: tone,
+                        title: '${n['title'] ?? ''}',
+                        subtitle: [if (body.isNotEmpty) body, _when(n['created_at'])].join(' · '),
+                        trailing: n['is_read'] == true
+                            ? const SizedBox.shrink()
+                            : Container(width: 8, height: 8, decoration: const BoxDecoration(color: B.red, shape: BoxShape.circle)),
+                      );
+                    }),
+                ]),
               ],
-            ]),
-          ),
-    ]);
+          ],
+        ),
+      ),
+    );
   }
 }

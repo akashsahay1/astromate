@@ -3,7 +3,7 @@ import { Menu, X, User, LogOut, ChevronDown, ArrowRight, ShoppingCart } from "lu
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { homeFor } from "@/pages/Auth";
+import { homeFor } from "@/lib/auth";
 import { useLang } from "@/hooks/useLang";
 import logoIcon from "@/assets/logo-icon.png";
 import logoText from "@/assets/logo-text.png";

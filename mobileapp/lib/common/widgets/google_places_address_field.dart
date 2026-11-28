@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:http/http.dart' as http;
-import '../themes/app_colors.dart';
-import '../themes/text_styles.dart';
+import '../design/brand.dart';
 import '../../config/config.dart';
 
 /// Reusable Google Places Address Field with autocomplete
@@ -146,9 +145,11 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     } catch (e) {
       debugPrint('📍 Error searching places: $e');
     } finally {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _isLoading = false;
       });
+      }
     }
   }
 
@@ -174,17 +175,16 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
           targetAnchor: Alignment.bottomLeft,
           followerAnchor: Alignment.topLeft,
           child: Material(
-            elevation: 4,
-            borderRadius: BorderRadius.circular(12),
-            color: AppColors.white,
+            color: Colors.transparent,
             child: Container(
               constraints: const BoxConstraints(maxHeight: 180),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.borderLight),
+                color: B.surface,
+                borderRadius: BorderRadius.circular(B.rField),
+                boxShadow: B.sh1,
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(B.rField),
                 child: ListView.builder(
                   padding: EdgeInsets.zero,
                   shrinkWrap: true,
@@ -197,21 +197,15 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
                     return InkWell(
                       onTap: () => _selectPrediction(prediction),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                         decoration: BoxDecoration(
-                          border: index < _predictions.length - 1
-                              ? Border(
-                                  bottom: BorderSide(
-                                    color: AppColors.borderLight.withValues(alpha: 0.5),
-                                  ),
-                                )
-                              : null,
+                          border: index < _predictions.length - 1 ? const Border(bottom: BorderSide(color: B.line)) : null,
                         ),
                         child: Row(
                           children: [
                             const Icon(
                               Icons.location_on_outlined,
-                              color: AppColors.primary,
+                              color: B.mute,
                               size: 20,
                             ),
                             const SizedBox(width: 12),
@@ -221,10 +215,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
                                 children: [
                                   Text(
                                     mainText,
-                                    style: AppTextStyles.bodyMedium.copyWith(
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.textPrimaryLight,
-                                    ),
+                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.ink),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -232,9 +223,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
                                     const SizedBox(height: 2),
                                     Text(
                                       secondaryText,
-                                      style: AppTextStyles.bodySmall.copyWith(
-                                        color: AppColors.textSecondaryLight,
-                                      ),
+                                      style: const TextStyle(fontSize: 12, color: B.mute),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -348,65 +337,59 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     debugPrint('📍 Auto-filled address: City=$city, State=$state, Country=$country, ZIP=$zip');
   }
 
+  static OutlineInputBorder _border(Color c, [double w = 1.5]) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: BorderSide(color: c, width: w));
+
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
+    final field = CompositedTransformTarget(
       link: _layerLink,
       child: TextFormField(
-          scrollPadding: const EdgeInsets.only(bottom: 220), // keep the suggestion list above the keyboard
+        scrollPadding: const EdgeInsets.only(bottom: 220), // keep the suggestion list above the keyboard
         controller: widget.addressController,
         focusNode: _focusNode,
         enabled: widget.enabled,
         maxLines: widget.maxLines,
         validator: widget.validator,
-        style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textPrimaryLight),
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: widget.enabled ? B.ink : B.mute),
+        cursorColor: B.red,
         decoration: InputDecoration(
-          labelText: widget.label,
+          isDense: true,
           hintText: widget.hint,
-          labelStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondaryLight),
-          hintStyle: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.textSecondaryLight,
-          ),
-          prefixIcon: const Icon(
-            Icons.location_on_outlined,
-            color: AppColors.primary,
-            size: 20,
-          ),
+          hintStyle: const TextStyle(color: B.faint, fontWeight: FontWeight.w400),
+          errorMaxLines: 3,
+          errorStyle: const TextStyle(fontSize: 12, color: B.red, fontWeight: FontWeight.w500),
+          prefixIcon: const Icon(Icons.location_on_outlined, color: B.mute, size: 20),
           suffixIcon: _isLoading
               ? const Padding(
                   padding: EdgeInsets.all(12.0),
                   child: SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: B.red),
                   ),
                 )
               : null,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.grey300, width: 0.5),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.grey300, width: 0.5),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.grey300, width: 0.5),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.grey300, width: 0.5),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.grey300, width: 0.5),
-          ),
+          border: _border(B.line, 1),
+          enabledBorder: _border(B.line, 1),
+          disabledBorder: _border(B.fill, 1),
+          focusedBorder: _border(B.ink),
+          errorBorder: _border(B.red),
+          focusedErrorBorder: _border(B.red),
           filled: true,
-          fillColor: widget.enabled ? AppColors.white : AppColors.grey50,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          fillColor: widget.enabled ? B.surface : B.fill,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         ),
       ),
     );
+    // Most callers draw their own label above and pass ''; otherwise draw it AmField-style.
+    if (widget.label.isEmpty) return field;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 6),
+        child: Text(widget.label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
+      ),
+      field,
+    ]);
   }
 }

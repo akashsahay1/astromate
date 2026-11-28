@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../common/utils/error_handler.dart';
 import '../../models/transaction.dart';
 import '../../services/auth/auth_service.dart';
@@ -22,6 +22,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   List<Transaction> _transactions = [];
   bool _isLoading = true;
   bool _hasMore = true;
+  TransactionType? _filter; // null = all
   int _page = 1;
   final int _limit = 20;
 
@@ -136,424 +137,165 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     }
   }
 
-  String _formatDateTime(DateTime dateTime) {
-    try {
-      // Convert UTC to local timezone (IST)
-      final localDateTime = dateTime.toLocal();
-      final now = DateTime.now();
-      final difference = now.difference(localDateTime);
-
-      if (difference.inDays > 0) {
-        return '${difference.inDays}d ago';
-      } else if (difference.inHours > 0) {
-        return '${difference.inHours}h ago';
-      } else if (difference.inMinutes > 0) {
-        return '${difference.inMinutes}m ago';
-      } else {
-        return 'Just now';
-      }
-    } catch (e) {
-      return 'Unknown';
+  @override
+  Widget build(BuildContext context) {
+    final shown = _filter == null ? _transactions : _transactions.where((t) => t.type == _filter).toList();
+    // Group by month, keeping the server's newest-first order.
+    final groups = <String, List<Transaction>>{};
+    for (final t in shown) {
+      groups.putIfAbsent(txMonth(t.createdAt), () => []).add(t);
     }
-  }
-
-  Widget _buildTransactionCard(Transaction transaction) {
-    final isCredit = transaction.type == TransactionType.credit;
-
-    // Determine status color and icon
-    Color statusColor;
-    IconData statusIcon;
-    switch (transaction.status) {
-      case TransactionStatus.completed:
-        statusColor = AppColors.success;
-        statusIcon = Icons.check_circle;
-        break;
-      case TransactionStatus.pending:
-        statusColor = Colors.orange;
-        statusIcon = Icons.pending;
-        break;
-      case TransactionStatus.failed:
-        statusColor = AppColors.error;
-        statusIcon = Icons.cancel;
-        break;
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+    return Scaffold(
+      backgroundColor: B.bg,
+      appBar: AppBar(
+        backgroundColor: B.bg,
+        surfaceTintColor: B.bg,
+        foregroundColor: B.ink,
+        elevation: 0,
+        centerTitle: true,
+        title: const Text('Transactions', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: B.ink)),
+        actions: [IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _loadTransactions)],
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: ListTile(
-          onTap: () => _showTransactionDetails(transaction),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 8,
-          ),
-          leading: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isCredit
-                  ? AppColors.success.withValues(alpha: 0.1)
-                  : AppColors.error.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              isCredit ? Icons.add : Icons.remove,
-              color: isCredit ? AppColors.success : AppColors.error,
-              size: 18,
-            ),
-          ),
-          title: Text(
-            transaction.description,
-            style: AppTextStyles.bodyMedium.copyWith(
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            _formatDateTime(transaction.createdAt),
-            style: AppTextStyles.bodySmall.copyWith(
-              color: AppColors.textSecondary,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: statusColor.withValues(alpha: 0.3),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(statusIcon, color: statusColor, size: 12),
-                    const SizedBox(width: 4),
-                    Text(
-                      transaction.status.name.toUpperCase(),
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: statusColor,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '₹${transaction.amount.toStringAsFixed(2)}',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: isCredit ? AppColors.success : AppColors.error,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _formatFullDateTime(DateTime date) {
-    // Convert UTC to local timezone (IST)
-    final localDate = date.toLocal();
-
-    final day = localDate.day.toString().padLeft(2, '0');
-    final month = localDate.month.toString().padLeft(2, '0');
-    final year = localDate.year;
-    final hour = localDate.hour.toString().padLeft(2, '0');
-    final minute = localDate.minute.toString().padLeft(2, '0');
-    final second = localDate.second.toString().padLeft(2, '0');
-
-    return '$day/$month/$year at $hour:$minute:$second';
-  }
-
-  void _showTransactionDetails(Transaction transaction) {
-    final isCredit = transaction.type == TransactionType.credit;
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
+      body: RefreshIndicator(
+        color: B.red,
+        onRefresh: _loadTransactions,
+        child: ListView(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isCredit
-                    ? AppColors.success.withValues(alpha: 0.1)
-                    : AppColors.error.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                isCredit ? Icons.add : Icons.remove,
-                color: isCredit ? AppColors.success : AppColors.error,
-                size: 24,
-              ),
+            AmSegmented<TransactionType?>(
+              options: const [(null, 'All'), (TransactionType.credit, 'Added'), (TransactionType.debit, 'Spent')],
+              value: _filter,
+              onChanged: (v) => setState(() => _filter = v),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Transaction Details',
-                    style: AppTextStyles.heading5.copyWith(
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    isCredit ? 'Money Added' : 'Money Deducted',
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Divider(),
-              const SizedBox(height: 16),
-
-              // Amount
-              _buildDetailRow(
-                'Amount',
-                '₹${transaction.amount.toStringAsFixed(2)}',
-                valueColor: isCredit ? AppColors.success : AppColors.error,
-                isBold: true,
-              ),
-
-              const SizedBox(height: 16),
-
-              // Description
-              _buildDetailRow('Description', transaction.description),
-
-              const SizedBox(height: 16),
-
-              // Transaction Type
-              _buildDetailRow(
-                'Type',
-                isCredit ? 'Credit' : 'Debit',
-                valueColor: isCredit ? AppColors.success : AppColors.error,
-              ),
-
-              const SizedBox(height: 16),
-
-              // Status
-              _buildDetailRow(
-                'Status',
-                transaction.status.name.toUpperCase(),
-                valueColor: transaction.status == TransactionStatus.completed
-                    ? AppColors.success
-                    : transaction.status == TransactionStatus.pending
-                    ? AppColors.warning
-                    : AppColors.error,
-              ),
-
-              const SizedBox(height: 16),
-
-              // Date & Time
-              _buildDetailRow(
-                'Date & Time',
-                _formatFullDateTime(transaction.createdAt),
-              ),
-
-              if (transaction.paymentMethod != null) ...[
-                const SizedBox(height: 16),
-                _buildDetailRow(
-                  'Payment Method',
-                  transaction.paymentMethod!.toUpperCase(),
-                ),
+            const SizedBox(height: 14),
+            if (_isLoading && _transactions.isEmpty)
+              const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator(color: B.red)))
+            else if (shown.isEmpty)
+              const AmEmpty(icon: Icons.receipt_long, title: 'No transactions yet', text: 'Money you add or spend will show up here.')
+            else
+              for (final e in groups.entries) ...[
+                AmGroup(header: e.key, children: [for (final t in e.value) TxRow(t, onTap: () => showTxDetails(context, t))]),
+                const SizedBox(height: 14),
               ],
-
-              if (transaction.paymentId != null) ...[
-                const SizedBox(height: 16),
-                _buildDetailRow(
-                  'Transaction ID',
-                  transaction.paymentId!,
-                  isMonospace: true,
-                ),
-              ],
-
-              const SizedBox(height: 16),
-
-              // Reference ID (internal)
-              _buildDetailRow(
-                'Reference ID',
-                transaction.id,
-                isMonospace: true,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Close',
-              style: AppTextStyles.button.copyWith(color: AppColors.primary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailRow(
-    String label,
-    String value, {
-    Color? valueColor,
-    bool isBold = false,
-    bool isMonospace = false,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 120,
-          child: Text(
-            label,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            value,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: valueColor ?? AppColors.textPrimary,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.w500,
-              fontFamily: isMonospace ? 'monospace' : null,
-            ),
-            textAlign: TextAlign.right,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.receipt_long,
-              size: 64,
-              color: AppColors.textSecondaryLight,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No Transactions Found',
-              style: AppTextStyles.heading5.copyWith(
-                color: AppColors.textSecondaryLight,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Your transaction history will appear here once you make your first payment.',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: AppColors.textSecondaryLight,
-              ),
-            ),
+            if (_isLoading && _transactions.isNotEmpty)
+              const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(color: B.red))),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildLoadingIndicator() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: const Center(child: CircularProgressIndicator()),
-    );
-  }
+const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+String txMonth(DateTime d) {
+  final l = d.toLocal();
+  return '${_months[l.month - 1]} ${l.year}';
+}
+
+/// "28 Nov, 11:42 am"
+String txDate(DateTime d) {
+  final l = d.toLocal();
+  final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+  return '${l.day} ${_months[l.month - 1].substring(0, 3)}, $h:${l.minute.toString().padLeft(2, '0')} ${l.hour < 12 ? 'am' : 'pm'}';
+}
+
+String _money(double v) => v.toStringAsFixed(v % 1 == 0 ? 0 : 2);
+
+IconData _txIcon(Transaction t) {
+  final d = t.description.toLowerCase();
+  if (t.type == TransactionType.credit) return d.contains('refund') ? Icons.refresh : Icons.add;
+  if (d.contains('video')) return Icons.videocam_outlined;
+  if (d.contains('chat')) return Icons.chat_bubble_outline;
+  if (d.contains('call')) return Icons.call_outlined;
+  if (d.contains('order')) return Icons.shopping_bag_outlined;
+  if (d.contains('puja') || d.contains('jaap') || d.contains('booking')) return Icons.local_florist_outlined;
+  return Icons.remove;
+}
+
+/// One wallet transaction: credits in green, debits in ink. Shared by the wallet and history screens.
+class TxRow extends StatelessWidget {
+  final Transaction t;
+  final VoidCallback? onTap;
+  const TxRow(this.t, {super.key, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        elevation: 0,
-        title: Text(
-          'Transaction History',
-          style: AppTextStyles.heading5.copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        actions: [
-          IconButton(tooltip: 'Refresh', 
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: _loadTransactions,
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _loadTransactions,
-        child: _isLoading && _transactions.isEmpty
-            ? _buildLoadingIndicator()
-            : _transactions.isEmpty
-            ? _buildEmptyState()
-            : ListView.builder(
-                controller: _scrollController,
-                padding: const EdgeInsets.all(16),
-                itemCount: _transactions.length + (_hasMore ? 1 : 0),
-                itemBuilder: (context, index) {
-                  if (index == _transactions.length) {
-                    // Loading indicator at bottom
-                    return _isLoading
-                        ? const Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Center(child: CircularProgressIndicator()),
-                          )
-                        : const SizedBox.shrink();
-                  }
-
-                  return _buildTransactionCard(_transactions[index]);
-                },
-              ),
-      ),
+    final credit = t.type == TransactionType.credit;
+    return AmRow(
+      icon: _txIcon(t),
+      iconTone: credit ? AmTone.success : AmTone.danger,
+      title: t.description,
+      subtitle: txDate(t.createdAt),
+      onTap: onTap,
+      trailing: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text('${credit ? '+' : '−'}₹${_money(t.amount)}',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: credit ? B.success : B.ink)),
+        if (t.status == TransactionStatus.pending) const AmBadge('Pending', tone: AmTone.warn),
+        if (t.status == TransactionStatus.failed) const AmBadge('Failed', tone: AmTone.danger),
+      ]),
     );
   }
+}
+
+/// Receipt-style details sheet.
+void showTxDetails(BuildContext context, Transaction t) {
+  final credit = t.type == TransactionType.credit;
+  final l = t.createdAt.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final rows = <(String, String)>[
+    ('Description', t.description),
+    ('Type', credit ? 'Credit' : 'Debit'),
+    ('Status', switch (t.status) { TransactionStatus.completed => 'Completed', TransactionStatus.pending => 'Pending', TransactionStatus.failed => 'Failed' }),
+    ('Date & time', '${two(l.day)}/${two(l.month)}/${l.year} at ${two(l.hour)}:${two(l.minute)}:${two(l.second)}'),
+    if (t.paymentMethod != null) ('Payment method', t.paymentMethod!.toUpperCase()),
+    if (t.paymentId != null) ('Transaction ID', t.paymentId!),
+    ('Reference ID', t.id),
+  ];
+  showAmSheet(context, title: credit ? 'Money added' : 'Money spent', child: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('${credit ? '+' : '−'}₹${t.amount.toStringAsFixed(2)}',
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: credit ? B.success : B.ink)),
+        const SizedBox(height: 12),
+        AmKv(rows: rows),
+        const SizedBox(height: 16),
+        AmButton('Close', kind: AmButtonKind.outline, onPressed: () => Navigator.pop(ctx)),
+      ]));
+}
+
+/// Ticket card of label/value rows with dashed-look separators.
+class AmKv extends StatelessWidget {
+  final List<(String, String)> rows;
+  final (String, String)? total;
+  const AmKv({super.key, required this.rows, this.total});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+        child: Column(children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: B.line),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(rows[i].$1, style: const TextStyle(color: B.mute, fontSize: 13)),
+                const SizedBox(width: 12),
+                Expanded(child: SelectableText(rows[i].$2, textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: B.ink))),
+              ]),
+            ),
+          ],
+          if (total != null) ...[
+            const Divider(height: 1, color: B.line),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Text(total!.$1, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                const Spacer(),
+                Text(total!.$2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              ]),
+            ),
+          ],
+        ]),
+      );
 }

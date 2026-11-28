@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/design/account_widgets.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../common/utils/validation_patterns.dart';
 import '../../config/config.dart';
 import '../../services/auth/auth_service.dart';
@@ -39,11 +40,11 @@ class _EditBusinessInfoScreenState extends State<EditBusinessInfoScreen> {
       await _auth.updateUserProfile({'business_name': _name.text.trim(), 'gst_number': _gst.text.trim().toUpperCase()});
       await _auth.refreshCurrentUser();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Business details saved')));
+      showAmToast(context, 'Business details saved');
       Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ValidationPatterns.extractExceptionMessage(e.toString()) ?? 'Could not save. Please try again.')));
+        showAmToast(context, ValidationPatterns.extractExceptionMessage(e.toString()) ?? 'Could not save. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -52,44 +53,43 @@ class _EditBusinessInfoScreenState extends State<EditBusinessInfoScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Form(
-      key: _form,
-      child: AccountScaffold(title: 'Business info', children: [
-        AccountPanel(children: [
-          AccountField(
-            label: 'Business / shop name',
-            hint: 'Shown to customers on your products',
-            child: TextFormField(
-              controller: _name,
-              enabled: !_locked,
-              textCapitalization: TextCapitalization.words,
-              maxLength: 120,
-              decoration: AC.input(hint: 'e.g. Shree Ganesh Handicrafts'),
-              validator: (v) => (v ?? '').trim().length < 2 ? 'Enter your business name' : null,
-            ),
+    return Scaffold(
+      backgroundColor: B.bg,
+      appBar: AppBar(title: const Text('Business details')),
+      bottomNavigationBar: _locked ? null : AmDock(children: [AmButton('Save', loading: _busy, onPressed: _save)]),
+      body: Form(
+        key: _form,
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+          AmField(
+            label: 'Shop or business name',
+            controller: _name,
+            locked: _locked,
+            hint: 'e.g. Shree Ganesh Handicrafts',
+            helper: 'Shown to customers on your products',
+            textCapitalization: TextCapitalization.words,
+            maxLength: 120,
+            validator: (v) => (v ?? '').trim().length < 2 ? 'Enter your business name' : null,
           ),
-          AccountField(
+          const SizedBox(height: 14),
+          AmField(
             label: 'GST number (optional)',
-            hint: 'Leave empty if your business is not GST registered',
-            child: TextFormField(
-              controller: _gst,
-              enabled: !_locked,
-              textCapitalization: TextCapitalization.characters,
-              inputFormatters: [LengthLimitingTextInputFormatter(15)],
-              decoration: AC.input(hint: '15-character GSTIN'),
-              validator: (v) {
-                final g = (v ?? '').trim().toUpperCase();
-                return g.isEmpty || _gstPattern.hasMatch(g) ? null : 'Enter a valid 15-character GSTIN';
-              },
-            ),
+            controller: _gst,
+            locked: _locked,
+            hint: '15-character GSTIN',
+            helper: 'Shown on customer invoices. Leave empty if you are not GST registered.',
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: [LengthLimitingTextInputFormatter(15)],
+            validator: (v) {
+              final g = (v ?? '').trim().toUpperCase();
+              return g.isEmpty || _gstPattern.hasMatch(g) ? null : 'Enter a valid 15-character GSTIN';
+            },
           ),
-          if (_locked)
-            Text('Your seller account is approved. To change these details, email ${Config.supportEmail}.',
-                style: const TextStyle(fontSize: 13, color: AC.mute))
-          else
-            AccountPrimaryButton('Save', busy: _busy, onPressed: _save),
+          const SizedBox(height: 16),
+          _locked
+              ? AmNote('Your seller account is approved. To change these details, email ${Config.supportEmail}.', icon: Icons.lock_outline, tone: AmTone.neutral)
+              : const AmNote('Changes go to our team for review.', icon: Icons.schedule),
         ]),
-      ]),
+      ),
     );
   }
 }

@@ -43,6 +43,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'HOMEPAGE',
     items: [
+      { title: 'Home Banners', icon: '🖼', href: '/content/home-banners' },
       { title: 'Home Steps', icon: '🪜', href: '/content/home-steps' },
       { title: 'Testimonials', icon: '💬', href: '/content/testimonials' },
       { title: 'Mano Ya Na Mano', icon: '🪔', href: '/content/mano-ya-na-mano' },

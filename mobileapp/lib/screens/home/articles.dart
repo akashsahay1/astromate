@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../../common/design/account_widgets.dart';
 import '../../common/design/astro_design.dart';
@@ -62,13 +62,14 @@ class _ContentListState<T> extends State<_ContentList<T>> {
                     );
                   }
                   final list = snap.data!;
-                  if (list.isEmpty)
+                  if (list.isEmpty) {
                     return BookingsMessage(
                       icon: Icons.menu_book_outlined,
                       text: widget.emptyText,
                       action: 'Refresh',
                       onAction: _refresh,
                     );
+                  }
                   return ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),

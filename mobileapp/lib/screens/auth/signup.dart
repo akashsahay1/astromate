@@ -1,10 +1,10 @@
 import 'email_auth.dart';
-import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'phone_code.dart';
 import 'package:flutter/services.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
+import 'auth_kit.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import '../../common/utils/error_handler.dart';
@@ -22,17 +22,14 @@ class AstrologerSignupScreen extends StatefulWidget {
       _AstrologerSignupScreenState();
 }
 
-class _AstrologerSignupScreenState
-    extends State<AstrologerSignupScreen> with TickerProviderStateMixin {
+class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _usernameKey = GlobalKey<UsernameFieldState>();
 
   late final AuthService _authService;
-
-  // Animation controllers
-  late AnimationController _fadeController;
-  late Animation<double> _fadeAnimation;
 
   // State
   bool _isLoading = false;
@@ -41,29 +38,13 @@ class _AstrologerSignupScreenState
   void initState() {
     super.initState();
     _authService = getIt<AuthService>();
-    _initializeAnimations();
-  }
-
-  void _initializeAnimations() {
-    _fadeController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _fadeAnimation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(
-      parent: _fadeController,
-      curve: Curves.easeOut,
-    ));
-    _fadeController.forward();
   }
 
   @override
   void dispose() {
-    _fadeController.dispose();
     _nameController.dispose();
     _phoneController.dispose();
+    _usernameController.dispose();
     super.dispose();
   }
 
@@ -71,6 +52,25 @@ class _AstrologerSignupScreenState
   bool get _isMerch => widget.role == 'merch';
   String get _home => _isMerch ? '/seller/home' : _isPandit ? '/pandit/home' : '/astrologer/dashboard';
   bool _isRole(app_user.User u) => _isMerch ? u.isMerch : _isPandit ? u.isPandit : u.isAstrologer;
+
+  /// Astrologers and pandits pick a public username; sellers don't have one.
+  bool get _wantsUsername => !_isMerch;
+  String? get _username => _wantsUsername ? _usernameController.text.trim() : null;
+
+  /// Phone sign-up: name, username and number must be valid. (Google/Apple skip this; an invalid username is just not saved.)
+  bool _validateForm() {
+    final okUser = !_wantsUsername || (_usernameKey.currentState?.validate() ?? true);
+    return _formKey.currentState!.validate() && okUser;
+  }
+
+  /// New experts from Google/Apple: save the chosen username once (the account gets an automatic one otherwise).
+  Future<void> _saveUsername(bool isNew) async {
+    final u = _username;
+    if (!isNew || u == null || UsernameField.problem(u) != null) return;
+    try {
+      await _authService.updateUserProfile({'username': u});
+    } catch (_) {/* keeps the automatic username; editable later in the profile */}
+  }
 
   void _triggerHaptic() {
     HapticFeedback.lightImpact();
@@ -82,13 +82,13 @@ class _AstrologerSignupScreenState
       final user = await _authService.signUpAstrologerWithGoogle(role: UserRoleExtension.fromString(widget.role));
       if (!mounted) return;
       if (_isRole(user)) {
+        await _saveUsername(!user.isProfileComplete); // ponytail: no isNew from Google sign-up; a fresh expert profile is incomplete
+        if (!mounted) return;
         Navigator.pushNamedAndRemoveUntil(context, _home, (route) => false);
       } else {
         await _authService.signOut();
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('This Google account is already registered with another account type. Use a different Google account.'),
-        ));
+        showAmToast(context, 'This Google account is already used for another account type. Use a different one.', tone: AmTone.danger);
       }
     } catch (e) {
       if (!mounted || e.toString().contains('USER_CANCELLED')) return;
@@ -99,9 +99,7 @@ class _AstrologerSignupScreenState
   }
 
   Future<void> _sendOTP() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    if (!_validateForm()) return;
 
     _triggerHaptic();
     setState(() => _isLoading = true);
@@ -118,10 +116,11 @@ class _AstrologerSignupScreenState
           resendToken: resendToken,
           userType: widget.role,
           fullName: _nameController.text.trim(),
+          username: _username,
         ),
       ));
     } catch (e) {
-      _showSnackBar(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      _toast(e.toString().replaceFirst('Exception: ', ''), isError: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -133,272 +132,97 @@ class _AstrologerSignupScreenState
       final r = await _authService.signInWithApple(userType: widget.role);
       if (!mounted) return;
       if (_isRole(r.user)) {
+        await _saveUsername(r.isNew);
+        if (!mounted) return;
         Navigator.pushNamedAndRemoveUntil(context, _home, (route) => false);
       } else {
         await _authService.signOut();
-        _showSnackBar('This Apple ID is already registered with another account type. Use a different account.', isError: true);
+        _toast('This Apple ID is already registered with another account type. Use a different account.', isError: true);
       }
     } catch (e) {
-      if (mounted && !e.toString().contains('canceled')) _showSnackBar(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      if (mounted && !e.toString().contains('canceled')) _toast(e.toString().replaceFirst('Exception: ', ''), isError: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  void _showSnackBar(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.error : AppColors.success,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
+  void _toast(String message, {bool isError = false}) {
+    showAmToast(context, message, tone: isError ? AmTone.danger : AmTone.success);
   }
+
+  String get _title => _isMerch ? 'Sell on Astromate' : _isPandit ? 'Join as a pandit' : 'Join as an astrologer';
+  String get _blurb => _isMerch
+      ? 'Sell rudraksha, gemstones, yantras and other spiritual products to Astromate customers.'
+      : _isPandit
+          ? 'Perform pujas and mantra jaap booked by Astromate customers. Our team reviews every profile before it goes live.'
+          : 'Consult customers by chat, call and video. Our team reviews every profile before it goes live.';
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.grey50,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          onPressed: () {
-            _triggerHaptic();
-            Navigator.pop(context);
-          },
-          icon: const Icon(
-            Icons.arrow_back_ios,
-            color: AppColors.textPrimary,
-            size: 22,
-          ),
-        ),
-      ),
-      body: SafeArea(
-        child: FadeTransition(
-          opacity: _fadeAnimation,
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: B.bg,
+        appBar: authAppBar(),
+        body: SafeArea(
+          top: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             child: Form(
               key: _formKey,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  AuthHeader(_title, subtitle: Text(_blurb)),
                   const SizedBox(height: 20),
-
-                  // Header
-                  Text(
-                    _isMerch ? 'Sell on Astromate' : _isPandit ? 'Join as Pandit' : 'Join as Astrologer',
-                    style: AppTextStyles.heading2.copyWith(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _isMerch
-                        ? 'Sell rudraksha, gemstones, yantras and other spiritual products to Astromate customers. Enter your name and phone number to get started.'
-                        : _isPandit
-                        ? 'Perform pujas and mantra jaap booked by Astromate customers. Enter your name and phone number to get started.'
-                        : 'Enter your name and phone number to get started',
-                    style: AppTextStyles.bodyLarge.copyWith(
-                      color: AppColors.textSecondary,
-                      letterSpacing: 0,
-                    ),
-                  ),
-
-                  const SizedBox(height: 40),
-
-                  // Name field
-                  TextFormField(
+                  AmField(
+                    label: 'Full name',
                     controller: _nameController,
                     enabled: !_isLoading,
+                    hint: 'Your full name',
                     textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      labelText: 'Full Name',
-                      hintText: 'Enter your full name',
-                      prefixIcon: const Icon(Icons.person_outline, color: AppColors.primary),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.grey300),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.grey300),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.primary, width: 2),
-                      ),
-                      errorBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.error, width: 2),
-                      ),
-                      filled: true,
-                      fillColor: AppColors.white,
-                    ),
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.name],
                     validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Please enter your name';
-                      }
-                      if (value.trim().length < 2) {
-                        return 'Name must be at least 2 characters';
-                      }
+                      if (value == null || value.trim().isEmpty) return 'Please enter your name';
+                      if (value.trim().length < 2) return 'Name must be at least 2 characters';
                       return null;
                     },
                   ),
-
-                  const SizedBox(height: 20),
-
-                  // Phone field
-                  TextFormField(
+                  if (_wantsUsername) ...[
+                    const SizedBox(height: 12),
+                    UsernameField(key: _usernameKey, controller: _usernameController, nameController: _nameController, enabled: !_isLoading),
+                  ],
+                  const SizedBox(height: 12),
+                  AmField(
+                    label: 'Mobile number',
                     controller: _phoneController,
                     enabled: !_isLoading,
+                    hint: '10-digit number',
                     keyboardType: TextInputType.phone,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(10),
-                    ],
-                    decoration: InputDecoration(
-                      labelText: 'Phone Number',
-                      hintText: 'Enter 10-digit phone number',
-                      prefixIcon: const Icon(Icons.phone_outlined, color: AppColors.primary),
-                      prefixText: '+91 ',
-                      prefixStyle: AppTextStyles.bodyLarge.copyWith(
-                        color: AppColors.textPrimary,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.grey300),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.grey300),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.primary, width: 2),
-                      ),
-                      errorBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: AppColors.error, width: 2),
-                      ),
-                      filled: true,
-                      fillColor: AppColors.white,
-                    ),
+                    autofillHints: const [AutofillHints.telephoneNumberNational],
+                    prefix: const AmPrefixText('+91'),
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
                     validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Please enter your phone number';
-                      }
-                      final digitsOnly = value.replaceAll(RegExp(r'\D'), '');
-                      if (digitsOnly.length != 10) {
-                        return 'Phone number must be 10 digits';
-                      }
+                      if (value == null || value.trim().isEmpty) return 'Please enter your phone number';
+                      if (value.replaceAll(RegExp(r'\D'), '').length != 10) return 'Phone number must be 10 digits';
                       return null;
                     },
                   ),
-
-                  const SizedBox(height: 32),
-
-                  // Send OTP Button
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: ElevatedButton(
-                      onPressed: _isLoading ? null : _sendOTP,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: AppColors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        elevation: 2,
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
-                              ),
-                            )
-                          : Text(
-                              'Send OTP',
-                              style: AppTextStyles.buttonLarge.copyWith(
-                                color: AppColors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-                  Row(children: [
-                    const Expanded(child: Divider()),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text('or', style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)),
-                    ),
-                    const Expanded(child: Divider()),
-                  ]),
-                  const SizedBox(height: 20),
-
-                  if (Platform.isIOS) ...[
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton.icon(
-                        onPressed: _isLoading ? null : _continueWithApple,
-                        icon: const Icon(Icons.apple, size: 24),
-                        label: const Text('Continue with Apple', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.black,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  // Google signup
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: OutlinedButton.icon(
-                      onPressed: _isLoading ? null : _continueWithGoogle,
-                      icon: const Icon(Icons.g_mobiledata, size: 32, color: AppColors.primary),
-                      label: Text(
-                        'Continue with Google',
-                        style: AppTextStyles.buttonLarge.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.grey300),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: OutlinedButton.icon(
-                      onPressed: _isLoading
-                          ? null
-                          : () => Navigator.push(context, MaterialPageRoute(builder: (_) => EmailAuthScreen(userType: widget.role, signUp: true))),
-                      icon: const Icon(Icons.mail_outline, color: AppColors.primary),
-                      label: Text(
-                        'Continue with Email',
-                        style: AppTextStyles.buttonLarge.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.grey300),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
-                    ),
+                  const SizedBox(height: 16),
+                  AmButton('Send OTP', loading: _isLoading, onPressed: _sendOTP),
+                  const SizedBox(height: 14),
+                  const OrDivider(),
+                  const SizedBox(height: 14),
+                  AmSocialButtons(busy: _isLoading, onGoogle: _continueWithGoogle, onApple: _continueWithApple),
+                  const SizedBox(height: 10),
+                  AmButton(
+                    'Continue with email',
+                    kind: AmButtonKind.outline,
+                    icon: const Icon(Icons.mail_outline),
+                    onPressed: _isLoading
+                        ? null
+                        : () => Navigator.push(context, MaterialPageRoute(builder: (_) => EmailAuthScreen(userType: widget.role, signUp: true))),
                   ),
                 ],
               ),

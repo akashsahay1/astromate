@@ -1,8 +1,6 @@
-import 'package:flutter/material.dart';
-import '../../common/design/astro_design.dart';
-import '../../common/themes/app_colors.dart';
-import '../../common/themes/text_styles.dart';
-import '../../common/constants/dimensions.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../common/design/am_widgets.dart';
+import '../../common/design/brand.dart';
 import '../../common/widgets/product_card.dart';
 import '../../services/api/products_api_service.dart';
 import '../../services/service_locator.dart';
@@ -89,12 +87,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
       });
       
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to load products: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        showAmToast(context, 'Could not load products. Pull to refresh.', tone: AmTone.danger);
       }
     }
   }
@@ -153,203 +146,164 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
     );
   }
 
+  void _openCart() => Navigator.push(context, MaterialPageRoute(builder: (context) => const CartScreen()));
+
+  Future<void> _pickSort() async {
+    final picked = await showAmSheet<String>(
+      context,
+      title: 'Sort by',
+      child: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final e in _sortOptions.entries)
+          ListTile(
+            title: Text(e.value, style: TextStyle(fontWeight: e.key == _sortBy ? FontWeight.w600 : FontWeight.w400)),
+            trailing: e.key == _sortBy ? const Icon(Icons.check, color: B.red) : null,
+            onTap: () => Navigator.pop(ctx, e.key),
+          ),
+      ]),
+    );
+    if (picked != null) {
+      setState(() {
+        _sortBy = picked;
+        _sortProducts();
+      });
+    }
+  }
+
+  Widget _headerIcon(IconData icon, String label, VoidCallback onTap) => Material(
+        color: B.surface,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(width: 38, height: 38, child: Icon(icon, size: 20, color: B.ink, semanticLabel: label)),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AD.white,
+      backgroundColor: B.bg,
       appBar: AppBar(
-        title: const Text('Astromate Store', style: TextStyle(color: AD.astro, fontSize: 18, fontWeight: FontWeight.w700)),
-        centerTitle: false,
-        backgroundColor: AD.gold,
-        foregroundColor: AD.astro,
+        title: const Text('Astromate store', style: TextStyle(color: B.ink, fontSize: 17, fontWeight: FontWeight.w600)),
+        centerTitle: true,
+        backgroundColor: B.bg,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: B.ink,
         elevation: 0,
-        leading: IconButton(tooltip: 'Back', 
-          icon: const Icon(Icons.chevron_left, color: AD.astro, size: 28),
+        leading: IconButton(
+          tooltip: 'Back',
+          icon: const Icon(Icons.chevron_left, color: B.ink, size: 28),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
-          IconButton(tooltip: 'Change view', 
-            icon: Icon(_isGridView ? Icons.view_list : Icons.grid_view, color: AD.astro),
-            onPressed: () {
-              setState(() {
-                _isGridView = !_isGridView;
-              });
-            },
+          IconButton(
+            tooltip: 'Change view',
+            icon: Icon(_isGridView ? Icons.view_list : Icons.grid_view, color: B.ink),
+            onPressed: () => setState(() => _isGridView = !_isGridView),
           ),
-          // Cart icon with badge
-          GestureDetector(
-            onTap: () {
-              debugPrint('🛒 Cart area tapped - navigating to cart');
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const CartScreen()),
-              );
-            },
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                IconButton(tooltip: 'Cart', 
-                  icon: const Icon(Icons.shopping_cart_outlined, color: AD.astro),
-                  onPressed: () {
-                    debugPrint('🛒 Cart icon button tapped - navigating to cart');
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const CartScreen()),
-                    );
-                  },
-                ),
-                if (_cartService.totalItems > 0)
-                  Positioned(
-                    right: 8,
-                    top: 8,
-                    child: IgnorePointer(
-                      child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: AppColors.error,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Center(
-                          child: Text(
-                            '${_cartService.totalItems}',
-                            style: const TextStyle(
-                              color: AppColors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Stack(clipBehavior: Clip.none, children: [
+              _headerIcon(Icons.shopping_cart_outlined, 'Cart', _openCart),
+              if (_cartService.totalItems > 0)
+                Positioned(
+                  right: -4,
+                  top: -2,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      constraints: const BoxConstraints(minWidth: 18),
+                      decoration: BoxDecoration(color: B.red, borderRadius: BorderRadius.circular(99)),
+                      child: Text('${_cartService.totalItems}',
+                          textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ]),
           ),
         ],
       ),
       body: Column(
         children: [
-          // Search Bar
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Dimensions.paddingLg,
-              vertical: Dimensions.paddingMd,
-            ),
-            color: AppColors.white,
-            child: TextField(
-              controller: _searchController,
-              onChanged: (_) => _filterProducts(),
-              decoration: InputDecoration(
-                hintText: 'Search products...',
-                prefixIcon: const Icon(Icons.search, color: AppColors.grey400),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(tooltip: 'Clear', 
-                        icon: const Icon(Icons.clear, color: AppColors.grey400),
-                        onPressed: () {
-                          _searchController.clear();
-                          _filterProducts();
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: AppColors.grey100,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Dimensions.radiusMd),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: Dimensions.paddingMd,
-                  vertical: Dimensions.paddingMd,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: Row(children: [
+              Expanded(
+                child: Container(
+                  height: 44,
+                  decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(14), boxShadow: B.sh1),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (_) => _filterProducts(),
+                    cursorColor: B.red,
+                    style: const TextStyle(fontSize: 14, color: B.ink),
+                    decoration: InputDecoration(
+                      hintText: 'Search rudraksha, gemstones…',
+                      hintStyle: const TextStyle(color: B.mute, fontSize: 14),
+                      prefixIcon: const Icon(Icons.search, color: B.mute, size: 20),
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Clear',
+                              icon: const Icon(Icons.clear, color: B.faint, size: 18),
+                              onPressed: () {
+                                _searchController.clear();
+                                _filterProducts();
+                              },
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Container(
+                decoration: BoxDecoration(color: _sortBy == 'default' ? B.surface : B.ink, borderRadius: BorderRadius.circular(14), boxShadow: B.sh1),
+                child: IconButton(
+                  tooltip: 'Sort: ${_sortOptions[_sortBy]}',
+                  icon: Icon(Icons.swap_vert, color: _sortBy == 'default' ? B.ink : Colors.white, size: 20),
+                  onPressed: _pickSort,
+                ),
+              ),
+            ]),
           ),
-
-          // Sort and Category Filter Row
-          Container(
-            height: 50,
-            color: AppColors.white,
-            child: Row(
-              children: [
-                // Sort Dropdown
-                Container(
-                  padding: const EdgeInsets.only(left: Dimensions.paddingLg),
-                  child: DropdownButton<String>(
-                    value: _sortBy,
-                    underline: Container(),
-                    icon: const Icon(Icons.arrow_drop_down, color: AppColors.grey600, size: 24),
-                    style: AppTextStyles.bodyMedium.copyWith(color: AppColors.grey600),
-                    onChanged: (String? value) {
-                      if (value != null) {
-                        setState(() {
-                          _sortBy = value;
-                          _sortProducts();
-                        });
-                      }
-                    },
-                    items: _sortOptions.entries.map((entry) {
-                      return DropdownMenuItem<String>(
-                        value: entry.key,
-                        child: Text(
-                          entry.value,
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: _sortBy == entry.key ? AppColors.primary : AppColors.grey600,
-                            fontWeight: _sortBy == entry.key ? FontWeight.w600 : FontWeight.normal,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const SizedBox(width: Dimensions.spacingMd),
-                Container(
-                  width: 1,
-                  height: 30,
-                  color: AppColors.borderLight,
-                ),
-                const SizedBox(width: Dimensions.spacingMd),
-                // Category Filter
-                Expanded(
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: Dimensions.paddingSm),
-                    itemCount: _categories.length,
-                    separatorBuilder: (context, index) => const SizedBox(width: Dimensions.spacingSm),
-                    itemBuilder: (context, index) {
+          SizedBox(
+            height: 36,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _categories.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 6),
+              itemBuilder: (context, index) {
                 final category = _categories[index];
-                final isSelected = _selectedCategory == category;
-                
-                return FilterChip(
-                  label: Text(category),
-                  selected: isSelected,
-                  onSelected: (_) => _onCategorySelected(category),
-                  backgroundColor: AppColors.grey100,
-                  selectedColor: AppColors.primary.withValues(alpha: 0.2),
-                  checkmarkColor: AppColors.primary,
-                  labelStyle: TextStyle(
-                    color: isSelected ? AppColors.primary : AppColors.grey600,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                final on = _selectedCategory == category;
+                return Center(
+                  child: Semantics(
+                    selected: on,
+                    button: true,
+                    child: GestureDetector(
+                      onTap: () => _onCategorySelected(category),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(color: on ? B.ink : B.fill, borderRadius: BorderRadius.circular(99)),
+                        child: Text(category, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: on ? Colors.white : B.ink)),
+                      ),
+                    ),
                   ),
                 );
-                    },
-                  ),
-                ),
-              ],
+              },
             ),
           ),
-
-          const Divider(height: 1, color: AppColors.borderLight),
-
-          // Products List/Grid
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: CircularProgressIndicator(color: B.red))
                 : _filteredProducts.isEmpty
                     ? _buildEmptyState()
                     : RefreshIndicator(
                         onRefresh: _loadProducts,
-                        color: AppColors.primary,
+                        color: B.red,
                         child: _isGridView ? _buildGridView() : _buildListView(),
                       ),
           ),
@@ -358,34 +312,17 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.shopping_bag_outlined, size: 64, color: AppColors.grey400),
-          const SizedBox(height: Dimensions.spacingMd),
-          Text(
-            'No products found',
-            style: AppTextStyles.heading5.copyWith(color: AppColors.grey600),
-          ),
-          const SizedBox(height: Dimensions.spacingSm),
-          Text(
-            'Try adjusting your search or filters',
-            style: AppTextStyles.bodyMedium.copyWith(color: AppColors.grey400),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildEmptyState() => const Center(
+        child: AmEmpty(icon: Icons.shopping_bag_outlined, title: 'No products found', text: 'Try a different search or category'),
+      );
 
   Widget _buildGridView() {
     return GridView.builder(
-      padding: const EdgeInsets.all(Dimensions.paddingLg),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        crossAxisSpacing: Dimensions.spacingMd,
-        mainAxisSpacing: Dimensions.spacingMd,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
         childAspectRatio: 0.56,
       ),
       itemCount: _filteredProducts.length,
@@ -399,9 +336,9 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
 
   Widget _buildListView() {
     return ListView.separated(
-      padding: const EdgeInsets.all(Dimensions.paddingLg),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       itemCount: _filteredProducts.length,
-      separatorBuilder: (context, index) => const SizedBox(height: Dimensions.spacingMd),
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) => ProductCard(
         product: _filteredProducts[index],
         onTap: () => _navigateToProductDetails(_filteredProducts[index]),

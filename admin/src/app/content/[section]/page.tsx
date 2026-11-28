@@ -184,8 +184,8 @@ function FieldInput({ f, s, value, error, onChange }: { f: ContentField; s: Cont
   if (f.type === 'color') return (
     <Field label={f.label} htmlFor={id}>
       <div className="ds-row" style={{ flexWrap: 'nowrap' }}>
-        <input type="color" aria-label={f.label} value={/^#[0-9a-f]{6}$/i.test(str(value)) ? str(value) : '#312e81'} onChange={e => onChange(e.target.value)} style={{ width: 46, height: 42, border: '1px solid var(--am-line)', borderRadius: 10, padding: 3, background: '#fff' }} />
-        <Input id={id} value={str(value)} onChange={e => onChange(e.target.value)} placeholder="#312e81" />
+        <input type="color" aria-label={f.label} value={/^#[0-9a-f]{6}$/i.test(str(value)) ? str(value) : '#DB0007'} onChange={e => onChange(e.target.value)} style={{ width: 46, height: 42, border: '1px solid var(--am-line)', borderRadius: 10, padding: 3, background: '#fff' }} />
+        <Input id={id} value={str(value)} onChange={e => onChange(e.target.value)} placeholder="#DB0007" />
       </div>
     </Field>
   );

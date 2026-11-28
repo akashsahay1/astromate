@@ -189,7 +189,7 @@ class User {
       }
 
       try {
-        testPhone = json['phone_number']?.toString();
+        testPhone = (json['phone_number'] ?? json['phone'])?.toString(); // 'phone' is what toJson saves locally
         debugPrint('✅ Phone parsing successful: $testPhone');
       } catch (e) {
         debugPrint('❌ Phone parsing failed: $e');

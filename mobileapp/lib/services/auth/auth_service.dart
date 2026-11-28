@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -488,9 +488,9 @@ class AuthService {
   }
 
   /// Email sign-up for any app role, then logs in (experts and sellers land on their "complete profile" dashboard).
-  Future<app_user.User> signUpWithEmail({required String name, required String email, required String password, required String userType}) async {
+  Future<app_user.User> signUpWithEmail({required String name, required String email, required String password, required String userType, String? username}) async {
     try {
-      await _userApiService.registerUser(name: name, email: email, password: password, phone: '', role: UserRoleExtension.fromString(userType));
+      await _userApiService.registerUser(name: name, email: email, password: password, phone: '', role: UserRoleExtension.fromString(userType), username: username);
     } catch (e) {
       final appError = ErrorHandler.handleError(e, context: 'registration');
       throw Exception(appError.userMessage.isNotEmpty ? appError.userMessage : 'Sign up failed. Please try again.');
@@ -683,7 +683,7 @@ class AuthService {
     try {
       final result = await fb.FirebaseAuth.instance.signInWithCredential(cred);
       final idToken = await result.user!.getIdToken();
-      return await _externalLogin('/auth/firebase-phone', {'id_token': idToken, 'user_type': userType, if (fullName != null) 'full_name': fullName});
+      return await _externalLogin('/auth/firebase-phone', {'id_token': idToken, 'user_type': userType, 'full_name': ?fullName});
     } on fb.FirebaseAuthException catch (e) {
       throw Exception(e.code == 'invalid-verification-code' ? 'That code is incorrect. Please check the SMS and try again.'
           : e.code == 'session-expired' ? 'The code has expired. Please request a new one.' : (e.message ?? 'Verification failed'));

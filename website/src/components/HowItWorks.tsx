@@ -1,7 +1,7 @@
-import { useHomepageSteps, useSiteContent } from "@/hooks/useSupabaseData";
+import { useHomepageSteps, useSiteContent, type HomepageStep } from "@/hooks/useSupabaseData";
 import { usePick, useT } from "@/hooks/useLang";
 
-const fallbackSteps = [
+const fallbackSteps: HomepageStep[] = [
   {
     title: "अपनी जानकारी साझा करें",
     title_en: "Share Your Details",

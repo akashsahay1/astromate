@@ -2,7 +2,7 @@ import { zodiacImage } from "@/data/signImages";
 import { useState } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { useHoroscopes } from "@/hooks/useSupabaseData";
+import { useHoroscopes, type Horoscope as HoroscopeRow } from "@/hooks/useSupabaseData";
 import { ArrowLeft, Sparkles, Heart, Briefcase, Activity, Star } from "lucide-react";
 import { useLang, usePick, useT } from "@/hooks/useLang";
 
@@ -17,7 +17,7 @@ const Horoscope = () => {
   const { lang } = useLang();
   const t = useT();
   const pick = usePick();
-  const [selected, setSelected] = useState<any>(null);
+  const [selected, setSelected] = useState<HoroscopeRow | null>(null);
 
   const lines = (txt?: string) => (txt || "").split("\n").filter(Boolean);
 
