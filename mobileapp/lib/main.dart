@@ -349,7 +349,12 @@ class _AstromateAppState extends State<AstromateApp> {
             // Respect the phone's text size (Apple Dynamic Type), capped so fixed-height cards don't break
             textScaler: MediaQuery.of(context).textScaler.clamp(minScaleFactor: 1.0, maxScaleFactor: 1.3),
           ),
-          child: child!,
+          // Tapping empty space closes the keyboard (iOS number and multi-line keyboards have no Done key)
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: child!,
+          ),
         );
       },
     );

@@ -108,6 +108,31 @@ const waitFor = (s, ev, ms = 1500) => new Promise((r) => { const t = setTimeout(
     sx.emit('initiate_call', { session_id: call2, call_type: 'voice' });
     ok('second call while busy → rejected busy', (await waitFor(sx, 'call_rejected'))?.reason === 'busy');
     ok('busy astrologer not rung again', (await ring2) === null);
+
+    // timing checks need a server started with short timers: CALL_RING_MS=6000 CALL_DROP_GRACE_MS=1000
+    const shortTimers = Number(process.env.CALL_RING_MS) && Number(process.env.CALL_DROP_GRACE_MS);
+    if (!shortTimers) console.log('SKIP  ring timeout / dropped call (needs CALL_RING_MS + CALL_DROP_GRACE_MS on server and test)');
+    else {
+      const wait = Number(process.env.CALL_RING_MS) + 2000;
+      const missed = (await sessions.insertOne({ session_type: 'voice_call', user_id: X, astrologer_id: A2, status: 'pending', rate_per_minute: 10, created_at: new Date() })).insertedId;
+      const toCaller = waitFor(sx, 'call_rejected', wait), toAstro = waitFor(sa2, 'call_ended', wait);
+      sx.emit('initiate_call', { session_id: String(missed), call_type: 'voice' });
+      ok('unanswered call → caller told "missed"', (await toCaller)?.reason === 'missed');
+      ok('unanswered call → astrologer stops ringing', !!(await toAstro));
+      ok('unanswered call stored as missed', (await sessions.findOne({ _id: missed })).status === 'missed');
+      const ended = waitFor(sa, 'call_ended', 4000);
+      sc.close();
+      ok('customer app dies mid-call → astrologer freed', (await ended)?.session_id === call);
+      ok('dropped call closed in DB', (await sessions.findOne({ _id: new ObjectId(call) })).status === 'completed');
+    }
+    // a call left "connected" by a crash (customer offline) must not keep the astrologer busy
+    const ghost = (await sessions.insertOne({ session_type: 'voice_call', user_id: 'test_sock_ghost', astrologer_id: A2, status: 'connected', created_at: new Date() })).insertedId;
+    const call3 = (await sessions.insertOne({ session_type: 'voice_call', user_id: X, astrologer_id: A2, status: 'pending', rate_per_minute: 10, created_at: new Date() })).insertedId.toString();
+    const ring3 = waitFor(sa2, 'incoming_call');
+    sx.emit('initiate_call', { session_id: call3, call_type: 'video' });
+    ok('stale connected call does not block a new call', (await ring3)?.session_id === call3);
+    ok('stale call closed', (await sessions.findOne({ _id: ghost })).status === 'completed');
+    await sessions.deleteOne({ _id: ghost });
   } finally {
     socks.forEach((s) => s.close());
     await cleanup();

@@ -188,7 +188,7 @@ class _EditSessionRatesScreenState extends State<EditSessionRatesScreen> {
       appBar: AppBar(
         title: const Text('Session Rates'),
         backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight,
+        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
         elevation: 0,
       ),
       body: _isLoading

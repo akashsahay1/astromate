@@ -181,7 +181,7 @@ class _EditAddressScreenState extends State<EditAddressScreen> {
       appBar: AppBar(
         title: const Text('Address'),
         backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight,
+        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
         elevation: 0,
       ),
       body: _isLoading

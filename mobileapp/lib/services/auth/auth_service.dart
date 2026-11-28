@@ -487,6 +487,17 @@ class AuthService {
     }
   }
 
+  /// Email sign-up for any app role, then logs in (experts and sellers land on their "complete profile" dashboard).
+  Future<app_user.User> signUpWithEmail({required String name, required String email, required String password, required String userType}) async {
+    try {
+      await _userApiService.registerUser(name: name, email: email, password: password, phone: '', role: UserRoleExtension.fromString(userType));
+    } catch (e) {
+      final appError = ErrorHandler.handleError(e, context: 'registration');
+      throw Exception(appError.userMessage.isNotEmpty ? appError.userMessage : 'Sign up failed. Please try again.');
+    }
+    return signInWithEmailPassword(email: email, password: password);
+  }
+
   Future<app_user.User> signInWithEmailPassword({required String email, required String password}) async {
     try {
       final result = await _userApiService.loginUser(email: email, password: password);
@@ -495,18 +506,7 @@ class AuthService {
       final token = result['token'] as String;
       final refreshToken = result['refresh_token'] as String? ?? '';
 
-      if (user.role == UserRole.astrologer) {
-        debugPrint('🔍 Astrologer login check - Account Status: ${user.accountStatus}, Verification Status: ${user.verificationStatus}');
-
-        if (user.accountStatus != AccountStatus.active) {
-          throw Exception('Your astrologer account is ${user.displayStatus.toLowerCase()}. Please wait for admin approval.');
-        }
-
-        if (user.verificationStatus == VerificationStatus.rejected) {
-          throw Exception('Your astrologer account verification was rejected. Please contact support.');
-        }
-      }
-
+      // Pending/rejected experts may log in: their dashboard shows the status and lets them finish or fix the profile.
       await _saveAuthData(user, token, refreshToken);
       return user;
     } catch (e) {

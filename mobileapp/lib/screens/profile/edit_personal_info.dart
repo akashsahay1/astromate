@@ -99,8 +99,11 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       final emailChanged = currentEmail.isNotEmpty &&
           currentEmail.toLowerCase() != _originalEmail.toLowerCase();
 
-      if (emailChanged) {
-        // Email was added or changed - need to verify via OTP
+      // Experts need a verified email for approval; someone who signed up with email never verified it yet
+      final needsVerification = emailChanged || (_isAstrologer && !_isEmailVerified && currentEmail.isNotEmpty);
+
+      if (needsVerification) {
+        // Email was added, changed or never verified - verify via OTP
         final result = await _authService.sendUnifiedOTP(
           identifier: currentEmail,
           authType: 'email',
@@ -144,7 +147,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
 
       // Only include email if it hasn't changed (already saved during verification)
       // or if it's the same as before
-      if (!emailChanged && currentEmail.isNotEmpty) {
+      if (!needsVerification && currentEmail.isNotEmpty) {
         updateData['email_address'] = currentEmail;
       }
 
@@ -161,7 +164,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(emailChanged
+          content: Text(needsVerification
               ? 'Email verified and profile updated successfully!'
               : 'Personal information updated successfully!'),
           backgroundColor: AppColors.success,
@@ -369,7 +372,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       appBar: AppBar(
         title: const Text('Personal Information'),
         backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight,
+        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
         elevation: 0,
         leading: IconButton(tooltip: 'Back', 
           icon: const Icon(Icons.arrow_back_ios),
@@ -459,7 +462,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                       label: 'Phone Number',
                       icon: Icons.phone_outlined,
                       keyboardType: TextInputType.phone,
-                      enabled: !_isAstrologer,
+                      enabled: !_isAstrologer || !_isPhoneVerified, // locked only when it is a verified login number
                       prefixText: '+91 ',
                       // Show verified if phone exists and is verified
                       isVerified: _isPhoneVerified && _phoneController.text.trim().isNotEmpty,

@@ -75,7 +75,8 @@ class _EditProfessionalInfoScreenState
       final user = _authService.currentUser;
       if (user != null) {
         _bioController.text = user.bio ?? '';
-        _selectedExperience = user.experienceYears;
+        final years = user.experienceYears ?? 0;
+        _selectedExperience = years >= 1 && years <= 50 ? years : null; // new accounts have 0, which is not a choice
         _isAstrologer = user.isAstrologer || user.isPandit; // pandits share the expert profile rules
         _isAdminVerified = user.isAdminVerified;
 
@@ -546,7 +547,7 @@ class _EditProfessionalInfoScreenState
       appBar: AppBar(
         title: const Text('Professional Info'),
         backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight,
+        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
         elevation: 0,
       ),
       body: _isLoading

@@ -62,6 +62,13 @@ class WebRTCService extends ChangeNotifier {
   // Pending offer queue for race condition handling
   Map<String, dynamic>? _pendingOffer;
 
+  // ICE candidates can arrive before the peer connection / remote description exists; adding them then throws.
+  final List<RTCIceCandidate> _pendingCandidates = [];
+  bool _remoteDescriptionSet = false;
+  bool _mediaReady = false; // caller: tracks added, so an offer would carry audio/video
+  Timer? _connectTimer;
+  String? _answeredSessionId; // answered before our own media was ready (e.g. mic prompt still open)
+
   // Reconnection support
   int _reconnectAttempts = 0;
   static const int _maxReconnectAttempts = 3;
@@ -243,12 +250,13 @@ class WebRTCService extends ChangeNotifier {
         debugPrint('🔥 WebRTC: Comparing session_id=$sessionId with _currentSessionId=$_currentSessionId');
         debugPrint('🔥 WebRTC: _isInitiator=$_isInitiator, _peerConnection=${_peerConnection != null}');
 
+        _answeredSessionId = sessionId;
         if (sessionId == _currentSessionId) {
           debugPrint('✅ WebRTC: Call answered - session IDs match!');
           _updateCallState(CallState.connecting);
 
           // If we are the initiator, create and send offer
-          if (_isInitiator && _peerConnection != null) {
+          if (_isInitiator && _peerConnection != null && _mediaReady) {
             debugPrint('📤 Creating WebRTC offer as initiator');
             await _createAndSendOffer();
           } else {
@@ -364,10 +372,17 @@ class WebRTCService extends ChangeNotifier {
       debugPrint('📞 WebRTC: Peer connection ready, waiting for call_answered event');
 
       // Move to ringing state since we have the session ID
-      _updateCallState(CallState.ringing);
+      if (_answeredSessionId != null && _answeredSessionId == _currentSessionId) {
+        _updateCallState(CallState.connecting);
+        await _createAndSendOffer();
+      } else {
+        _updateCallState(CallState.ringing);
+      }
+      _mediaReady = true;
 
     } catch (e) {
       debugPrint('❌ Failed to initiate call: $e');
+      if (_currentSessionId != null) _socketService.emit('end_call', {'session_id': _currentSessionId});
       _updateCallState(CallState.failed);
       await _cleanup();
       rethrow;
@@ -416,6 +431,7 @@ class WebRTCService extends ChangeNotifier {
 
     } catch (e) {
       debugPrint('❌ Failed to answer call: $e');
+      if (_currentSessionId != null) _socketService.emit('reject_call', {'session_id': _currentSessionId, 'reason': 'failed'});
       _updateCallState(CallState.failed);
       await _cleanup();
       rethrow;
@@ -699,9 +715,7 @@ class WebRTCService extends ChangeNotifier {
           debugPrint('🎵 Remote audio track: ${track.id} - enabled: ${track.enabled}');
         }
         
-        if (_callState == CallState.connecting) {
-          _updateCallState(CallState.connected);
-        }
+        // Not "connected" yet: that (and billing) waits for onConnectionState, i.e. media really flowing.
       };
 
       _peerConnection!.onRemoveStream = (MediaStream stream) {
@@ -716,6 +730,8 @@ class WebRTCService extends ChangeNotifier {
         switch (state) {
           case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
             // Reset reconnect attempts on successful connection
+            _connectTimer?.cancel();
+            _reconnectTimer?.cancel();
             _reconnectAttempts = 0;
             _isReconnecting = false;
             onReconnectionStateChanged?.call(false, 0);
@@ -724,22 +740,11 @@ class WebRTCService extends ChangeNotifier {
             }
             break;
           case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
-            // Attempt reconnection before giving up
-            if (_reconnectAttempts < _maxReconnectAttempts) {
-              _attemptReconnection();
-            } else {
-              _updateCallState(CallState.failed);
-              _cleanup();
-            }
+            _attemptReconnection();
             break;
           case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
             // Attempt reconnection on disconnection
-            if (_callState == CallState.connected && _reconnectAttempts < _maxReconnectAttempts) {
-              _attemptReconnection();
-            } else if (_reconnectAttempts >= _maxReconnectAttempts) {
-              _updateCallState(CallState.ended);
-              _cleanup();
-            }
+            if (_callState == CallState.connected) _attemptReconnection();
             break;
           default:
             break;
@@ -945,6 +950,7 @@ class WebRTCService extends ChangeNotifier {
 
       final rtcOffer = RTCSessionDescription(offer['sdp'], offer['type']);
       await _peerConnection!.setRemoteDescription(rtcOffer);
+      await _flushCandidates();
       debugPrint('✅ WebRTC: Remote description set');
 
       // Create answer
@@ -994,6 +1000,7 @@ class WebRTCService extends ChangeNotifier {
 
       final rtcAnswer = RTCSessionDescription(answer['sdp'], answer['type']);
       await _peerConnection!.setRemoteDescription(rtcAnswer);
+      await _flushCandidates();
 
       debugPrint('✅ WebRTC answer processed');
     } catch (e) {
@@ -1015,6 +1022,10 @@ class WebRTCService extends ChangeNotifier {
         candidate['sdpMLineIndex'],
       );
 
+      if (_peerConnection == null || !_remoteDescriptionSet) {
+        _pendingCandidates.add(iceCandidate);
+        return;
+      }
       await _peerConnection!.addCandidate(iceCandidate);
       debugPrint('🧊 ICE candidate added');
     } catch (e) {
@@ -1025,7 +1036,7 @@ class WebRTCService extends ChangeNotifier {
 
   /// Update call state and notify listeners
   /// Create and send WebRTC offer
-  Future<void> _createAndSendOffer() async {
+  Future<void> _createAndSendOffer({bool iceRestart = false}) async {
     try {
       if (_peerConnection == null) {
         debugPrint('❌ Cannot create offer: peer connection is null');
@@ -1035,7 +1046,7 @@ class WebRTCService extends ChangeNotifier {
       debugPrint('📤 Creating WebRTC offer...');
       
       // Create offer
-      final offer = await _peerConnection!.createOffer();
+      final offer = await _peerConnection!.createOffer(iceRestart ? {'mandatory': {'IceRestart': true}, 'optional': []} : {});
       await _peerConnection!.setLocalDescription(offer);
 
       // Debug: Check if audio is included in the offer SDP
@@ -1070,7 +1081,15 @@ class WebRTCService extends ChangeNotifier {
   void _updateCallState(CallState newState) {
     if (_callState != newState) {
       _callState = newState;
-      
+
+      // Answered but media never connects: give up instead of showing "Connecting…" forever
+      if (newState == CallState.connecting) {
+        _connectTimer?.cancel();
+        _connectTimer = Timer(const Duration(seconds: 40), () {
+          if (_callState == CallState.connecting) _failCall();
+        });
+      }
+
       // Track call duration for billing
       if (newState == CallState.connected && _callStartTime == null) {
         _callStartTime = DateTime.now();
@@ -1096,65 +1115,46 @@ class WebRTCService extends ChangeNotifier {
     }
   }
 
-  /// Attempt to reconnect after connection failure
-  Future<void> _attemptReconnection() async {
-    if (_isReconnecting) {
-      debugPrint('🔄 Already reconnecting, skipping...');
-      return;
-    }
-
+  /// Connection dropped: the caller restarts ICE on the same connection (the other side just answers the new
+  /// offer). Gives up after [_maxReconnectAttempts] tries instead of hanging in "reconnecting" while billing runs.
+  void _attemptReconnection() {
+    if (_isReconnecting) return;
     _isReconnecting = true;
-    _reconnectAttempts++;
-    debugPrint('🔄 Attempting reconnection (attempt $_reconnectAttempts of $_maxReconnectAttempts)');
-
-    // Update UI state
     _updateCallState(CallState.reconnecting);
-    onReconnectionStateChanged?.call(true, _reconnectAttempts);
-
-    // Wait before attempting reconnection
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(_reconnectDelay, () async {
-      try {
-        // Close existing peer connection without full cleanup
-        if (_peerConnection != null) {
-          await _peerConnection!.close();
-          _peerConnection = null;
-        }
-
-        // Recreate peer connection
-        await _createPeerConnection();
-
-        // Re-add local stream if exists
-        if (_localStream != null && _peerConnection != null) {
-          _peerConnection!.addStream(_localStream!);
-        }
-
-        // If we're the initiator, create and send new offer
-        if (_isInitiator) {
-          await _createAndSendOffer();
-        } else {
-          // Signal to remote peer that we're ready for reconnection
-          _socketService.emit('reconnection_ready', {
-            'sessionId': _currentSessionId,
-            'userId': _remoteUserId,
-          });
-        }
-
-        debugPrint('✅ Reconnection attempt $_reconnectAttempts initiated');
-      } catch (e) {
-        debugPrint('❌ Reconnection attempt $_reconnectAttempts failed: $e');
-        _isReconnecting = false;
-
-        // Try again if we haven't exceeded max attempts
-        if (_reconnectAttempts < _maxReconnectAttempts) {
-          _attemptReconnection();
-        } else {
-          _updateCallState(CallState.failed);
-          onReconnectionStateChanged?.call(false, _reconnectAttempts);
-          await _cleanup();
-        }
+    Future<void> tick() async {
+      if (!_isReconnecting) return;
+      if (_reconnectAttempts >= _maxReconnectAttempts) {
+        await _failCall();
+        return;
       }
-    });
+      _reconnectAttempts++;
+      onReconnectionStateChanged?.call(true, _reconnectAttempts);
+      if (_isInitiator) await _createAndSendOffer(iceRestart: true);
+      if (_isReconnecting) _reconnectTimer = Timer(const Duration(seconds: 8), tick);
+    }
+    _reconnectTimer = Timer(_reconnectDelay, tick);
+  }
+
+  /// Media could not be (re)connected: tell the server so the astrologer is not left "busy", then clean up.
+  Future<void> _failCall() async {
+    if (_currentSessionId != null) _socketService.emit('end_call', {'session_id': _currentSessionId});
+    _updateCallState(CallState.failed);
+    await _cleanup();
+  }
+
+  /// Apply candidates that arrived before the remote description was set.
+  Future<void> _flushCandidates() async {
+    _remoteDescriptionSet = true;
+    final queued = List.of(_pendingCandidates);
+    _pendingCandidates.clear();
+    for (final c in queued) {
+      try {
+        await _peerConnection?.addCandidate(c);
+      } catch (e) {
+        debugPrint('❌ Queued ICE candidate rejected: $e');
+      }
+    }
   }
 
   /// Cancel ongoing reconnection attempts
@@ -1206,6 +1206,10 @@ class WebRTCService extends ChangeNotifier {
       _callStartTime = null;
       _callEndTime = null;
       _pendingOffer = null; // Clear any pending offer
+      _pendingCandidates.clear();
+      _remoteDescriptionSet = false;
+      _mediaReady = false;
+      _connectTimer?.cancel();
 
       // Update state to idle
       if (_callState != CallState.idle) {

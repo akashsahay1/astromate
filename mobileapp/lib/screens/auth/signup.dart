@@ -1,3 +1,4 @@
+import 'email_auth.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'phone_code.dart';
@@ -372,6 +373,25 @@ class _AstrologerSignupScreenState
                       icon: const Icon(Icons.g_mobiledata, size: 32, color: AppColors.primary),
                       label: Text(
                         'Continue with Google',
+                        style: AppTextStyles.buttonLarge.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.grey300),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: OutlinedButton.icon(
+                      onPressed: _isLoading
+                          ? null
+                          : () => Navigator.push(context, MaterialPageRoute(builder: (_) => EmailAuthScreen(userType: widget.role, signUp: true))),
+                      icon: const Icon(Icons.mail_outline, color: AppColors.primary),
+                      label: Text(
+                        'Continue with Email',
                         style: AppTextStyles.buttonLarge.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
                       ),
                       style: OutlinedButton.styleFrom(

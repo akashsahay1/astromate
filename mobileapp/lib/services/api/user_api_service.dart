@@ -153,7 +153,7 @@ class UserApiService {
 
       if (response.statusCode == 201 || response.statusCode == 200) {
         // Handle different response formats
-        final userData = response.data['data'] ?? response.data;
+        final userData = response.data['data']?['user'] ?? response.data['data'] ?? response.data;
         final user = User.fromJson(userData);
         
         // Profile image is now handled during registration via FormData
@@ -198,17 +198,6 @@ class UserApiService {
         final token = responseData['access_token'] ?? responseData['token'] ?? '';
         final refreshToken = responseData['refresh_token'] ?? '';
 
-        debugPrint('🔍 Login API Response - User Data:');
-        debugPrint('🔍 Raw response: ${response.data}');
-        debugPrint('🔍 User data: $userData');
-        debugPrint('   Raw userData: $userData');
-        debugPrint('   date_of_birth: ${userData['date_of_birth']}');
-        debugPrint('   birth_time: ${userData['birth_time']}');
-        debugPrint('   birth_place: ${userData['birth_place']}');
-        debugPrint('   profile_image: ${userData['profile_image']}');
-        debugPrint('   Access Token: ${token.length > 10 ? '${token.substring(0, 10)}...' : token}');
-        debugPrint('   Refresh Token: ${refreshToken.length > 10 ? '${refreshToken.substring(0, 10)}...' : refreshToken}');
-
         return {'user': User.fromJson(userData), 'token': token, 'refresh_token': refreshToken};
       } else {
         debugPrint('🚨 DEBUG: Login failed with status: ${response.statusCode}');
@@ -222,7 +211,6 @@ class UserApiService {
       debugPrint('   - Error Type: ${e.type}');
       debugPrint('   - Error Message: ${e.message}');
       debugPrint('   - Request URI: ${e.requestOptions.uri}');
-      debugPrint('   - Request Data: ${e.requestOptions.data}');
 
       // Check for USER_NOT_REGISTERED error (404 response for Google sign-in)
       if (e.response?.statusCode == 404 && e.response?.data != null) {

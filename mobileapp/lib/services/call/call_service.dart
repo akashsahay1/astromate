@@ -6,6 +6,7 @@ import '../api/calls_api_service.dart';
 import '../auth/auth_service.dart';
 import '../socket/socket_service.dart';
 import '../service_locator.dart';
+import '../webrtc/webrtc_service.dart' show WebRTCService;
 
 class CallService extends ChangeNotifier {
   static CallService? _instance;
@@ -339,6 +340,9 @@ class CallService extends ChangeNotifier {
         // Add to sessions list
         _callSessions.insert(0, session);
         _activeCallSession = session;
+
+        // Signalling listeners must exist before the astrologer can answer
+        await getIt<WebRTCService>().initialize();
 
         // Emit call request via socket using SocketService method
         await _socketService.initiateCallSession(

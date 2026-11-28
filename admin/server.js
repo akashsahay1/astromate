@@ -91,6 +91,20 @@ app.prepare().then(() => {
     }
   });
 
+  const online = (userId) => (io.sockets.adapter.rooms.get(roomOf(userId))?.size || 0) > 0;
+  const CALL_TYPES = { $in: ['voice_call', 'video_call'] };
+  const DROP_GRACE_MS = Number(process.env.CALL_DROP_GRACE_MS) || 45000;
+  const RING_MS = Number(process.env.CALL_RING_MS) || 50000; // app's own missed timer is 45s
+
+  // Close a live call and tell both sides (used when someone's app died and never sent end_call).
+  const finishCall = async (session, reason) => {
+    const { modifiedCount } = await (await getDb()).collection('sessions').updateOne(
+      { _id: session._id, status: 'connected' },
+      { $set: { status: 'completed', end_reason: reason, end_time: new Date(), updated_at: new Date() } });
+    if (!modifiedCount) return;
+    for (const id of [session.user_id, session.astrologer_id]) io.to(roomOf(id)).emit('call_ended', { session_id: String(session._id), ended_by: reason });
+  };
+
   // Socket.IO connection handling
   io.on('connection', (socket) => {
     const me = socket.data.user;
@@ -129,10 +143,13 @@ app.prepare().then(() => {
         // Receiver already on a call → busy, instead of a second call hijacking the first
         const receiverIdForBusy = callerType === 'customer' ? session.astrologer_id : session.user_id;
         const busy = await db.collection('sessions').findOne({
-          _id: { $ne: session._id }, session_type: { $in: ['voice_call', 'video_call'] }, status: 'connected',
+          _id: { $ne: session._id }, session_type: CALL_TYPES, status: 'connected',
           $or: [{ user_id: receiverIdForBusy }, { astrologer_id: receiverIdForBusy }],
         });
-        if (busy) {
+        // A call left "connected" by a crash or server restart must not block the astrologer forever
+        if (busy && !(online(busy.user_id) && online(busy.astrologer_id))) {
+          await finishCall(busy, 'disconnected');
+        } else if (busy) {
           await db.collection('sessions').updateOne({ _id: session._id }, { $set: { status: 'rejected', end_reason: 'busy', end_time: new Date(), updated_at: new Date() } });
           socket.emit('call_rejected', { session_id: sessionId, reason: 'busy' });
           return;
@@ -143,6 +160,17 @@ app.prepare().then(() => {
           { _id: new ObjectId(sessionId) },
           { $set: { status: 'ringing', updated_at: new Date() } }
         );
+
+        // Nobody answered: end the ringing on both sides (the receiver's app may be closed, so it can't time out itself)
+        setTimeout(async () => {
+          try {
+            const r = await db.collection('sessions').updateOne({ _id: session._id, status: 'ringing' },
+              { $set: { status: 'missed', end_reason: 'missed', end_time: new Date(), updated_at: new Date() } });
+            if (!r.modifiedCount) return;
+            io.to(roomOf(callerId)).emit('call_rejected', { session_id: sessionId, reason: 'missed' });
+            io.to(roomOf(session.user_id === callerId ? session.astrologer_id : session.user_id)).emit('call_ended', { session_id: sessionId, ended_by: 'missed' });
+          } catch (e) { console.error('❌ [CALL] ring timeout error:', e); }
+        }, RING_MS);
 
         // Determine receiver
         const receiverId = callerType === 'customer' ? session.astrologer_id : session.user_id;
@@ -236,16 +264,7 @@ app.prepare().then(() => {
               },
               android: {
                 priority: 'high',
-                ttl: 45000, // 45 seconds TTL matching ring duration
-                notification: {
-                  channelId: 'incoming_calls',
-                  priority: 'max',
-                  defaultSound: true,
-                  defaultVibrateTimings: true,
-                  visibility: 'public',
-                  title: `Incoming ${callType || 'voice'} call`,
-                  body: `${displayName} is calling you`
-                }
+                ttl: 45000 // matches ring duration; data-only so the app shows one full-screen call UI
               },
               apns: {
                 payload: {
@@ -1187,6 +1206,14 @@ app.prepare().then(() => {
       console.log('🔌 Client disconnected:', socket.id, 'Reason:', reason);
       // Clean up user from connected users map to prevent memory leak
       connectedUsers.delete(socket.id);
+      // Dropped mid-call and not back within the grace period → end the call for the other side
+      setTimeout(async () => {
+        try {
+          if (online(me.userId)) return;
+          const live = await (await getDb()).collection('sessions').find({ session_type: CALL_TYPES, status: 'connected', $or: [{ user_id: me.userId }, { astrologer_id: me.userId }] }).toArray();
+          for (const s of live) await finishCall(s, 'disconnected');
+        } catch (e) { console.error('❌ [CALL] drop cleanup error:', e); }
+      }, DROP_GRACE_MS);
     });
 
     // Error handling

@@ -248,7 +248,7 @@ class _EditBirthInfoScreenState extends State<EditBirthInfoScreen> {
       appBar: AppBar(
         title: const Text('Birth Information'),
         backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight,
+        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
         elevation: 0,
       ),
       body: _isLoading

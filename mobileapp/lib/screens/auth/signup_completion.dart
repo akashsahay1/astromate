@@ -576,7 +576,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
                   child: Text(
                     _selectedDate != null
                         ? DateFormat('MMMM dd, yyyy').format(_selectedDate!)
-                        : 'January 01, 2000',
+                        : 'Select date',
                     style: AppTextStyles.bodyLarge.copyWith(
                       color: _selectedDate != null
                           ? AppColors.textPrimary
@@ -622,7 +622,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
             Expanded(
               child: _buildPickerField(
                 value: _selectedHour?.toString().padLeft(2, '0'),
-                placeholder: '07',
+                placeholder: 'Hour',
                 onTap: () => _showHourPicker(),
               ),
             ),
@@ -631,7 +631,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
             Expanded(
               child: _buildPickerField(
                 value: _selectedMinute?.toString().padLeft(2, '0'),
-                placeholder: '30',
+                placeholder: 'Minute',
                 onTap: () => _showMinutePicker(),
               ),
             ),
@@ -640,7 +640,7 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
             Expanded(
               child: _buildPickerField(
                 value: _selectedHour != null ? _selectedPeriod : null,
-                placeholder: 'PM',
+                placeholder: 'AM/PM',
                 onTap: () => _showPeriodPicker(),
               ),
             ),

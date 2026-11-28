@@ -1,3 +1,4 @@
+import '../auth/email_auth.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -515,6 +516,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                 width: 26,
                                 height: 26,
                               ),
+                      ),
+                      const SizedBox(width: 20),
+                      _socialButton(
+                        label: 'Continue with email',
+                        background: AD.white,
+                        onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailAuthScreen())),
+                        child: const Icon(Icons.mail_outline, color: AD.astro, size: 26),
                       ),
                       if (Platform.isIOS) ...[
                         const SizedBox(width: 20),

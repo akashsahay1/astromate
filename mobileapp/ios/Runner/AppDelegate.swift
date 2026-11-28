@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import FirebaseAuth
 import FirebaseCore
 import FirebaseMessaging
 
@@ -41,7 +42,18 @@ import FirebaseMessaging
   // Handle APNS token registration
   override func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
     Messaging.messaging().apnsToken = deviceToken
+    Auth.auth().setAPNSToken(deviceToken, type: .unknown) // lets phone login verify silently instead of opening a web page
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
+  }
+
+  // Firebase phone login sends a silent push to check the app (FirebaseAppDelegateProxyEnabled is off, so pass it on)
+  override func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                            fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+    if Auth.auth().canHandleNotification(userInfo) {
+      completionHandler(.noData)
+      return
+    }
+    super.application(application, didReceiveRemoteNotification: userInfo, fetchCompletionHandler: completionHandler)
   }
 }
 

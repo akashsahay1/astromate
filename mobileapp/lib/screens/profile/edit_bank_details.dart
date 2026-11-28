@@ -331,7 +331,7 @@ class _EditBankDetailsScreenState extends State<EditBankDetailsScreen> {
       appBar: AppBar(
         title: const Text('Bank Details'),
         backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimaryLight,
+        foregroundColor: AppColors.textPrimaryLight, titleTextStyle: AppTextStyles.appBarTitle.copyWith(color: AppColors.textPrimaryLight),
         elevation: 0,
       ),
       body: _isLoading

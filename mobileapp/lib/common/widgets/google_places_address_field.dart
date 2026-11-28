@@ -146,7 +146,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     } catch (e) {
       debugPrint('📍 Error searching places: $e');
     } finally {
-      setState(() {
+      if (mounted) setState(() {
         _isLoading = false;
       });
     }
@@ -353,6 +353,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     return CompositedTransformTarget(
       link: _layerLink,
       child: TextFormField(
+          scrollPadding: const EdgeInsets.only(bottom: 220), // keep the suggestion list above the keyboard
         controller: widget.addressController,
         focusNode: _focusNode,
         enabled: widget.enabled,

@@ -42,6 +42,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   late final AuthService _authService;
 
   Timer? _callTimer;
+  StreamSubscription<webrtc.CallState>? _callStateSub;
   Duration _callDuration = Duration.zero;
 
   bool _isMuted = false;
@@ -98,8 +99,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   };
   late final void Function(dynamic) _onCallAnsweredEvent = (data) {
     if (!_isThisCall(data)) return;
-    if (_callTimer == null) _startCallTimer();
-    if (!_billingService.isSessionActive) _startBilling();
+    if (mounted) setState(() => _isConnecting = true); // timer and billing start once media is connected
   };
 
   void _setupCallListeners() {
@@ -142,8 +142,6 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
   void _onWebRTCStateChanged() {
     if (mounted) {
-      final wasConnected = _isConnected;
-      final wasConnecting = _isConnecting;
       setState(() {
         _isConnected = _webrtcService.isCallActive;
         _isConnecting = _webrtcService.callState == webrtc.CallState.connecting;
@@ -151,18 +149,12 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
         _isCameraOn = _webrtcService.isCameraOn;
       });
 
-      final shouldStartTimer = (_isConnected || _isConnecting) &&
-          !wasConnected &&
-          !wasConnecting &&
-          _callTimer == null;
+      final shouldStartTimer = _isConnected && _callTimer == null;
       if (shouldStartTimer) {
         _startCallTimer();
       }
 
-      final shouldStartBilling = (_isConnected || _isConnecting) &&
-          !wasConnected &&
-          !wasConnecting &&
-          !_billingService.isSessionActive;
+      final shouldStartBilling = _isConnected && !_billingService.isSessionActive;
       if (shouldStartBilling) {
         _startBilling();
       }
@@ -193,7 +185,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
       _initializeWebRTCAsync();
 
-      _webrtcService.callStateStream.listen((callState) {
+      _callStateSub = _webrtcService.callStateStream.listen((callState) {
         if (mounted) {
           setState(() {
             _isConnecting = callState == webrtc.CallState.connecting ||
@@ -202,8 +194,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
             _isConnected = callState == webrtc.CallState.connected;
           });
 
-          if ((callState == webrtc.CallState.connected ||
-                  callState == webrtc.CallState.connecting) &&
+          if (callState == webrtc.CallState.connected &&
               !_billingService.isSessionActive) {
             _startBilling();
             if (_callTimer == null) {
@@ -281,6 +272,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     _socketService.off('call_answered', _onCallAnsweredEvent);
     _callService.clearCallScreenActive();
     _callTimer?.cancel();
+    _callStateSub?.cancel();
     _webrtcService.removeListener(_onWebRTCStateChanged);
     _billingService.removeListener(_onBillingStateChanged);
     _networkDiagnostics.removeListener(_onNetworkMetricsChanged);
@@ -677,10 +669,6 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       String formattedBilled, String callDuration, String reason) {
     if (!mounted) return;
 
-    final totalBilled = _billingService.totalBilled;
-    final astrologerEarnings = totalBilled * 0.8;
-    final formattedEarnings = '₹${astrologerEarnings.toStringAsFixed(2)}';
-
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (context) => const HistoryScreen()),
       (route) => route.isFirst,
@@ -690,7 +678,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-              'Call completed! Earned $formattedEarnings (Duration: $callDuration)'),
+              'Call completed (Duration: $callDuration). Earnings are in your wallet.'),
           backgroundColor: AppColors.success,
           duration: const Duration(seconds: 4),
         ),
@@ -733,6 +721,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
       if (astrologerData == null) {
         debugPrint('❌ No astrologer data found for billing');
+        _handleCallEnded('Could not start the call. Please try again.');
         return;
       }
 
@@ -762,6 +751,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       }
     } catch (e) {
       debugPrint('❌ Failed to start billing: $e');
+      _handleCallEnded('Could not start the call. Please try again.'); // never continue unbilled
     } finally {
       _isBillingStarting = false;
     }
