@@ -78,10 +78,10 @@ class ProfileCompletionService extends ChangeNotifier {
     if (_user!.email == null || _user!.email!.isEmpty) {
       _emailMissingFields.add('Email address');
     }
-    if (_user!.isMerch) {
+    // everyone who is reviewed needs a phone number we can reach them on
+    if ((_user!.phone ?? '').replaceAll(RegExp(r'\D'), '').length < 10) _emailMissingFields.add('Phone number');
+    if (!_user!.isMerch && _user!.emailVerified != true) {
       // sellers: the API needs an email and phone to contact them, not an OTP-verified email
-      if ((_user!.phone ?? '').isEmpty) _emailMissingFields.add('Phone number');
-    } else if (_user!.emailVerified != true) {
       _emailMissingFields.add('Email verification');
     }
     _isEmailVerified = _emailMissingFields.isEmpty;
@@ -126,7 +126,7 @@ class ProfileCompletionService extends ChangeNotifier {
     if (_user!.ifscCode == null || _user!.ifscCode!.isEmpty) {
       _bankMissingFields.add('IFSC code');
     }
-    if (_user!.isMerch && (_user!.panCardUrl ?? '').isEmpty) _bankMissingFields.add('PAN card image');
+    if ((_user!.panCardUrl ?? '').isEmpty) _bankMissingFields.add('PAN card image'); // checked before approval for everyone
     _isBankDetailsComplete = _bankMissingFields.isEmpty;
 
     // Seller business info (GST optional)
@@ -143,6 +143,7 @@ class ProfileCompletionService extends ChangeNotifier {
     if (_user!.state == null || _user!.state!.isEmpty) {
       _addressMissingFields.add('State');
     }
+    if ((_user!.zip ?? '').trim().isEmpty) _addressMissingFields.add('PIN code');
     _isAddressComplete = _addressMissingFields.isEmpty;
   }
 
@@ -154,14 +155,9 @@ class ProfileCompletionService extends ChangeNotifier {
     if (_user == null || !(_user!.isAstrologer || _user!.isPandit)) return 100;
 
     // Weight each section
-    // Email: 20%, Professional: 30%, Rates: 25%, Bank: 25%
-    double percentage = 0;
-    if (_isEmailVerified) percentage += 20;
-    if (_isProfessionalInfoComplete) percentage += 30;
-    if (_isRatesComplete) percentage += 25;
-    if (_isBankDetailsComplete) percentage += 25;
-
-    return percentage.round();
+    // equal steps: contact, professional, address, rates (astrologers), bank + PAN
+    final steps = [_isEmailVerified, _isProfessionalInfoComplete, _isAddressComplete, if (!_user!.isPandit) _isRatesComplete, _isBankDetailsComplete];
+    return (100 * steps.where((b) => b).length / steps.length).round();
   }
 
   /// Check if profile is complete enough for approval
@@ -171,10 +167,9 @@ class ProfileCompletionService extends ChangeNotifier {
     // Already verified by admin - consider complete
     if (_user!.verificationStatus == VerificationStatus.verified) return true;
 
-    return _isEmailVerified &&
-           _isProfessionalInfoComplete &&
-           _isRatesComplete &&
-           _isBankDetailsComplete;
+    // the server's list is the source of truth when we have it (same rule the admin approves with)
+    if (_user!.profileMissing != null) return _user!.profileMissing!.isEmpty;
+    return _isEmailVerified && _isProfessionalInfoComplete && _isAddressComplete && _isRatesComplete && _isBankDetailsComplete;
   }
 
   /// Check if profile needs completion

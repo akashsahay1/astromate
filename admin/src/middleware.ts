@@ -27,9 +27,46 @@ const publicRoutes = ['/', '/login'];
 // Admin routes that require authentication - all routes except public ones
 const adminRoutes = ['/dashboard', '/accounts', '/sessions', '/products', '/orders', '/finance', '/notifications', '/reports', '/settings', '/maintenance', '/bookings', '/help', '/content', '/pandits', '/sellers'];
 
+// A valid token is not enough: the account must still exist and not be deleted/banned (tokens live 90 days).
+// ponytail: per-instance 15s cache; the check is a local call to /api/internal/account-status (middleware runs on
+// the edge runtime, which must not touch the DB or buffer request bodies — that broke file uploads).
+const accountCache = new Map<string, { ok: boolean; at: number }>();
+async function accountGone(token: string, origin: string): Promise<boolean> {
+  let userId: string;
+  try {
+    const { payload } = await jwtVerify(token, JWT_SECRET);
+    userId = String(payload.userId ?? payload.user_id ?? '');
+  } catch {
+    return false; // bad/expired token: the route's own auth answers that
+  }
+  if (!userId) return false;
+  const hit = accountCache.get(userId);
+  if (hit && Date.now() - hit.at < 15_000) return !hit.ok;
+  try {
+    const r = await fetch(`${origin}/api/internal/account-status`, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const ok = r.ok && (await r.json()).ok === true;
+    accountCache.set(userId, { ok, at: Date.now() });
+    return !ok;
+  } catch {
+    return false; // never lock people out because of our own hiccup
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const method = request.method;
+
+  const bearer = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
+  const sessionToken = bearer || request.cookies.get('auth-token')?.value;
+  if (sessionToken && !pathname.startsWith('/api/auth/') && !pathname.startsWith('/_next/') && !pathname.startsWith('/api/internal/')
+      && await accountGone(sessionToken, `http://127.0.0.1:${process.env.PORT || 4001}`)) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json({ success: false, error: 'USER_NOT_FOUND', message: 'This account no longer exists' }, { status: 401 });
+    }
+    const response = NextResponse.redirect(new URL('/login', request.url));
+    response.cookies.delete('auth-token');
+    return response;
+  }
 
   // Block POST requests probing for Server Actions (scanner/bot attacks)
   if (method === 'POST') {

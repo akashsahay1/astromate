@@ -493,7 +493,7 @@ class _EditBankDetailsScreenState extends State<EditBankDetailsScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                'You can update your details while waiting for approval.',
+                                'You can fill in missing details. Submitted details can\'t be changed while under review.',
                                 style: AppTextStyles.bodySmall.copyWith(
                                   color: AppColors.info,
                                 ),

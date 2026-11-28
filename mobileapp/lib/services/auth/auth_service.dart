@@ -787,7 +787,13 @@ class AuthService {
           throw Exception('Session expired. Please log in again.');
         }
       }
-      throw Exception('Failed to update profile: ${e.toString()}');
+      // Show the server's own sentence (e.g. "Your profile is under review…"), never Dio internals
+      final serverMsg = e is DioException && e.response?.data is Map ? (e.response!.data as Map)['message']?.toString() : null;
+      throw Exception(serverMsg?.isNotEmpty == true
+          ? serverMsg
+          : e is DioException && e.response == null
+              ? 'No internet connection. Please try again.'
+              : "Couldn't save your changes. Please try again.");
     }
   }
 

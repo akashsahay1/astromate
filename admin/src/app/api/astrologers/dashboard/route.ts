@@ -414,6 +414,12 @@ export async function PUT(request: NextRequest) {
 
     // Note: Removed availability system - astrologers are always available when online
 
+    if (is_online === true) {
+      const me = await usersCollection.findOne({ user_id: astrologerId }, { projection: { account_status: 1, verification_status: 1 } });
+      if (me?.account_status !== 'active' || me?.verification_status !== 'verified') {
+        return NextResponse.json({ success: false, error: 'NOT_APPROVED', message: 'You can go online once your profile is approved' }, { status: 403 });
+      }
+    }
     if (typeof is_online === 'boolean') {
       updateData.is_online = is_online;
       if (is_online) {

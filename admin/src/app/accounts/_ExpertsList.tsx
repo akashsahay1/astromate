@@ -7,9 +7,10 @@ import { useRouter } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
   Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, StatusTag, Person, Avatar,
-  Drawer, Modal, Field, Select, Input, KV, confirm, toast, fmtDate, downloadCsv, type Column,
+  Drawer, Modal, Field, Select, Input, KV, askReason, confirm, toast, fmtDate, downloadCsv, type Column,
 } from '@/components/ds';
 import { api, qs } from '@/lib/admin-api';
+import { expertMissing } from '@/lib/expert-profile';
 
 type Expert = {
   _id: string; user_id?: string; display_id?: string; username?: string; full_name: string; email_address: string; phone_number?: string; profile_image?: string;
@@ -60,6 +61,30 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
   const [bulk, setBulk] = useState<{ field: string; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<Expert | null>(null);
+  // Full record of the open application (bank, PAN, address…) to show what's missing before approving
+  const [full, setFull] = useState<Record<string, unknown> | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  useEffect(() => {
+    setFull(null);
+    if (view) api<{ user: Record<string, unknown> }>(`/api/users/${view._id}`).then(d => setFull(d.user)).catch(() => {});
+  }, [view]);
+  const missing = full ? expertMissing(full) : [];
+  const decide = async (decision: 'approve' | 'reject') => {
+    if (!view) return;
+    let reason: string | null = '';
+    if (decision === 'reject') {
+      reason = await askReason({ title: `Reject ${view.full_name}?`, text: 'They can fix their profile in the app and it comes back for review.',
+        reasonLabel: 'What should they fix? (sent to them by email)', confirmLabel: 'Reject', danger: true });
+      if (!reason) return;
+    } else if (!(await confirm({ title: `Approve ${view.full_name}?`, text: 'Their account becomes active and they can go online for consultations.', confirmLabel: 'Approve' }))) return;
+    setDeciding(true);
+    try {
+      await api(`/api/admin/experts/${view._id}/review`, { method: 'POST', body: { decision, reason } });
+      toast.ok(decision === 'approve' ? `${view.full_name} approved` : `${view.full_name} rejected — they've been emailed the reason`);
+      setView(null); load(page); loadCounts();
+    } catch (e) { toast.err((e as Error).message); }
+    setDeciding(false);
+  };
   const [counts, setCounts] = useState({ total: 0, active: 0, review: 0, rejected: 0, online: 0 });
   const [skills, setSkills] = useState<string[]>([]);
 
@@ -103,13 +128,14 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
   const remove = async (ids: string[]) => {
-    const ok = await confirm({
+    const reason = await askReason({
+      reasonLabel: 'Reason for deleting (sent to the user by email and notification)',
       title: ids.length > 1 ? `Delete ${ids.length} ${R.many}?` : `Delete this ${R.one.toLowerCase()}?`,
       text: 'Their account and profile are removed. This cannot be undone.', confirmLabel: 'Delete', danger: true,
     });
-    if (!ok) return;
+    if (!reason) return;
     setBusy(true);
-    const res = await Promise.allSettled(ids.map(id => api(`/api/users/${id}`, { method: 'DELETE' })));
+    const res = await Promise.allSettled(ids.map(id => api(`/api/users/${id}`, { method: 'DELETE', body: { reason } })));
     const failed = res.filter(r => r.status === 'rejected').length;
     if (failed) toast.err(`${ids.length - failed} deleted, ${failed} failed`); else toast.ok(ids.length > 1 ? `${ids.length} ${R.many} deleted` : `${R.one} deleted`);
     setSelected([]); setView(null); setBusy(false); load(); loadCounts();
@@ -220,6 +246,10 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
           footer={<>
             <Button variant="danger" onClick={() => remove([view._id])}>Delete</Button>
             <span className="ds-spacer" />
+            {view.verification_status !== 'verified' && <>
+              <Button variant="ghost" loading={deciding} onClick={() => decide('reject')}>Reject…</Button>
+              <Button loading={deciding} disabled={!full || missing.length > 0} title={missing.length ? 'The application is incomplete' : undefined} onClick={() => decide('approve')}>Approve</Button>
+            </>}
             <Button onClick={() => router.push(`/accounts/edit-user?id=${view._id}`)}>Open full profile & review</Button>
           </>}>
           <div className="ds-stack">
@@ -238,6 +268,14 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
                 </div>
               </div>
             </Card>
+            {view.verification_status !== 'verified' && full && (
+              <Card title={missing.length ? 'Application incomplete' : 'Ready for review'}>
+                {missing.length
+                  ? <><p style={{ margin: '0 0 8px', fontSize: 13.5 }}>The applicant still has to add these in the app. You can reject with a note, but not approve yet:</p>
+                      <div className="ds-row" style={{ flexWrap: 'wrap', gap: 6 }}>{missing.map(m => <Tag key={m} tone="danger">{m}</Tag>)}</div></>
+                  : <p style={{ margin: 0, fontSize: 13.5 }}>Everything needed is filled in, including bank details and PAN card. Check the details, then approve or reject.</p>}
+              </Card>
+            )}
             <Card title="Contact">
               <KV rows={[['Email', view.email_address || '—'], ['Phone', view.phone_number || '—'], ['Location', [view.city, view.state].filter(Boolean).join(', ') || '—'], ['Joined', fmtDate(view.created_at)], ['Profile submitted', fmtDate(view.profile_submitted_at)]]} />
             </Card>

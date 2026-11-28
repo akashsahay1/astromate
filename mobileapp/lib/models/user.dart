@@ -21,6 +21,8 @@ class User {
   final DateTime? verifiedAt;
   final String? verifiedBy;
   final String? rejectionReason;
+  /// What the application still needs, from the server (null = not sent, e.g. customers)
+  final List<String>? profileMissing;
   final bool? emailVerified;  // Whether email is verified (OTP)
   final bool? phoneVerified;  // Whether phone is verified (OTP)
 
@@ -97,6 +99,7 @@ class User {
     this.verifiedAt,
     this.verifiedBy,
     this.rejectionReason,
+    this.profileMissing,
     this.emailVerified,
     this.phoneVerified,
 
@@ -263,6 +266,7 @@ class User {
         verifiedAt: json['verified_at'] != null ? DateTime.parse(json['verified_at'].toString()) : null,
         verifiedBy: json['verified_by']?.toString(),
         rejectionReason: json['rejection_reason']?.toString(),
+        profileMissing: json['profile_missing'] is List ? (json['profile_missing'] as List).map((e) => e.toString()).toList() : null,
         emailVerified: _parseBool(json['email_verified']),
         phoneVerified: _parseBool(json['phone_verified']),
 
@@ -349,6 +353,7 @@ class User {
       'verified_at': verifiedAt?.toIso8601String(),
       'verified_by': verifiedBy,
       'rejection_reason': rejectionReason,
+      if (profileMissing != null) 'profile_missing': profileMissing,
       'email_verified': emailVerified,
       'phone_verified': phoneVerified,
 
@@ -423,6 +428,7 @@ class User {
     DateTime? verifiedAt,
     String? verifiedBy,
     String? rejectionReason,
+    List<String>? profileMissing,
     bool? emailVerified,
     bool? phoneVerified,
 
@@ -500,6 +506,7 @@ class User {
       verifiedAt: verifiedAt ?? this.verifiedAt,
       verifiedBy: verifiedBy ?? this.verifiedBy,
       rejectionReason: rejectionReason ?? this.rejectionReason,
+      profileMissing: profileMissing ?? this.profileMissing,
       emailVerified: emailVerified ?? this.emailVerified,
       phoneVerified: phoneVerified ?? this.phoneVerified,
 
@@ -615,6 +622,7 @@ class User {
       if (verificationStatus == VerificationStatus.verified) {
         return true;
       }
+      if (profileMissing != null) return profileMissing!.isEmpty; // same rule the server and admin use
       // For new/pending astrologers, check if required professional fields are filled
       // Email is now required (verified via OTP) for profile completion
       return name.isNotEmpty &&

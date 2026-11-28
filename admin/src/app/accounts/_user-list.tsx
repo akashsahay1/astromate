@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
   Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, StatusTag, Person, Avatar,
-  Drawer, Modal, Field, Select, Input, KV, confirm, toast, fmtDate, inr, downloadCsv, type Column,
+  Drawer, Modal, Field, Select, Input, KV, askReason, confirm, toast, fmtDate, inr, downloadCsv, type Column,
 } from '@/components/ds';
 import { api, qs } from '@/lib/admin-api';
 
@@ -92,13 +92,14 @@ export default function UserListPage({ type, initialSearch = '' }: { type: Role;
   const deleteUrl = (id: string) => (type === 'administrator' ? `/api/admin/users?id=${id}` : `/api/users/${id}`);
 
   const remove = async (ids: string[]) => {
-    const ok = await confirm({
+    const reason = await askReason({
+      reasonLabel: 'Reason for deleting (sent to the user by email and notification)',
       title: ids.length > 1 ? `Delete ${ids.length} ${R.title.toLowerCase()}?` : `Delete this ${R.one}?`,
       text: 'Their account is removed permanently. This cannot be undone.', confirmLabel: 'Delete', danger: true,
     });
-    if (!ok) return;
+    if (!reason) return;
     setBusy(true);
-    const res = await Promise.allSettled(ids.map(id => api(deleteUrl(id), { method: 'DELETE' })));
+    const res = await Promise.allSettled(ids.map(id => api(deleteUrl(id), { method: 'DELETE', body: { reason } })));
     const failed = res.filter(r => r.status === 'rejected').length;
     if (failed) toast.err(`${ids.length - failed} deleted, ${failed} failed`);
     else toast.ok(ids.length > 1 ? `${ids.length} ${R.title.toLowerCase()} deleted` : `${R.one[0].toUpperCase()}${R.one.slice(1)} deleted`);

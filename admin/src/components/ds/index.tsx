@@ -381,26 +381,35 @@ export function Drawer({ title, subtitle, onClose, children, footer, width = 'no
 }
 
 /** Promise-based confirm dialog: `if (await confirm({...})) …`. Mount <ConfirmHost/> once (AdminLayout does). */
-type ConfirmOpts = { title: string; text?: React.ReactNode; confirmLabel?: string; danger?: boolean; requireText?: string };
-let openConfirm: ((o: ConfirmOpts) => Promise<boolean>) | null = null;
-export function confirm(o: ConfirmOpts): Promise<boolean> {
-  return openConfirm ? openConfirm(o) : Promise.resolve(window.confirm(o.title));
+type ConfirmOpts = { title: string; text?: React.ReactNode; confirmLabel?: string; danger?: boolean; requireText?: string; reasonLabel?: string };
+let openConfirm: ((o: ConfirmOpts) => Promise<string | false>) | null = null;
+export async function confirm(o: ConfirmOpts): Promise<boolean> {
+  return openConfirm ? (await openConfirm(o)) !== false : window.confirm(o.title);
+}
+/** Like confirm(), but the admin must type a reason (min 5 chars). Resolves to the reason, or null if cancelled. */
+export async function askReason(o: ConfirmOpts & { reasonLabel: string }): Promise<string | null> {
+  const r = openConfirm ? await openConfirm(o) : window.prompt(o.title);
+  return typeof r === 'string' && r.trim() ? r.trim() : null;
 }
 export function ConfirmHost() {
-  const [state, setState] = useState<(ConfirmOpts & { resolve: (v: boolean) => void }) | null>(null);
+  const [state, setState] = useState<(ConfirmOpts & { resolve: (v: string | false) => void }) | null>(null);
   const [typed, setTyped] = useState('');
+  const [reason, setReason] = useState('');
   useEffect(() => {
-    openConfirm = o => new Promise(resolve => { setTyped(''); setState({ ...o, resolve }); });
+    openConfirm = o => new Promise(resolve => { setTyped(''); setReason(''); setState({ ...o, resolve }); });
     return () => { openConfirm = null; };
   }, []);
   if (!state) return null;
-  const done = (v: boolean) => { state.resolve(v); setState(null); };
-  const blocked = !!state.requireText && typed.trim() !== state.requireText;
+  const done = (v: boolean) => { state.resolve(v ? reason.trim() || 'ok' : false); setState(null); };
+  const blocked = (!!state.requireText && typed.trim() !== state.requireText) || (!!state.reasonLabel && reason.trim().length < 5);
   return (
     <Modal title={state.title} icon={state.danger ? '⚠️' : '❔'} onClose={() => done(false)}
       footer={<><Button variant="ghost" onClick={() => done(false)}>Cancel</Button>
         <Button variant={state.danger ? 'danger' : 'primary'} disabled={blocked} onClick={() => done(true)}>{state.confirmLabel ?? 'Confirm'}</Button></>}>
       {state.text && <div style={{ fontSize: 14, color: 'var(--am-ink-2)' }}>{state.text}</div>}
+      {state.reasonLabel && (
+        <Field label={state.reasonLabel} hint="At least 5 characters. The user sees this."><Textarea autoFocus rows={3} value={reason} onChange={e => setReason(e.target.value)} /></Field>
+      )}
       {state.requireText && (
         <Field label={`Type ${state.requireText} to confirm`}><Input autoFocus value={typed} onChange={e => setTyped(e.target.value)} /></Field>
       )}

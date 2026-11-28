@@ -132,7 +132,9 @@ export async function POST(request: NextRequest) {
     const amountInPaise = Math.round(amount * 100);
 
     // Generate secure receipt ID
-    const secureReceipt = receipt || `${purpose}_${user.userId}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+    // Razorpay rejects receipts over 40 chars (error says 56, docs say 40); user ids alone are ~27
+    const secureReceipt = (typeof receipt === 'string' && receipt.length <= 40 ? receipt : '') ||
+      `${String(purpose).slice(0, 3)}_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
 
     // Create Razorpay order with comprehensive data
     const orderData = {

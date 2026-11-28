@@ -55,7 +55,7 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
           _WizardStep(id: 'address', title: 'Business Address', description: 'Where you ship orders from', icon: Icons.location_on_outlined),
           _WizardStep(id: 'bank', title: 'Bank & PAN', description: 'Add your bank account and PAN card to receive payouts', icon: Icons.account_balance_outlined),
         ]
-      : _allSteps.where((s) => _isPandit ? s.id != 'rates' : s.id != 'address').toList();
+      : _allSteps.where((s) => !(_isPandit && s.id == 'rates')).toList(); // address is needed for every expert
 
   static const List<_WizardStep> _allSteps = [
     _WizardStep(

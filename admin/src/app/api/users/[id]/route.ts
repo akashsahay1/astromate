@@ -5,7 +5,9 @@ import { ObjectId } from 'mongodb';
 import { omit } from '@/utils/omit';
 import { cleanupUserFiles } from '@/lib/file-cleanup';
 import { emailService } from '@/lib/email-service';
-import { PasswordSecurity, SecurityMiddleware } from '@/lib/security';
+import { expertMissing } from '@/lib/expert-profile';
+import { PasswordSecurity, SecurityMiddleware, getAuthUser } from '@/lib/security';
+import { getFirebaseApp } from '@/lib/notifications';
 import { Media } from '@/models';
 import { validateAllRates, hasAtLeastOneRate, getDefaultRates } from '@/lib/rate-validation';
 
@@ -260,56 +262,9 @@ export async function PUT(
 
       // Validate profile is complete before approving astrologer
       if (body.verification_status === 'verified') {
-        const missingForApproval: string[] = [];
-
-        // Check email
-        if (!email_address || (typeof email_address === 'string' && email_address.trim() === '')) {
-          missingForApproval.push('Email address');
-        }
-
-        // Check bio
-        if (!body.bio || (typeof body.bio === 'string' && body.bio.trim() === '')) {
-          missingForApproval.push('Bio/Description');
-        }
-
-        // Check skills (minimum 2; pandits need at least 1 puja specialty)
-        const skillsArray = Array.isArray(body.skills) ? body.skills : [];
-        if (skillsArray.length < (isPandit ? 1 : 2)) {
-          missingForApproval.push(isPandit ? 'Puja specialties (minimum 1 required)' : 'Skills (minimum 2 required)');
-        }
-
-        // Check languages (minimum 1 required)
-        const languagesValue = body.languages;
-        const hasLanguages = Array.isArray(languagesValue)
-          ? languagesValue.length > 0
-          : (typeof languagesValue === 'string' && languagesValue.trim() !== '');
-        if (!hasLanguages) {
-          missingForApproval.push('Languages (minimum 1 required)');
-        }
-
-        // Check rates using centralized validation
-        if (!isPandit && !hasAtLeastOneRate({
-          chat_rate: parseFloat(chat_rate) || 0,
-          call_rate: parseFloat(call_rate) || 0,
-          video_rate: parseFloat(video_rate) || 0,
-        })) {
-          missingForApproval.push('At least one service rate must be set');
-        }
-
-        // Check bank details
-        const bankDetails = body.bank_details || {};
-        if (!bankDetails.account_holder_name || bankDetails.account_holder_name.trim() === '') {
-          missingForApproval.push('Bank account holder name');
-        }
-        if (!bankDetails.account_number || bankDetails.account_number.trim() === '') {
-          missingForApproval.push('Bank account number');
-        }
-        if (!bankDetails.bank_name || bankDetails.bank_name.trim() === '') {
-          missingForApproval.push('Bank name');
-        }
-        if (!bankDetails.ifsc_code || bankDetails.ifsc_code.trim() === '') {
-          missingForApproval.push('IFSC code');
-        }
+        // Same rule the app uses to submit (src/lib/expert-profile.ts)
+        const current = (await (await DatabaseService.getCollection('users')).findOne({ _id: new ObjectId(id) })) || {};
+        const missingForApproval = expertMissing({ ...current, ...body, user_type });
 
         if (missingForApproval.length > 0) {
           return NextResponse.json(
@@ -598,6 +553,35 @@ export async function PUT(
   }
 }
 
+/** Last message to a deleted user. Best effort: a mail/push failure never blocks the delete. */
+async function notifyAccountDeleted(user: Record<string, unknown>, reason: string) {
+  const name = String(user.full_name || 'there');
+  const jobs: Promise<unknown>[] = [];
+  if (user.email_address) {
+    jobs.push(emailService.sendEmail({
+      to: String(user.email_address),
+      subject: 'Your Astromate account has been closed',
+      html: emailService.layout(`<h2 style="margin:0 0 12px">Your account has been closed</h2>
+        <p>Hello ${escapeHtml(name)},</p>
+        <p>Your Astromate account has been closed by our team.</p>
+        <p><strong>Reason:</strong> ${escapeHtml(reason)}</p>
+        <p>If you think this is a mistake, reply to this email or write to support@astromate.online.</p>`),
+      text: `Hello ${name}, your Astromate account has been closed by our team. Reason: ${reason}. If you think this is a mistake, write to support@astromate.online.`,
+    }));
+  }
+  const app = getFirebaseApp();
+  if (app && typeof user.fcm_token === 'string' && user.fcm_token) {
+    jobs.push(app.messaging().send({
+      token: user.fcm_token,
+      notification: { title: 'Your Astromate account has been closed', body: `Reason: ${reason}` },
+      data: { type: 'account_deleted' },
+    }));
+  }
+  const results = await Promise.allSettled(jobs.map(j => Promise.race([j, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 10_000))])));
+  results.forEach(r => r.status === 'rejected' && console.warn('account-deleted notice failed:', (r.reason as Error)?.message));
+}
+const escapeHtml = (t: string) => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -625,8 +609,17 @@ export async function DELETE(
       );
     }
 
-    // Note: User will be auto-logged out on next API call due to 401 USER_NOT_FOUND
-    // No need for socket push - the API auth middleware handles this
+    // The admin must say why; the user is told by email and (while we still have their device) push
+    const reason = String((await request.json().catch(() => ({})))?.reason ?? '').trim();
+    if (reason.length < 5) {
+      return NextResponse.json({ error: 'Please give a reason for deleting this account (at least 5 characters)' }, { status: 400 });
+    }
+    await notifyAccountDeleted(user, reason);
+    await (await DatabaseService.getCollection('deleted_accounts')).insertOne({
+      user_id: user.user_id, display_id: user.display_id, user_type: user.user_type, full_name: user.full_name,
+      email_address: user.email_address, phone_number: user.phone_number, reason,
+      deleted_by: (await getAuthUser(request))?.userId ?? null, deleted_at: new Date(),
+    });
 
     // Clean up associated files before deleting user (using utility function)
     await cleanupUserFiles(id, {
@@ -644,6 +637,10 @@ export async function DELETE(
         { status: 404 }
       );
     }
+
+    // Close their live chat/call connection now (server.js exposes the socket server)
+    (globalThis as { __astromateIo?: { in(room: string): { disconnectSockets(close?: boolean): void } } }).__astromateIo
+      ?.in(`user_${String(user.user_id ?? '').replace(/^user_/, '')}`).disconnectSockets(true);
 
     return NextResponse.json({
       message: 'User and associated files deleted successfully'

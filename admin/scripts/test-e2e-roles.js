@@ -60,7 +60,7 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
   await users.insertMany([
     { user_id: ADM, user_type: 'administrator', full_name: 'E2E Admin', email_address: 'e2e.admin@test.local', account_status: 'active', created_at: now },
     { user_id: CUST, user_type: 'customer', full_name: 'E2E Customer', email_address: 'e2e.cust@test.local', phone_number: '9000000101', account_status: 'active', verification_status: 'verified', wallet_balance: 20000, created_at: now },
-    { user_id: PAN, user_type: 'pandit', full_name: 'Pandit Test Sharma', email_address: 'e2e.pandit@test.local', phone_number: '9000000102', gender: 'male', account_status: 'pending_verification', verification_status: 'pending', profile_submitted_at: now, bio: 'Test pandit', skills: ['Ganesh Puja'], languages: ['Hindi'], experience_years: 5, bank_details: bank, pan_card_id: 'media_test_pan', ...addrFields, created_at: now },
+    { user_id: PAN, user_type: 'pandit', full_name: 'Pandit Test Sharma', email_address: 'e2e.pandit@test.local', phone_number: '9000000102', gender: 'male', account_status: 'pending_verification', verification_status: 'pending', profile_submitted_at: now, bio: 'Test pandit who performs Ganesh puja and Satyanarayan katha at home.', email_verified: true, skills: ['Ganesh Puja'], languages: ['Hindi'], experience_years: 5, bank_details: bank, pan_card_id: 'media_test_pan', ...addrFields, created_at: now },
     { user_id: AST, user_type: 'astrologer', full_name: 'Astro Test Verma', email_address: 'e2e.astro@test.local', phone_number: '9000000103', account_status: 'active', verification_status: 'verified', skills: ['Vedic', 'Tarot'], languages: ['Hindi'], call_rate: 20, chat_rate: 20, video_rate: 20, created_at: now },
     { user_id: MER, user_type: 'merch', full_name: 'Seller Test', business_name: 'Test Rudraksha Store', email_address: 'e2e.seller@test.local', phone_number: '9000000104', account_status: 'active', verification_status: 'verified', bank_details: bank, pan_card_id: 'media_test_pan', ...addrFields, created_at: now },
   ]);
@@ -75,7 +75,7 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     ok('unapproved pandit cannot use pandit API', (await call('GET', '/pandit/bookings', tP)).s >= 400);
     const approve = {
       full_name: pandit.full_name, email_address: pandit.email_address, user_type: 'pandit', phone_number: pandit.phone_number, gender: 'male',
-      ...addrFields, skills: ['Ganesh Puja'], languages: ['Hindi'], bio: 'Test pandit', experience_years: 5,
+      ...addrFields, skills: ['Ganesh Puja'], languages: ['Hindi'], bio: 'Test pandit who performs Ganesh puja and Satyanarayan katha at home.', email_verified: true, experience_years: 5,
       account_status: 'pending_verification', verification_status: 'verified', bank_details: bank,
     };
     const ap = await call('PUT', `/users/${pandit._id}`, tA, approve);

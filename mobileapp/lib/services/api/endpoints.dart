@@ -33,7 +33,6 @@ class ApiEndpoints {
   static const String updateFcmToken = '/notifications/fcm-token';
   
   // Socket endpoints
-  static const String socket = '/socket';
 
   // Auth endpoints (for future implementation)
   static const String auth = '/auth';

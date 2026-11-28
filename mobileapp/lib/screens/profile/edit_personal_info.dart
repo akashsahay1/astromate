@@ -471,7 +471,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                         LengthLimitingTextInputFormatter(10),
                       ],
                       validator: (value) {
-                        if (_isMerch && (value ?? '').trim().isEmpty) return 'Please enter your phone number';
+                        if ((_isMerch || _isAstrologer) && (value ?? '').trim().isEmpty) return 'Please enter your phone number';
                         if (value != null && value.trim().isNotEmpty) {
                           if (value.trim().length != 10) {
                             return 'Phone number must be 10 digits';
@@ -512,7 +512,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Text(
-                                      'You can update your details while waiting for approval',
+                                      'You can fill in missing details. Submitted details can\'t be changed while under review.',
                                       style: AppTextStyles.bodySmall.copyWith(
                                         color: AppColors.textPrimaryLight,
                                       ),

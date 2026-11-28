@@ -78,12 +78,16 @@ app.prepare().then(() => {
     }
   });
 
+  globalThis.__astromateIo = io; // lets the admin "delete user" API disconnect that user's sockets
+
   // Every socket must present a valid access token; identity comes ONLY from it, never from event payloads.
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     try {
       const token = socket.handshake.auth?.token || socket.handshake.query?.token;
       const p = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'astromate-api', audience: 'astromate-app' });
       if (!p.userId || !['customer', 'astrologer'].includes(p.user_type)) throw new Error('not an app user');
+      const acct = await (await getDb()).collection('users').findOne({ user_id: p.userId }, { projection: { account_status: 1 } });
+      if (!acct || ['deleted', 'banned'].includes(acct.account_status)) throw new Error('account gone');
       socket.data.user = { userId: p.userId, userType: p.user_type };
       next();
     } catch {

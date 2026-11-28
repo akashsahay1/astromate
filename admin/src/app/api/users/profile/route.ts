@@ -10,36 +10,16 @@ import {
 } from '../../../../lib/security';
 import { Media } from '@/models';
 import { emailService } from '@/lib/email-service';
+import { expertMissing } from '@/lib/expert-profile';
 import { validateAllRates, hasAtLeastOneRate } from '../../../../lib/rate-validation';
 
 // Pandits share the astrologer profile + review flow (rates optional for pandits)
 const EXPERTS = ['astrologer', 'pandit'];
 
-// Helper function to check if astrologer profile is complete
-// This mirrors the Flutter User model's isProfileComplete getter
+// Complete = nothing missing by the shared rule (src/lib/expert-profile.ts); approved profiles always count as complete
 function isAstrologerProfileComplete(user: Record<string, unknown>): boolean {
   if (!EXPERTS.includes(String(user.user_type))) return false;
-
-  // If already verified by admin, consider complete
-  if (user.verification_status === 'verified') return true;
-
-  const hasName = Boolean(user.full_name && String(user.full_name).trim());
-  const hasEmail = Boolean(user.email_address && String(user.email_address).trim());
-  const hasEmailVerified = user.email_verified === true;
-  const hasBio = Boolean(user.bio && String(user.bio).trim());
-  const hasExperience = Boolean(user.experience_years && Number(user.experience_years) > 0);
-  const hasLanguages = Boolean(user.languages && String(user.languages).trim());
-  const hasSkills = Boolean(user.skills && String(user.skills).trim());
-
-  // Use centralized rate validation
-  const hasRates = user.user_type === 'pandit' || hasAtLeastOneRate({ // pandit rates are optional
-    chat_rate: user.chat_rate as number | undefined,
-    call_rate: user.call_rate as number | undefined,
-    video_rate: user.video_rate as number | undefined,
-  });
-
-  return hasName && hasEmail && hasEmailVerified && hasBio &&
-         hasExperience && hasLanguages && hasSkills && hasRates;
+  return user.verification_status === 'verified' || expertMissing(user).length === 0;
 }
 
 // Merch sellers: shop + payout + KYC details are what the admin approves (GST optional)
@@ -246,7 +226,9 @@ export async function GET(request: NextRequest) {
           pan_card_id: dbUser.pan_card_id,
 
           // Profile submission timestamp
-          profile_submitted_at: dbUser.profile_submitted_at || null
+          profile_submitted_at: dbUser.profile_submitted_at || null,
+          // What the application still needs (same rule the server and admin use)
+          profile_missing: expertMissing(dbUser as Record<string, unknown>),
         })
       }
     });
@@ -371,6 +353,36 @@ export async function PUT(request: NextRequest) {
 
     if (existingUser.user_type !== 'merch') { delete updateData.business_name; delete updateData.gst_number; }
     else if (typeof updateData.gst_number === 'string') updateData.gst_number = updateData.gst_number.trim().toUpperCase();
+
+    // Experts: editable until submitted; read-only while under review; editable again if rejected;
+    // after approval only a few public fields (anything else goes through support).
+    if (EXPERTS.includes(existingUser.user_type)) {
+      const approved = existingUser.verification_status === 'verified';
+      const underReview = !approved && !!existingUser.profile_submitted_at && existingUser.verification_status !== 'rejected';
+      if (approved || underReview) {
+        const allowed = new Set(approved ? ['bio', 'languages', 'call_rate', 'chat_rate', 'video_rate', 'profile_image'] : []);
+        const bank = (existingUser.bank_details || {}) as Record<string, unknown>;
+        const same = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || String(a ?? '') === String(b ?? '');
+        // Filling in a detail that was never given (e.g. bank/PAN after the profile counted as submitted) is fine;
+        // changing something already submitted is not.
+        const blank = (v: unknown) => v === undefined || v === null || String(v).trim() === '' || (Array.isArray(v) && v.length === 0);
+        const current = (k: string) => (['account_holder_name', 'account_number', 'bank_name', 'ifsc_code'].includes(k) ? bank[k] ?? existingUser[k] : existingUser[k]);
+        const changed = Object.keys(updateData).filter(k => !blank(current(k)) && !same(updateData[k], current(k)));
+        if (requestedEmail && requestedEmail !== String(existingUser.email_address || '').toLowerCase()) changed.push('email_address');
+        if (requestedUsername !== undefined && requestedUsername !== existingUser.username && !approved) changed.push('username');
+        if (profileImageFile && !approved && (existingUser.profile_image_id || existingUser.profile_image)) changed.push('profile_image');
+        if (panCardImageFile && existingUser.pan_card_id) changed.push('pan_card');
+        const blocked = changed.filter(k => !allowed.has(k) && k !== 'username');
+        if (blocked.length) {
+          return NextResponse.json({
+            success: false, error: approved ? 'PROFILE_LOCKED' : 'PROFILE_UNDER_REVIEW', fields: blocked,
+            message: approved
+              ? 'Your profile is approved. To change these details, please contact support@astromate.online.'
+              : 'Your profile is under review and cannot be changed right now.',
+          }, { status: 403 });
+        }
+      }
+    }
 
     const uname = await usernameUpdate(requestedUsername, existingUser);
     if (uname.error) {

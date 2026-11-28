@@ -19,6 +19,7 @@ import 'screens/auth/otp_verification.dart';
 import 'screens/auth/signup.dart';
 import 'screens/home/home.dart';
 import 'screens/pandit/pandit_home.dart';
+import 'screens/astrologer/approval_pending.dart';
 import 'screens/seller/seller_home.dart';
 import 'screens/bookings/my_bookings.dart';
 import 'screens/shop/orders_list.dart';
@@ -450,6 +451,8 @@ class AppHome extends StatelessWidget {
   Widget build(BuildContext context) {
     final u = getIt<AuthService>().currentUser;
     if (u?.isMerch == true) return const SellerHomeScreen();
+    // Astrologers can't use the app until the admin approves them (status + profile only)
+    if (u != null && u.isAstrologer && !(u.isAdminVerified && u.isActive)) return const ApprovalPendingScreen();
     return u?.isPandit == true ? const PanditHomeScreen() : const HomeScreen();
   }
 }

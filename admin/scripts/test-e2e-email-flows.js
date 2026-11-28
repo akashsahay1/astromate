@@ -68,7 +68,13 @@ async function waitMail(box, to, subject) {
   const mongo = await MongoClient.connect(process.env.MONGODB_URL || 'mongodb://127.0.0.1:27017');
   const users = mongo.db(process.env.DB_NAME || 'astromateDB').collection('users');
   const ADMIN = `test_e2e_admin_${TAG}`, MANAGER = `test_e2e_manager_${TAG}`;
-  const cleanup = () => users.deleteMany({ $or: [{ email_address: { $in: [CUST.email, ASTRO.email] } }, { user_id: { $in: [ADMIN, MANAGER] } }] });
+  const cleanup = async () => {
+    for (const u of await users.find({ email_address: { $in: [CUST.email, ASTRO.email] }, pan_card_id: { $exists: true } }).toArray()) {
+      const m = await mongo.db(process.env.DB_NAME || 'astromateDB').collection('media').findOne({ media_id: u.pan_card_id });
+      if (m) { await mongo.db(process.env.DB_NAME || 'astromateDB').collection('media').deleteOne({ _id: m._id }); fs.rmSync(require('path').join(process.cwd(), 'public', m.file_path), { force: true }); }
+    }
+    return users.deleteMany({ $or: [{ email_address: { $in: [CUST.email, ASTRO.email] } }, { user_id: { $in: [ADMIN, MANAGER] } }] });
+  };
   await users.insertMany([
     { user_id: ADMIN, user_type: 'administrator', full_name: 'E2E Admin', account_status: 'active', created_at: new Date() },
     { user_id: MANAGER, user_type: 'manager', full_name: 'E2E Manager', account_status: 'active', created_at: new Date() },
@@ -124,6 +130,11 @@ async function waitMail(box, to, subject) {
       address: '1 MG Road', city: 'Ranchi', state: 'Jharkhand', country: 'India', zip: '834001', qualifications: 'Jyotish Acharya',
       account_holder_name: ASTRO.name, account_number: '123456789012', bank_name: 'SBI', ifsc_code: 'SBIN0001234',
     };
+    // PAN card photo is part of a complete application (multipart upload, like the app)
+    const fd = new FormData();
+    fd.append('pan_card_image', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), 'pan.png');
+    const pan = await fetch(API + '/users/profile', { method: 'PUT', headers: { Authorization: `Bearer ${tA}` }, body: fd });
+    ok('astrologer uploads the PAN card', pan.status === 200, pan.status);
     r = await call('PUT', '/users/profile', tA, profile);
     ok('astrologer submits the complete profile', r.s === 200, r.j);
     let u = await users.findOne({ email_address: ASTRO.email });

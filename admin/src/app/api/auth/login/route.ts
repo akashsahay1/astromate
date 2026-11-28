@@ -379,9 +379,12 @@ async function handleLogin(request: NextRequest): Promise<NextResponse> {
       session_id: tokenPayload.session_id 
     });
 
+    // Experts are listed for consultations only once approved; customers are just "in the app"
+    const mayBeOnline = !['astrologer', 'pandit'].includes(user.user_type) || (user.account_status === 'active' && user.verification_status === 'verified');
+
     // Update user login information
     const updateData: Record<string, unknown> = {
-      is_online: true,
+      is_online: mayBeOnline,
       last_login: new Date(),
       updated_at: new Date(),
       failed_login_attempts: 0, // Reset failed attempts
@@ -490,7 +493,7 @@ async function handleLogin(request: NextRequest): Promise<NextResponse> {
             auth_type: user.auth_type || 'email',
             profile_image: resolvedProfileImage || '',
             wallet_balance: user.wallet_balance || 0,
-            is_online: true,
+            is_online: mayBeOnline,
             gender: user.gender || '',
             date_of_birth: user.date_of_birth || '',
             birth_time: user.birth_time || '',
