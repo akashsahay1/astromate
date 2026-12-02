@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
 import { emailService } from '@/lib/email-service';
+import { adminSupportTicketEmail } from '@/lib/email-templates';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 
 // Help Center "Raise a ticket": staff report a problem with the panel to platform support.
 const PRIORITIES = ['low', 'medium', 'high'];
-const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const who = (req: AuthenticatedNextRequest) => {
   const u = (req.user || {}) as unknown as { userId?: string; user_id?: string; full_name?: string; email?: string; user_type?: string };
   return { id: String(u.userId || u.user_id || ''), name: u.full_name || u.email || 'Admin', email: u.email || '', type: u.user_type || '' };
@@ -40,16 +40,9 @@ async function handlePOST(req: AuthenticatedNextRequest) {
   let emailed = false;
   try {
     const to = process.env.SUPPORT_EMAIL ? [process.env.SUPPORT_EMAIL] : await emailService.adminEmails();
-    emailed = to.length > 0 && await emailService.sendEmail({
-      to,
-      subject: `[Support ${priority.toUpperCase()}] ${subject}`,
-      html: emailService.layout(`<h2 style="margin:0 0 12px">New admin support ticket</h2>
-        <p><strong>From:</strong> ${esc(me.name)} (${esc(me.id)}${me.email ? `, ${esc(me.email)}` : ''})<br>
-        <strong>Priority:</strong> ${esc(priority)}<br><strong>Subject:</strong> ${esc(subject)}</p>
-        <p style="white-space:pre-wrap">${esc(description)}</p>
-        <p style="color:#666;font-size:12px">Ticket ${insertedId} · collection <code>support_tickets</code></p>`),
-      text: `Support ticket from ${me.name} (${me.id}) [${priority}]\n${subject}\n\n${description}`,
-    });
+    emailed = to.length > 0 && await emailService.sendEmail({ to, ...adminSupportTicketEmail({
+      fromName: me.name, fromId: me.id, fromEmail: me.email || undefined, priority, subject, description, ticketId: String(insertedId),
+    }) });
   } catch (e) {
     console.error('support ticket email failed:', e);
   }

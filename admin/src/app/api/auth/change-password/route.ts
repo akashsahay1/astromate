@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '../../../../lib/database';
+import { emailService } from '@/lib/email-service';
+import { passwordChangedEmail } from '@/lib/email-templates';
 import {
   PasswordSecurity,
   SecurityMiddleware,
@@ -202,6 +204,7 @@ export async function POST(request: NextRequest) {
         message: 'Failed to update password'
       }, { status: 500 });
     }
+    emailService.send(dbUser.email_address, passwordChangedEmail(String(dbUser.full_name || 'there'))).catch(e => console.error('password changed email failed:', e));
 
 
     return NextResponse.json({

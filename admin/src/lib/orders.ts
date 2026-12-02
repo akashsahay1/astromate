@@ -1,6 +1,8 @@
 import type { Document, WithId } from 'mongodb';
 import DatabaseService from '@/lib/database';
 import NotificationService from '@/lib/notifications';
+import { emailService } from '@/lib/email-service';
+import { orderConfirmedEmail, adminNewOrderEmail } from '@/lib/email-templates';
 
 /**
  * Mark a shop order paid exactly once, then take the stock and clear the cart.
@@ -22,7 +24,19 @@ export async function markOrderPaid(order: WithId<Document>, paymentId: string):
   await (await DatabaseService.getCollection('cart_items')).deleteMany({ user_id: order.user_id });
   // sellers hear about their items right away (not awaited: never delays or fails the payment)
   NotificationService.sendSellerNewOrderNotifications(order as Parameters<typeof NotificationService.sendSellerNewOrderNotifications>[0]).catch(e => console.error('seller notify', e));
+  emailOrderPaid(order).catch(e => console.error('order paid emails failed:', e));
   return true;
+}
+
+/** Receipt to the customer + "new paid order" to the admins. */
+async function emailOrderPaid(order: WithId<Document>) {
+  const customer = await (await DatabaseService.getCollection('users')).findOne({ user_id: order.user_id }, { projection: { full_name: 1, email_address: 1 } });
+  const o = order as unknown as Parameters<typeof orderConfirmedEmail>[1];
+  const name = String(customer?.full_name || order.shipping_address?.full_name || 'there');
+  await Promise.all([
+    emailService.send(customer?.email_address, orderConfirmedEmail(name, o)),
+    emailService.toAdmins(adminNewOrderEmail({ ...o, customerName: name, customerEmail: customer?.email_address })),
+  ]);
 }
 
 /**

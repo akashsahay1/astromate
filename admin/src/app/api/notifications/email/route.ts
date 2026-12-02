@@ -3,150 +3,13 @@ import DatabaseService from '@/lib/database';
 import { getAuthUser, unauthorized } from '@/lib/security';
 
 import { emailService } from '@/lib/email-service';
+import { genericNotificationEmail } from '@/lib/email-templates';
 
-// Email templates
-const getEmailTemplate = (type: string, data: Record<string, unknown>) => {
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://astromate.online';
-  
-  switch (type) {
-    case 'order_confirmation':
-      return {
-        subject: `Order Confirmation - ${data.order_number}`,
-        html: `
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta charset="utf-8">
-            <title>Order Confirmation</title>
-            <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: #DB0007; color: white; padding: 20px; text-align: center; }
-              .content { padding: 20px; }
-              .order-details { background: #f8f9fa; padding: 15px; margin: 20px 0; border-radius: 5px; }
-              .item { border-bottom: 1px solid #eee; padding: 10px 0; }
-              .total { font-weight: bold; font-size: 18px; color: #DB0007; }
-              .footer { text-align: center; padding: 20px; color: #666; }
-              .btn { background: #DB0007; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block; }
-            </style>
-          </head>
-          <body>
-            <div class="container">
-              <div class="header">
-                <h1>Order Confirmed!</h1>
-              </div>
-              <div class="content">
-                <p>Dear ${data.user_name},</p>
-                <p>Thank you for your order! We're pleased to confirm your order has been received and is being processed.</p>
-                
-                <div class="order-details">
-                  <h3>Order Details</h3>
-                  <p><strong>Order Number:</strong> ${data.order_number}</p>
-                  <p><strong>Order Date:</strong> ${new Date(data.order_date as string).toLocaleDateString()}</p>
-                  <p><strong>Payment Method:</strong> ${data.payment_method === 'cod' ? 'Cash on Delivery' : 'Online Payment'}</p>
-                  
-                  <h4>Items Ordered:</h4>
-                  ${(data.items as Array<Record<string, unknown>>).map((item) => `
-                    <div class="item">
-                      <strong>${item.product_name}</strong><br>
-                      Quantity: ${item.quantity} × ₹${item.price_at_time} = ₹${item.total_price}
-                    </div>
-                  `).join('')}
-                  
-                  <div style="margin-top: 15px;">
-                    <p>Subtotal: ₹${data.subtotal}</p>
-                    <p>Shipping: ₹${data.shipping_cost}</p>
-                    <p>Tax (GST): ₹${data.tax_amount}</p>
-                    <p class="total">Total: ₹${data.total_amount}</p>
-                  </div>
-                </div>
-                
-                <div class="order-details">
-                  <h4>Shipping Address:</h4>
-                  <p>
-                    ${(data.shipping_address as Record<string, unknown>).full_name}<br>
-                    ${(data.shipping_address as Record<string, unknown>).phone_number}<br>
-                    ${(data.shipping_address as Record<string, unknown>).address_line_1}<br>
-                    ${(data.shipping_address as Record<string, unknown>).address_line_2 ? (data.shipping_address as Record<string, unknown>).address_line_2 + '<br>' : ''}
-                    ${(data.shipping_address as Record<string, unknown>).city}, ${(data.shipping_address as Record<string, unknown>).state} - ${(data.shipping_address as Record<string, unknown>).postal_code}
-                  </p>
-                </div>
-                
-                <p>We'll send you another email with tracking information once your order has been shipped.</p>
-                <p style="text-align: center; margin: 30px 0;">
-                  <a href="${baseUrl}/orders/${data.order_id}" class="btn">Track Your Order</a>
-                </p>
-              </div>
-              <div class="footer">
-                <p>Need help? Contact us at <a href="mailto:support@astromate.online">support@astromate.online</a></p>
-                <p>&copy; 2024 Astromate. All rights reserved.</p>
-              </div>
-            </div>
-          </body>
-          </html>
-        `
-      };
-
-    case 'order_status_update':
-      return {
-        subject: `Order Update - ${data.order_number}`,
-        html: `
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta charset="utf-8">
-            <title>Order Status Update</title>
-            <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: #DB0007; color: white; padding: 20px; text-align: center; }
-              .content { padding: 20px; }
-              .status-update { background: #e8f5e8; padding: 15px; margin: 20px 0; border-radius: 5px; border-left: 4px solid #28a745; }
-              .footer { text-align: center; padding: 20px; color: #666; }
-              .btn { background: #DB0007; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block; }
-            </style>
-          </head>
-          <body>
-            <div class="container">
-              <div class="header">
-                <h1>Order Status Update</h1>
-              </div>
-              <div class="content">
-                <p>Dear ${data.user_name},</p>
-                <p>We have an update on your order <strong>${data.order_number}</strong>.</p>
-                
-                <div class="status-update">
-                  <h3>Status: ${(data.status as string).charAt(0).toUpperCase() + (data.status as string).slice(1)}</h3>
-                  ${data.tracking_number ? `<p><strong>Tracking Number:</strong> ${data.tracking_number}</p>` : ''}
-                  ${data.status === 'shipped' ? '<p>Your order is on its way! You should receive it within 3-5 business days.</p>' : ''}
-                  ${data.status === 'delivered' ? '<p>Your order has been delivered! We hope you enjoy your purchase.</p>' : ''}
-                </div>
-                
-                <p style="text-align: center; margin: 30px 0;">
-                  <a href="${baseUrl}/orders/${data.order_id}" class="btn">View Order Details</a>
-                </p>
-              </div>
-              <div class="footer">
-                <p>Need help? Contact us at <a href="mailto:support@astromate.online">support@astromate.online</a></p>
-                <p>&copy; 2024 Astromate. All rights reserved.</p>
-              </div>
-            </div>
-          </body>
-          </html>
-        `
-      };
-
-    default:
-      return {
-        subject: 'Notification from Astromate',
-        html: `
-          <p>Hello,</p>
-          <p>This is a notification from Astromate.</p>
-          <p>Best regards,<br>Astromate Team</p>
-        `
-      };
-  }
-};
+// Order confirmations are sent by the server when the payment settles (lib/orders.ts markOrderPaid),
+// so the app's own 'order_confirmation' request is acknowledged without sending a duplicate.
+const SENT_BY_SERVER = ['order_confirmation'];
+const getEmailTemplate = (data: Record<string, unknown>) =>
+  genericNotificationEmail(String(data.subject || data.title || 'Update from Astromate'), String(data.message || `Hi ${data.user_name}, there is an update on your Astromate account.`));
 
 // POST - Send email notification
 interface EmailNotificationBody {
@@ -182,13 +45,15 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
 
+    if (SENT_BY_SERVER.includes(type)) return NextResponse.json({ success: true, message: 'Sent by the server when the payment completed' });
+
     // Get email template
-    const emailContent = getEmailTemplate(type, {
+    const emailContent = getEmailTemplate({
       user_name: recipient_name || 'Customer',
       ...data
     });
 
-    const sent = await emailService.sendEmail({ to: recipient_email, subject: emailContent.subject, html: emailContent.html });
+    const sent = await emailService.send(recipient_email, emailContent);
     if (!sent) throw new Error('Email not sent (SMTP not configured or rejected)');
 
     // Log email to database

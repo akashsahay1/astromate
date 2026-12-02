@@ -109,15 +109,15 @@ async function waitMail(box, to, subject) {
     r = await call('POST', '/auth/register', null, { full_name: ASTRO.name, email_address: ASTRO.email, password: PW1, user_type: 'astrologer', auth_type: 'email' });
     ok('astrologer signs up', r.s === 201, r.j);
     ok('astrologer gets the welcome email', !!await waitMail(BOX, ASTRO.email, 'Welcome to Astromate'));
-    ok('admin mailbox told about the new astrologer signup', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `New User Registration - ${ASTRO.name}`));
+    ok('admin mailbox told about the new astrologer signup', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `New astrologer sign-up: ${ASTRO.name}`));
     r = await call('POST', '/auth/login', null, { identifier: ASTRO.email, auth_type: 'email', password: PW1 });
     ok('astrologer logs in (pending accounts can still log in to finish the profile)', r.s === 200, r.j);
     const tA = r.j?.data?.access_token;
 
     // verify the email with the code that is actually emailed (what the website profile form does)
     await call('POST', '/auth/send-otp', null, { identifier: ASTRO.email, auth_type: 'email' });
-    const otpMail = await waitMail(BOX, ASTRO.email, 'Your OTP Code');
-    const otp = otpMail?.match(/Your OTP code is: (\d{4,8})/)?.[1];
+    const otpMail = await waitMail(BOX, ASTRO.email, 'Your Astromate verification code');
+    const otp = otpMail?.match(/verification code is (\d{4,8})/)?.[1];
     ok('email verification code arrives', !!otp);
     r = await call('POST', '/auth/verify-otp', null, { identifier: ASTRO.email, otp, auth_type: 'email' });
     ok('code verifies', r.s === 200, r.j);
@@ -139,7 +139,8 @@ async function waitMail(box, to, subject) {
     ok('astrologer submits the complete profile', r.s === 200, r.j);
     let u = await users.findOne({ email_address: ASTRO.email });
     ok('profile is waiting for review (not active yet)', !!u.profile_submitted_at && u.account_status === 'pending_verification' && u.verification_status !== 'verified', { st: u.account_status, v: u.verification_status });
-    ok('admin mailbox gets "New Astrologer Application"', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `New Astrologer Application - ${ASTRO.name}`));
+    ok('admin mailbox gets "Review needed"', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Review needed: astrologer ${ASTRO.name}`));
+    ok('astrologer gets "profile received, under review"', !!await waitMail(BOX, ASTRO.email, 'received your astrologer profile'));
 
     // body the admin panel sends when saving the edit-user form
     const panelBody = extra => ({
@@ -151,9 +152,9 @@ async function waitMail(box, to, subject) {
     const REASON = 'Please add your certificate details to the bio';
     r = await call('PUT', `/users/${u._id}`, tManager, panelBody({ verification_status: 'rejected', verification_status_message: REASON }));
     ok('MANAGER rejects with a reason', r.s === 200, r.j);
-    const rej = await waitMail(BOX, ASTRO.email, 'Application Update');
+    const rej = await waitMail(BOX, ASTRO.email, 'application needs changes');
     ok('astrologer gets the rejection email with the reason', !!rej && rej.includes(REASON), rej?.slice(-300));
-    ok('admin mailbox gets a copy of the rejection', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Astrologer rejected - ${ASTRO.name}`));
+    ok('admin mailbox gets a copy of the rejection', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Astrologer rejected: ${ASTRO.name}`));
     const me = await call('GET', '/users/profile', tA);
     const meU = me.j?.data?.user ?? me.j?.user ?? me.j?.data;
     ok('astrologer sees "rejected" + the reason in their profile', meU?.verification_status === 'rejected' && meU?.rejection_reason === REASON, meU && { v: meU.verification_status, m: meU.rejection_reason });
@@ -161,14 +162,14 @@ async function waitMail(box, to, subject) {
     r = await call('PUT', '/users/profile', tA, { bio: profile.bio + ' Certified: Jyotish Acharya, 2015.' });
     u = await users.findOne({ _id: u._id });
     ok('astrologer fixes it → back to pending review', r.s === 200 && u.verification_status === 'pending', { s: r.s, v: u.verification_status });
-    ok('admin mailbox told about the resubmission', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `New Astrologer Application - ${ASTRO.name}`));
+    ok('admin mailbox told about the resubmission', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Review needed: astrologer ${ASTRO.name}`));
 
     r = await call('PUT', `/users/${u._id}`, tAdmin, panelBody({ bio: u.bio, verification_status: 'verified', account_status: 'pending_verification' }));
     ok('ADMIN approves', r.s === 200, r.j);
     u = await users.findOne({ _id: u._id });
     ok('approval also activates the account', u.verification_status === 'verified' && u.account_status === 'active', { v: u.verification_status, a: u.account_status });
-    ok('astrologer gets the approval email', !!await waitMail(BOX, ASTRO.email, 'Application Approved'));
-    ok('admin mailbox gets a copy of the approval', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Astrologer approved - ${ASTRO.name}`));
+    ok('astrologer gets the approval email', !!await waitMail(BOX, ASTRO.email, 'approved'));
+    ok('admin mailbox gets a copy of the approval', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Astrologer approved: ${ASTRO.name}`));
     r = await call('GET', '/astrologers/available?featured=false&limit=200');
     const listed = JSON.stringify(r.j).includes(ASTRO.name);
     ok('approved astrologer is listed on the platform', listed, { s: r.s });

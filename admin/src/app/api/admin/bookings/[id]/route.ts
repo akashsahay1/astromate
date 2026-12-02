@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Document } from 'mongodb';
 import DatabaseService from '@/lib/database';
+import { emailService } from '@/lib/email-service';
+import { bookingAssignedCustomerEmail, bookingAssignedExpertEmail } from '@/lib/email-templates';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import { assigneeType, CAN_ASSIGN, CAN_CANCEL, NEXT_STATUS, refundBooking, type BookingStatus, type StatusEvent } from '@/lib/bookings';
 
@@ -87,11 +90,26 @@ async function handlePATCH(req: AuthenticatedNextRequest, ctx: Ctx) {
     { returnDocument: 'after' },
   );
   if (!updated) return fail(409, 'The booking changed meanwhile — reload and try again');
+  if (body.action === 'assign') emailAssigned(updated).catch(e => console.error('booking assigned emails failed:', e));
   if (body.action === 'cancel' && updated.payment_status === 'paid') {
     await refundBooking(updated._id); // wallet-paid booking → money back to the customer
     return NextResponse.json({ success: true, data: { ...updated, payment_status: 'refunded' } });
   }
   return NextResponse.json({ success: true, data: updated });
+}
+
+/** "Your booking is confirmed" to the customer, "new booking assigned" to the pandit / astrologer. */
+async function emailAssigned(b: Document) {
+  const users = await DatabaseService.getCollection('users');
+  const [customer, expert] = await Promise.all([
+    users.findOne({ user_id: b.customer_id }, { projection: { full_name: 1, email_address: 1 } }),
+    users.findOne({ user_id: b.assigned_to }, { projection: { full_name: 1, email_address: 1 } }),
+  ]);
+  const mb = b as Parameters<typeof bookingAssignedCustomerEmail>[1];
+  await Promise.all([
+    emailService.send(customer?.email_address, bookingAssignedCustomerEmail(String(customer?.full_name || b.customer_name || 'there'), mb)),
+    emailService.send(expert?.email_address, bookingAssignedExpertEmail(String(expert?.full_name || b.assigned_name || ''), mb)),
+  ]);
 }
 
 export async function GET(request: NextRequest, ctx: Ctx) {

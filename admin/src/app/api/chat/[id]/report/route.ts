@@ -3,11 +3,11 @@ import { ObjectId } from 'mongodb';
 import DatabaseService from '@/lib/database';
 import { getAuthUser, unauthorized } from '@/lib/security';
 import { emailService } from '@/lib/email-service';
+import { adminChatReportedEmail } from '@/lib/email-templates';
 
 // App Store / Play require a way to report abusive user content: a participant reports a chat,
 // we keep the report with the recent messages as evidence and email the admins.
 const REASONS = ['abusive', 'spam', 'inappropriate', 'fraud', 'other'];
-const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await getAuthUser(request);
@@ -55,15 +55,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     users.findOne({ user_id: auth.userId }, { projection: { full_name: 1, email_address: 1 } }),
     users.findOne({ user_id: reportedUserId }, { projection: { full_name: 1, email_address: 1 } }),
   ]);
-  emailService.adminEmails().then(to => !to.length ? false : emailService.sendEmail({
-    to,
-    subject: `Chat reported (${reason}) - ${reported?.full_name ?? reportedUserId}`,
-    html: emailService.layout(`<h2 style="margin:0 0 12px">A chat was reported</h2>
-      <p><strong>Reported:</strong> ${esc(reported?.full_name)} (${esc(reportedUserId)})<br>
-      <strong>By:</strong> ${esc(reporter?.full_name)} (${esc(auth.userId)}, ${esc(auth.userType)})<br>
-      <strong>Reason:</strong> ${esc(reason)}<br><strong>Details:</strong> ${esc(details) || '—'}<br>
-      <strong>Session:</strong> ${esc(id)}</p><p>The last ${recent.length} messages are stored with the report (collection <code>reports</code>).</p>`),
-    text: `Chat ${id} reported by ${auth.userId} (${reason}): ${details}`,
+  emailService.toAdmins(adminChatReportedEmail({
+    reportedName: reported?.full_name, reportedId: reportedUserId, reporterName: reporter?.full_name, reporterId: auth.userId,
+    reporterType: auth.userType, reason, details, sessionId: id, messages: recent.length,
   })).catch(e => console.error('report email failed:', e));
 
   return NextResponse.json({ success: true, message: 'Thanks — our team will review this chat within 24 hours.' });

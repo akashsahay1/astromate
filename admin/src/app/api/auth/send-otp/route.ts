@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ensureUserIdentity } from '@/lib/user-identity';
 import DatabaseService from '@/lib/database';
 import { emailService } from '@/lib/email-service';
+import { otpEmail } from '@/lib/email-templates';
 import { InputSanitizer } from '@/lib/security';
 import {
   generateOTP,
@@ -10,7 +11,6 @@ import {
   sendOTPSMS,
   OTP_BYPASS_MODE,
   isOtpTestPhone,
-  MAX_OTP_REQUESTS_PER_HOUR,
 } from '@/lib/otp';
 
 // Email validation helper
@@ -54,18 +54,7 @@ function buildEmailQuery(email: string): object {
 // Send OTP via email
 async function sendOTPEmail(email: string, otp: string): Promise<boolean> {
   try {
-    return await emailService.sendEmail({
-      to: email,
-      subject: 'Your OTP Code - Astromate',
-      html: emailService.layout(`
-        <h2 style="margin: 0 0 12px 0; font-size: 20px;">Your verification code</h2>
-        <p style="margin: 0;">Use this code to continue signing in to Astromate:</p>
-        <div style="background: #FFF6DB; border: 1px solid #FEBC0C; padding: 20px; text-align: center; font-size: 32px; font-weight: bold; letter-spacing: 8px; margin: 20px 0; border-radius: 8px;">${otp}</div>
-        <p style="margin: 0;">This code expires in 10 minutes.</p>
-        <p style="color: #666; font-size: 12px; margin-top: 20px;">If you didn't request this code, you can ignore this email. Never share it with anyone.</p>
-      `),
-      text: `Your OTP code is: ${otp}. This code will expire in 10 minutes.`,
-    });
+    return await emailService.send(email, otpEmail(otp));
   } catch (error) {
     console.error('Error sending OTP email:', error);
     return false;

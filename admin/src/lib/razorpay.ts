@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import type { Document, WithId } from 'mongodb';
 import DatabaseService from '@/lib/database';
 import { markOrderPaid } from '@/lib/orders';
+import { emailService } from '@/lib/email-service';
+import { walletRechargedEmail } from '@/lib/email-templates';
 
 export async function getRazorpayConfig(): Promise<{ keyId: string; keySecret: string; webhookSecret?: string } | null> {
   const settings = await (await DatabaseService.getCollection('app_settings')).findOne({ type: 'general' });
@@ -81,10 +83,16 @@ export async function settleRazorpayPayment(opts: {
       { user_id: claimed.user_id },
       { $inc: { wallet_balance: amount }, $currentDate: { updated_at: true } },
     );
+    emailWalletReceipt(claimed.user_id, amount, opts.paymentId).catch(e => console.error('wallet receipt email failed:', e));
   } else if (claimed.purpose === 'product_purchase') {
     const order = await (await DatabaseService.getCollection('orders')).findOne({ razorpay_order_id: opts.razorpayOrderId, user_id: claimed.user_id });
     if (order) await markOrderPaid(order, opts.paymentId);
     else console.error(`Paid Razorpay order ${opts.razorpayOrderId} has no matching shop order — needs manual review`);
   }
   return { ok: true, transaction: claimed };
+}
+
+async function emailWalletReceipt(userId: string, amount: number, transactionId: string) {
+  const u = await (await DatabaseService.getCollection('users')).findOne({ user_id: userId }, { projection: { full_name: 1, email_address: 1, wallet_balance: 1 } });
+  await emailService.send(u?.email_address, walletRechargedEmail({ name: String(u?.full_name || 'there'), amount, balance: Number(u?.wallet_balance), transactionId }));
 }

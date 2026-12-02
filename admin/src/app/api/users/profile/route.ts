@@ -11,7 +11,7 @@ import {
 import { Media } from '@/models';
 import { emailService } from '@/lib/email-service';
 import { expertMissing } from '@/lib/expert-profile';
-import { validateAllRates, hasAtLeastOneRate } from '../../../../lib/rate-validation';
+import { validateAllRates } from '../../../../lib/rate-validation';
 
 // Pandits share the astrologer profile + review flow (rates optional for pandits)
 const EXPERTS = ['astrologer', 'pandit'];
@@ -730,36 +730,17 @@ export async function PUT(request: NextRequest) {
           console.log(`📅 Set profile_submitted_at for ${updatedUser.full_name}`);
         }
 
-        // Fetch all admin users' emails
-        try {
-          const adminEmails = await emailService.adminEmails();
-
-          console.log(`📧 Found ${adminEmails.length} admin(s) to notify: ${adminEmails.join(', ')}`);
-
-          if (adminEmails.length > 0) {
-            // Send notification asynchronously (don't block response)
-            emailService.sendAstrologerProfileCompleteNotification({
-              name: updatedUser.full_name as string,
-              email: updatedUser.email_address as string,
-              phone: updatedUser.phone_number as string | undefined,
-              userId: updatedUser.user_id as string,
-              experience: updatedUser.experience_years as number | undefined,
-              skills: updatedUser.skills as string | undefined,
-              languages: updatedUser.languages as string | undefined,
-            }, adminEmails).then(sent => {
-              if (sent) {
-                console.log(`✉️ Admin notification email sent successfully`);
-              } else {
-                console.warn(`⚠️ Failed to send admin notification email`);
-              }
-            }).catch(err => {
-              console.error(`❌ Error sending admin notification: ${err}`);
-            });
-          }
-        } catch (adminError) {
-          console.error('Error fetching admin users for notification:', adminError);
-          // Don't fail the request, just log the error
-        }
+        // "under review" to the expert, "review needed" to the admins (never blocks the response)
+        emailService.sendProfileSubmitted({
+          name: updatedUser.full_name as string,
+          email: updatedUser.email_address as string,
+          phone: updatedUser.phone_number as string | undefined,
+          user_type: String(existingUser.user_type),
+          userId: updatedUser.user_id as string,
+          experience: updatedUser.experience_years as number | undefined,
+          skills: Array.isArray(updatedUser.skills) ? updatedUser.skills.join(', ') : updatedUser.skills as string | undefined,
+          languages: Array.isArray(updatedUser.languages) ? updatedUser.languages.join(', ') : updatedUser.languages as string | undefined,
+        }, isResubmission).catch(err => console.error('profile submitted emails failed:', err));
       }
     }
 
@@ -771,8 +752,10 @@ export async function PUT(request: NextRequest) {
       await usersCollection.updateOne({ user_id: user.userId as string }, { $set: { verification_status: 'pending', profile_submitted_at: now } });
       updatedUser.verification_status = 'pending';
       updatedUser.profile_submitted_at = now;
-      const mailUser = { name: String(updatedUser.full_name), email: String(updatedUser.email_address || ''), phone: updatedUser.phone_number as string | undefined, user_type: 'merch', createdAt: now };
-      emailService.sendAdminSignupNotification(mailUser).catch(e => console.error('admin seller review email failed:', e));
+      emailService.sendProfileSubmitted({
+        name: String(updatedUser.full_name), email: String(updatedUser.email_address || ''), phone: updatedUser.phone_number as string | undefined,
+        user_type: 'merch', userId: String(updatedUser.user_id), business_name: updatedUser.business_name as string | undefined,
+      }, existingUser.verification_status === 'rejected').catch(e => console.error('seller submitted emails failed:', e));
     }
 
     // Get base URL for image resolution

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import DatabaseService from '@/lib/database';
 import { emailService } from '@/lib/email-service';
+import { passwordResetEmail } from '@/lib/email-templates';
 
 // POST { email } → emails a one-hour reset link to <FRONTEND_URL>/reset-password?token=…
 // The token itself is never stored, only its sha256 (auth/reset-password compares the hash).
@@ -38,17 +39,7 @@ export async function POST(request: NextRequest) {
   });
 
   const link = `${process.env.FRONTEND_URL || 'https://astromate.online'}/reset-password?token=${token}`;
-  const sent = await emailService.sendEmail({
-    to: email,
-    subject: 'Reset your Astromate password',
-    html: emailService.layout(`
-      <h2 style="margin:0 0 12px">Reset your password</h2>
-      <p>Hi ${String(user.full_name || '').replace(/[<>&"]/g, '')},</p>
-      <p>We received a request to reset your Astromate password. This link is valid for 1 hour.</p>
-      <p style="margin:24px 0"><a href="${link}" style="background:#DB0007;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold">Reset password</a></p>
-      <p style="font-size:13px;color:#666">If you didn't ask for this, ignore this email — your password stays the same.</p>`),
-    text: `Reset your Astromate password (valid for 1 hour): ${link}`,
-  });
+  const sent = await emailService.send(email, passwordResetEmail(String(user.full_name || ''), link));
   // Same answer either way (no account discovery); a send failure is for us to see in the logs.
   if (!sent) console.error(`forgot-password: reset email to ${email} was not sent (check SMTP settings)`);
   return generic;

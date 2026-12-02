@@ -1,4 +1,5 @@
 import { emailService } from './email-service';
+import { genericNotificationEmail, sellerNewOrderEmail, type Mail } from './email-templates';
 import admin from 'firebase-admin';
 import DatabaseService from './database';
 import { ObjectId } from 'mongodb';
@@ -130,13 +131,6 @@ interface NotificationPreferences {
   order_notifications: boolean;
   promotional_notifications: boolean;
   system_notifications: boolean;
-}
-
-interface EmailTemplate {
-  templateId?: string;
-  subject: string;
-  htmlContent: string;
-  textContent?: string;
 }
 
 export class NotificationService {
@@ -280,14 +274,7 @@ export class NotificationService {
         return false;
       }
 
-      const emailTemplate = this.getEmailTemplate(notification.type, { title: notification.title, message: notification.body, ...notification.data });
-      
-      const sent = await emailService.sendEmail({
-        to: target.email,
-        subject: emailTemplate.subject,
-        html: emailService.layout(emailTemplate.htmlContent),
-        text: emailTemplate.textContent || notification.body,
-      });
+      const sent = await emailService.send(target.email, this.getEmailTemplate(notification.type, { title: notification.title, message: notification.body, ...notification.data }));
       if (!sent) throw new Error('Email not sent');
       
       // Update delivery status
@@ -519,79 +506,12 @@ export class NotificationService {
     }
   }
 
-  /**
-   * Get email template for notification type
-   */
-  static getEmailTemplate(type: NotificationType, data?: Record<string, unknown>): EmailTemplate {
-    const baseUrl = process.env.FRONTEND_URL || 'https://astromate.online';
-    
-    switch (type) {
-      case NotificationType.PAYMENT_SUCCESS:
-        return {
-          subject: 'Payment Successful - Astromate',
-          htmlContent: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #DB0007;">Payment Successful! 💰</h2>
-              <p>Your payment of ₹${data?.amount} has been processed successfully.</p>
-              <p><strong>Transaction ID:</strong> ${data?.transactionId}</p>
-              <p><strong>Date:</strong> ${new Date().toLocaleDateString()}</p>
-              <div style="margin: 20px 0; padding: 15px; background-color: #f5f5f5; border-radius: 5px;">
-                <p style="margin: 0;">Your wallet has been credited and you can now enjoy our services!</p>
-              </div>
-              <a href="${baseUrl}/wallet" style="background-color: #DB0007; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">View Wallet</a>
-            </div>
-          `
-        };
-
-      case NotificationType.ORDER_PLACED:
-        return {
-          subject: 'Order Confirmation - Astromate',
-          htmlContent: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #DB0007;">Order Confirmed! 📦</h2>
-              <p>Thank you for your order. Here are the details:</p>
-              <p><strong>Order Number:</strong> ${data?.orderNumber}</p>
-              <p><strong>Total Amount:</strong> ₹${data?.totalAmount}</p>
-              <p><strong>Estimated Delivery:</strong> ${data?.estimatedDelivery || '3-5 business days'}</p>
-              <div style="margin: 20px 0; padding: 15px; background-color: #f5f5f5; border-radius: 5px;">
-                <p style="margin: 0;">We'll send you updates as your order is processed and shipped.</p>
-              </div>
-            </div>
-          `
-        };
-
-      case NotificationType.ASTROLOGER_APPROVED:
-        return {
-          subject: 'Welcome to Astromate - Application Approved! 🎉',
-          htmlContent: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #DB0007;">Congratulations! You're now an Astromate Astrologer! 🌟</h2>
-              <p>Your application has been approved and you can now start offering consultations.</p>
-              <div style="margin: 20px 0; padding: 15px; background-color: #f5f5f5; border-radius: 5px;">
-                <h3>Next Steps:</h3>
-                <ul>
-                  <li>Complete your profile setup</li>
-                  <li>Set your consultation rates</li>
-                  <li>Go online to start receiving requests</li>
-                </ul>
-              </div>
-              <a href="${baseUrl}/astrologer/dashboard" style="background-color: #DB0007; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Go to Dashboard</a>
-            </div>
-          `
-        };
-
-      default:
-        return {
-          subject: (data?.title as string) || 'Notification from Astromate',
-          htmlContent: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #DB0007;">${data?.title || 'Astromate'}</h2>
-              <p>${data?.message || 'You have a new notification from Astromate.'}</p>
-              <a href="${baseUrl}" style="background-color: #DB0007; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Open App</a>
-            </div>
-          `
-        };
+  /** Email version of a notification (designs in email-templates.ts). */
+  static getEmailTemplate(type: NotificationType, data: Record<string, unknown> = {}): Mail {
+    if (type === NotificationType.SELLER_NEW_ORDER && Array.isArray(data.items)) {
+      return sellerNewOrderEmail({ sellerName: String(data.sellerName || ''), orderNumber: String(data.orderNumber || ''), items: data.items, city: data.city as string | undefined });
     }
+    return genericNotificationEmail(String(data.title || ''), String(data.message || 'You have a new notification from Astromate.'));
   }
 
   /**
@@ -650,7 +570,6 @@ export class NotificationService {
    * Called once per order from markOrderPaid; failures are logged, never thrown.
    */
   static async sendSellerNewOrderNotifications(order: { order_number?: string; items?: { seller_id?: string | null; product_name?: string; name?: string; quantity?: number; total_price?: number; price?: number }[]; shipping_address?: { city?: string; state?: string } }): Promise<void> {
-    const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
     const bySeller = new Map<string, NonNullable<typeof order.items>>();
     for (const it of order.items || []) if (it.seller_id) bySeller.set(it.seller_id, [...(bySeller.get(it.seller_id) || []), it]);
     if (!bySeller.size) return;
@@ -661,19 +580,13 @@ export class NotificationService {
         const seller = await users.findOne({ user_id: sellerId, user_type: 'merch' });
         if (!seller) continue;
         const units = items.reduce((n, i) => n + Number(i.quantity || 1), 0);
-        const total = items.reduce((n, i) => n + Number(i.total_price ?? Number(i.price || 0) * Number(i.quantity || 1)), 0);
-        const lines = items.map(i => `<li>${esc(i.product_name || i.name)} × ${Number(i.quantity || 1)} — ₹${Number(i.total_price ?? Number(i.price || 0) * Number(i.quantity || 1)).toLocaleString('en-IN')}</li>`).join('');
         await this.sendToUser(
           { userId: sellerId, userType: seller.user_type, fcmToken: seller.fcm_token, email: seller.email_address },
           {
             type: NotificationType.SELLER_NEW_ORDER,
-            title: `New order ${esc(order.order_number)}: ${units} item${units === 1 ? '' : 's'} to pack`,
+            title: `New order ${order.order_number || ''}: ${units} item${units === 1 ? '' : 's'} to pack`,
             body: `You have a new paid order${where ? ` for ${where}` : ''}. Open the Astromate app → Orders to pack and ship it.`,
-            // the default email template renders title + message; message carries the item list
-            data: {
-              orderNumber: order.order_number || '', screen: 'seller_orders',
-              message: `<p>A customer has paid for an order with your products${where ? ` (delivery to ${esc(where)})` : ''}:</p><ul>${lines}</ul><p><strong>Your total: ₹${total.toLocaleString('en-IN')}</strong></p><p>Open the Astromate app → <strong>Orders</strong> to mark it packed and add tracking when shipped.</p>`,
-            },
+            data: { orderNumber: order.order_number || '', screen: 'seller_orders', sellerName: seller.business_name || seller.full_name || '', items, city: order.shipping_address?.city },
             priority: NotificationPriority.HIGH,
           },
         );

@@ -5,11 +5,12 @@ import { ObjectId } from 'mongodb';
 import { omit } from '@/utils/omit';
 import { cleanupUserFiles } from '@/lib/file-cleanup';
 import { emailService } from '@/lib/email-service';
+import { accountClosedEmail } from '@/lib/email-templates';
 import { expertMissing } from '@/lib/expert-profile';
 import { PasswordSecurity, SecurityMiddleware, getAuthUser } from '@/lib/security';
 import { getFirebaseApp } from '@/lib/notifications';
 import { Media } from '@/models';
-import { validateAllRates, hasAtLeastOneRate, getDefaultRates } from '@/lib/rate-validation';
+import { validateAllRates, getDefaultRates } from '@/lib/rate-validation';
 
 /**
  * Log verification status change to audit log
@@ -562,16 +563,7 @@ async function notifyAccountDeleted(user: Record<string, unknown>, reason: strin
   const name = String(user.full_name || 'there');
   const jobs: Promise<unknown>[] = [];
   if (user.email_address) {
-    jobs.push(emailService.sendEmail({
-      to: String(user.email_address),
-      subject: 'Your Astromate account has been closed',
-      html: emailService.layout(`<h2 style="margin:0 0 12px">Your account has been closed</h2>
-        <p>Hello ${escapeHtml(name)},</p>
-        <p>Your Astromate account has been closed by our team.</p>
-        <p><strong>Reason:</strong> ${escapeHtml(reason)}</p>
-        <p>If you think this is a mistake, reply to this email or write to support@astromate.online.</p>`),
-      text: `Hello ${name}, your Astromate account has been closed by our team. Reason: ${reason}. If you think this is a mistake, write to support@astromate.online.`,
-    }));
+    jobs.push(emailService.send(String(user.email_address), accountClosedEmail(name, reason)));
   }
   const app = getFirebaseApp();
   if (app && typeof user.fcm_token === 'string' && user.fcm_token) {
@@ -584,7 +576,6 @@ async function notifyAccountDeleted(user: Record<string, unknown>, reason: strin
   const results = await Promise.allSettled(jobs.map(j => Promise.race([j, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 10_000))])));
   results.forEach(r => r.status === 'rejected' && console.warn('account-deleted notice failed:', (r.reason as Error)?.message));
 }
-const escapeHtml = (t: string) => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 export async function DELETE(
   request: NextRequest,
