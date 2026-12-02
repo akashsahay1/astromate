@@ -2,18 +2,18 @@
 
 /**
  * Simple Firebase Admin SDK test script
- * Run with: node test-firebase.js
+ * Run with: node test-firebase.mjs
  */
 
-const admin = require('firebase-admin');
-const path = require('path');
-const fs = require('fs');
+import admin from 'firebase-admin';
+import path from 'path';
+import fs from 'fs';
 
 async function testFirebase() {
   console.log('\n=== Firebase Admin SDK Test ===\n');
 
   // Step 1: Check service account file
-  const serviceAccountPath = path.join(__dirname, 'service-account-key.json');
+  const serviceAccountPath = path.join(import.meta.dirname, 'service-account-key.json');
   console.log('1. Service account path:', serviceAccountPath);
 
   if (!fs.existsSync(serviceAccountPath)) {

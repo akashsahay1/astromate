@@ -1,9 +1,11 @@
 // Checks the astrologer profile rules the website and app rely on: email signup + password, server-checked email
 // verification, bank details stored where admin reads them, rejected → resubmit goes back to review, CORS preflight.
-// Needs the local dev server (OTP bypass 0000). Cleans up after itself. Run from admin/: node scripts/test-astrologer-web-profile.js
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
+// Needs the local dev server (OTP bypass 0000). Cleans up after itself. Run from admin/: node scripts/test-astrologer-web-profile.mjs
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import jwt from 'jsonwebtoken';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient } = mongodb;
 
 const API = 'http://127.0.0.1:4001/api';
 const EMAIL = `astro.web.${Date.now()}@example.com`, OTHER = `other.${Date.now()}@example.com`;

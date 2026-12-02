@@ -1,9 +1,12 @@
 // Live socket security/flow checks against the local dev server. Creates and removes its own test data.
-// Needs socket.io-client resolvable: NODE_PATH=<dir with socket.io-client>:./node_modules node scripts/test-socket.js (run from admin/, dev server up).
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient, ObjectId } = require('mongodb');
-const jwt = require('jsonwebtoken');
-const { io } = require('socket.io-client');
+// Needs socket.io-client resolvable: NODE_PATH=<dir with socket.io-client>:./node_modules node scripts/test-socket.mjs (run from admin/, dev server up).
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import { io } from 'socket.io-client';
+import jwt from 'jsonwebtoken';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient, ObjectId } = mongodb;
+
 
 const URL = 'http://127.0.0.1:4001';
 const tok = (userId, user_type) => jwt.sign({ userId, user_type }, process.env.JWT_SECRET, { issuer: 'astromate-api', audience: 'astromate-app', expiresIn: '1h' });

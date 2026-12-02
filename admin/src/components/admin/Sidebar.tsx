@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { NAV_GROUPS } from './nav';
@@ -38,8 +39,8 @@ export default function Sidebar({ open: openProp, onClose: onCloseProp }: { open
     {openEvt && <div className="am-scrim" onClick={onClose} aria-hidden />}
     <aside className={`am-sidebar ${open ? 'is-open' : ''}`} aria-label="Admin navigation">
       <Link href="/dashboard" className="am-brand" onClick={onClose}>
-        <img src="/logo-mark.png" alt="" height={30} />
-        <img src="/logo-wordmark-indigo.png" alt="Astromate" height={16} />
+        <Image src="/logo-mark.png" alt="" width={40} height={30} priority />
+        <Image src="/logo-wordmark.png" alt="Astromate" width={125} height={16} priority />
       </Link>
       <nav className="am-nav">
         {NAV_GROUPS.map(g => {

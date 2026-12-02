@@ -1,10 +1,15 @@
 // Astrologer lifecycle rules, enforced by the server (run from admin/ against a running server):
 // editable until submitted, read-only under review, editable when rejected, only a few fields after approval;
 // unapproved astrologers can't go online (login or toggle); admin delete needs a reason and is recorded.
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs');
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
+import path from 'path';
+import fs from 'fs';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient } = mongodb;
+
 const BASE = process.env.API_BASE || 'http://127.0.0.1:4001';
 let fails = 0;
 const ok = (n, c, x) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${n}`, c ? '' : JSON.stringify(x ?? '').slice(0, 300)); if (!c) fails++; };
@@ -42,7 +47,7 @@ const call = async (method, path, t, body) => { const r = await fetch(BASE + pat
     ok('PAN card upload (3 MB) saves', up.status === 200 && !!upUser.pan_card_id, { s: up.status, b: (await up.text()).slice(0, 200) });
     if (upUser.pan_card_id) {
       const m = await db.collection('media').findOne({ media_id: upUser.pan_card_id });
-      if (m) { await db.collection('media').deleteOne({ _id: m._id }); require('fs').rmSync(require('path').join(process.cwd(), 'public', m.file_path), { force: true }); }
+      if (m) { await db.collection('media').deleteOne({ _id: m._id }); fs.rmSync(path.join(process.cwd(), 'public', m.file_path), { force: true }); }
     }
 
     await setState({ profile_submitted_at: new Date(), bio: base.bio });

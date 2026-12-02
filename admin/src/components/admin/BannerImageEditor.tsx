@@ -2,6 +2,7 @@
 
 // Home banner image: pick a file, crop/zoom it to exactly 1080 × 706 with a live phone preview, upload the result.
 import React, { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import { Button, toast } from '@/components/ds';
 import { api } from '@/lib/admin-api';
 
@@ -54,7 +55,7 @@ export function BannerImageField({ value, onChange }: { value: string; onChange:
     <div className="ds-row" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
       {input}
       <div style={{ width: 150, aspectRatio: `${W} / ${H}`, borderRadius: 12, overflow: 'hidden', background: FILL, flexShrink: 0, display: 'grid', placeItems: 'center' }}>
-        {value ? <img src={value} alt="Banner" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span aria-hidden style={{ fontSize: 28 }}>🖼</span>}
+        {value ? <Image src={value} alt="Banner" width={150} height={98} unoptimized style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span aria-hidden style={{ fontSize: 28 }}>🖼</span>}
       </div>
       <div className="ds-stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
         <span className="ds-muted" style={{ fontSize: 12.5 }}>Upload any size (PNG, JPG, WebP or GIF). You crop and zoom it to the banner shape ({W} × {H}) before it is saved. The whole image is tappable.</span>
@@ -75,7 +76,7 @@ function CropEditor({ src, type, onDone, onCancel, onReplace }: { src: string; t
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
 
   useEffect(() => {
-    const i = new Image();
+    const i = new window.Image();
     i.onload = () => setImg(i);
     i.onerror = () => { toast.err('That image could not be opened'); onCancel(); };
     i.src = src;

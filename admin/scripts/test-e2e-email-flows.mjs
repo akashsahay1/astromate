@@ -2,13 +2,17 @@
 // Test users get plus-addresses on our own mailboxes (contact+…@astromate.online), and the script reads the
 // contact@ and admin@ inboxes over IMAP to prove each email really arrived. Cleans up users and test mails.
 //
-// Run on the server, from admin/:  MAILBOXES=/root/.astromate-mailboxes node scripts/test-e2e-email-flows.js
+// Run on the server, from admin/:  MAILBOXES=/root/.astromate-mailboxes node scripts/test-e2e-email-flows.mjs
 // MAILBOXES = file with "address password" lines (needs contact@ and admin@). API defaults to http://127.0.0.1:4001/api.
-require('dotenv').config({ path: '.env', quiet: true });
-const fs = require('fs');
-const tls = require('tls');
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import fs from 'fs';
+import tls from 'tls';
+import jwt from 'jsonwebtoken';
+import path from 'path';
+dotenv.config({ path: '.env', quiet: true });
+
+const { MongoClient } = mongodb;
 
 const API = process.env.API || 'http://127.0.0.1:4001/api';
 const DOMAIN = 'astromate.online';
@@ -71,7 +75,7 @@ async function waitMail(box, to, subject) {
   const cleanup = async () => {
     for (const u of await users.find({ email_address: { $in: [CUST.email, ASTRO.email] }, pan_card_id: { $exists: true } }).toArray()) {
       const m = await mongo.db(process.env.DB_NAME || 'astromateDB').collection('media').findOne({ media_id: u.pan_card_id });
-      if (m) { await mongo.db(process.env.DB_NAME || 'astromateDB').collection('media').deleteOne({ _id: m._id }); fs.rmSync(require('path').join(process.cwd(), 'public', m.file_path), { force: true }); }
+      if (m) { await mongo.db(process.env.DB_NAME || 'astromateDB').collection('media').deleteOne({ _id: m._id }); fs.rmSync(path.join(process.cwd(), 'public', m.file_path), { force: true }); }
     }
     return users.deleteMany({ $or: [{ email_address: { $in: [CUST.email, ASTRO.email] } }, { user_id: { $in: [ADMIN, MANAGER] } }] });
   };

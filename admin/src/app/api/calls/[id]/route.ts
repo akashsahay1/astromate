@@ -20,7 +20,6 @@ export async function GET(
   try {
     const resolvedParams = await params;
     const sessionId = resolvedParams.id;
-    const { searchParams } = new URL(request.url);
     const auth = await getAuthUser(request);
     if (!auth) return unauthorized();
     // identity from the token only; query params are ignored

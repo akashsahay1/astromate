@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Image from 'next/image';
 import AdminLayout from '@/components/admin/AdminLayout';
 import { Hero, SectionHeader, Card, Button, Tag, Drawer, Field, Input, Select, Toggle, Empty, Spinner, confirm, toast, fmtDate, inr, type Tone } from '@/components/ds';
 import { BannerImageField } from '@/components/admin/BannerImageEditor';
@@ -74,7 +75,7 @@ export default function HomeBannersPage() {
                       <button type="button" className="hb-mv" aria-label={`Move ${b.name} up`} disabled={i === 0} onClick={() => moveTo(b.id, i - 1)}>▲</button>
                       <button type="button" className="hb-mv" aria-label={`Move ${b.name} down`} disabled={i === rows.length - 1} onClick={() => moveTo(b.id, i + 1)}>▼</button>
                     </span>
-                    <img src={b.image_url} alt="" className="hb-thumb" />
+                    <Image src={b.image_url} alt="" width={62} height={41} unoptimized className="hb-thumb" />
                     <button type="button" className="hb-main" onClick={() => setEdit(b)}>
                       <strong>{b.name}</strong>
                       <small>Opens {targetLabel(b.target)} · {range(b)}</small>

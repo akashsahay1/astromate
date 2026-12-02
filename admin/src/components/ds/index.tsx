@@ -2,6 +2,7 @@
 
 // Astromate admin design system (client design, no Bootstrap). Styles: src/styles/ds.css
 import Link from 'next/link';
+import Image from 'next/image';
 import React, { useEffect, useState } from 'react';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -132,7 +133,7 @@ export function Avatar({ name, src, size = 36, status }: { name?: string; src?: 
   const [broken, setBroken] = useState(false);
   return (
     <span className="ds-avatar" style={{ width: size, height: size, background: color, fontSize: size * 0.36 }}>
-      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : initials}
+      {src && !broken ? <Image src={src} alt="" width={size} height={size} unoptimized onError={() => setBroken(true)} /> : initials}
       {status && <span className="ds-avatar-status" style={{ background: status === 'online' ? '#22c55e' : '#9ca3af' }} aria-label={status} />}
     </span>
   );
@@ -441,7 +442,7 @@ export function ToastHost() {
 export function Tile({ image, badge, title, children, actions }: { image?: string | null; badge?: React.ReactNode; title: string; children?: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <article className="ds-tile">
-      <div className="ds-tile-media">{image ? <img src={image} alt="" /> : <div style={{ height: '100%', display: 'grid', placeItems: 'center', fontSize: 34 }} aria-hidden>🪔</div>}{badge}</div>
+      <div className="ds-tile-media">{image ? <Image src={image} alt="" width={320} height={240} unoptimized /> : <div style={{ height: '100%', display: 'grid', placeItems: 'center', fontSize: 34 }} aria-hidden>🪔</div>}{badge}</div>
       <div className="ds-tile-body"><h5>{title}</h5>{children}</div>
       {actions && <div className="ds-tile-foot">{actions}</div>}
     </article>

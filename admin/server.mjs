@@ -1,12 +1,14 @@
-// Load environment variables from .env file
-require('dotenv').config();
+import dotenv from 'dotenv';
+import { createServer } from 'http';
+import next from 'next';
+import { Server } from 'socket.io';
+import mongodb from 'mongodb';
+import jwt from 'jsonwebtoken';
+import admin from 'firebase-admin';
 
-const { createServer } = require('http');
-const next = require('next');
-const { Server } = require('socket.io');
-const { MongoClient, ObjectId } = require('mongodb');
-const jwt = require('jsonwebtoken');
-const admin = require('firebase-admin');
+// Load environment variables from .env file (before anything below reads process.env)
+dotenv.config();
+const { MongoClient, ObjectId } = mongodb;
 
 const dev = process.env.NODE_ENV !== 'production';
 const hostname = '0.0.0.0'; // Accept connections from all network interfaces
@@ -129,7 +131,6 @@ app.prepare().then(() => {
         const callerName = data.caller_name || data.callerName;
         const callerType = me.userType;
         const callType = data.call_type || data.callType;
-        const astrologerId = data.astrologer_id || data.astrologerId;
 
         console.log('📞 [CALL] initiate_call received:', JSON.stringify(data, null, 2));
 
@@ -1063,7 +1064,6 @@ app.prepare().then(() => {
         }
 
         // Determine receiver based on sender
-        const receiverId = senderId === session.user_id ? session.astrologer_id : session.user_id;
         const senderType = senderId === session.user_id ? 'user' : 'astrologer';
 
         // Create message object

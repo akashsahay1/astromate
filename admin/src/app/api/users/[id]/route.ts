@@ -633,7 +633,7 @@ export async function DELETE(
       );
     }
 
-    // Close their live chat/call connection now (server.js exposes the socket server)
+    // Close their live chat/call connection now (server.mjs exposes the socket server)
     (globalThis as { __astromateIo?: { in(room: string): { disconnectSockets(close?: boolean): void } } }).__astromateIo
       ?.in(`user_${String(user.user_id ?? '').replace(/^user_/, '')}`).disconnectSockets(true);
 

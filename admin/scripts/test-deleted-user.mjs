@@ -1,9 +1,12 @@
 // A deleted or banned account must lose access at once, even with an unexpired token:
 // app APIs, the admin panel and the chat/call socket. Run from admin/ against a running server.
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
-const { io } = require('socket.io-client');
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import { io } from 'socket.io-client';
+import jwt from 'jsonwebtoken';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient } = mongodb;
+
 const BASE = process.env.API_BASE || 'http://127.0.0.1:4001';
 let fails = 0;
 const ok = (n, c, x) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${n}`, c ? '' : JSON.stringify(x ?? '')); if (!c) fails++; };

@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
   Hero, SectionHeader, Card, Toolbar, SearchBox, Pills, DataTable, Button, Tag, Tile, Drawer, Field, Input, Textarea, Select, Toggle,
@@ -216,7 +217,7 @@ function ImageField({ id, value, onChange }: { id: string; value: string; onChan
   return (
     <div className="ds-row" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
       <div style={{ width: 132, aspectRatio: '4 / 3', borderRadius: 12, overflow: 'hidden', background: 'var(--am-indigo-soft)', flexShrink: 0, display: 'grid', placeItems: 'center' }}>
-        {value ? <img src={value} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span aria-hidden style={{ fontSize: 28 }}>🖼</span>}
+        {value ? <Image src={value} alt="" width={132} height={99} unoptimized style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span aria-hidden style={{ fontSize: 28 }}>🖼</span>}
       </div>
       <div className="ds-stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
         <Input id={id} value={value} onChange={e => onChange(e.target.value)} placeholder="https://… or upload" />

@@ -5,11 +5,14 @@
 // Images are downloaded into public/uploads/seed/ (served like any upload) with a media doc, because the products
 // API builds image URLs as host + file_path and can't serve external URLs.
 // Remove later: db.products.deleteMany({ demo_seed: true }); db.media.deleteMany({ demo_seed: true, file_type: 'product_image' })
-// Run from admin/: NODE_PATH=./node_modules node scripts/import-website-products.js
-require('dotenv').config({ path: '.env', quiet: true });
-const fs = require('fs');
-const path = require('path');
-const { MongoClient } = require('mongodb');
+// Run from admin/: NODE_PATH=./node_modules node scripts/import-website-products.mjs
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import fs from 'fs';
+import path from 'path';
+dotenv.config({ path: '.env', quiet: true });
+
+const { MongoClient } = mongodb;
 
 // Website category → admin product_categories name (the app filters on these)
 const CATEGORY = { Bracelet: 'Jewelry', Pendant: 'Jewelry', Yantra: 'Yantras', Plate: 'Crystals', 'Remedy Kit': 'Others' };
@@ -17,10 +20,10 @@ const rand = () => Math.random().toString(36).slice(2, 10);
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 (async () => {
-  const rows = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'site-content.json'), 'utf8')).products;
+  const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'data', 'site-content.json'), 'utf8')).products;
   const c = await MongoClient.connect(process.env.MONGODB_URL || 'mongodb://127.0.0.1:27017');
   const db = c.db(process.env.DB_NAME || 'astromateDB');
-  const dir = path.join(__dirname, '..', 'public', 'uploads', 'seed');
+  const dir = path.join(import.meta.dirname, '..', 'public', 'uploads', 'seed');
   fs.mkdirSync(dir, { recursive: true });
   const now = new Date();
 

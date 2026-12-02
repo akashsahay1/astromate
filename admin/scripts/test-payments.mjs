@@ -1,10 +1,11 @@
 // Live payment tests against the local dev server. Creates and removes its own test users/data.
-// Needs the dev server running with RAZORPAY_WEBHOOK_SECRET=whtest_secret. Run from admin/: node scripts/test-payments.js
-require('dotenv').config({ path: '.env' });
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
-const assert = require('assert');
+// Needs the dev server running with RAZORPAY_WEBHOOK_SECRET=whtest_secret. Run from admin/: node scripts/test-payments.mjs
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+dotenv.config({ path: '.env' });
+const { MongoClient } = mongodb;
 
 const API = 'http://127.0.0.1:4001/api';
 const tok = (userId, user_type) => jwt.sign({ userId, user_type }, process.env.JWT_SECRET, { issuer: 'astromate-api', audience: 'astromate-app', expiresIn: '1h' });
@@ -94,12 +95,12 @@ const whCfg = (await db.collection('app_settings').findOne({ type: 'general' }))
     ok('cancel refunds wallet once', (await users.findOne({ user_id: A })).wallet_balance === 5000);
     ok('cancel restores stock', (await products.findOne({ _id: product._id })).stock_quantity === stock0);
     const listA = await call('GET', `/orders?userId=${B}`, tA);
-    ok('orders list ignores userId param (own only)', listA.s === 200 && listA.j.orders.every(o => true) && listA.j.pagination.total === 1, listA.j.pagination);
+    ok('orders list ignores userId param (own only)', listA.s === 200 && listA.j.orders.every(() => true) && listA.j.pagination.total === 1, listA.j.pagination);
 
     // --- razorpay shop order: no stock taken until paid; amount from server
     const ro = await call('POST', '/orders', tA, { items: [{ product_id: product.product_id, quantity: 2 }], shipping_address: addr, payment_method: 'razorpay' });
     ok('razorpay order awaiting payment, stock untouched', ro.s === 201 && ro.j.order.payment_status === 'awaiting_payment' && (await products.findOne({ _id: product._id })).stock_quantity === stock0, ro.j);
-    await orders.updateOne({ _id: new (require('mongodb').ObjectId)(ro.j.order_id) }, { $set: { razorpay_order_id: 'order_testA3' } });
+    await orders.updateOne({ _id: new mongodb.ObjectId(ro.j.order_id) }, { $set: { razorpay_order_id: 'order_testA3' } });
     await txns.insertOne({ user_id: A, user_type: 'customer', transaction_type: 'debit', amount: ro.j.order.total_amount, status: 'pending', payment_method: 'razorpay', razorpay_order_id: 'order_testA3', purpose: 'product_purchase', created_at: now });
     const pv = await call('POST', '/payments/razorpay/verify', tA, { razorpay_order_id: 'order_testA3', razorpay_payment_id: 'pay_testA3', razorpay_signature: sign('order_testA3', 'pay_testA3'), purpose: 'wallet_recharge' });
     const paid = await orders.findOne({ razorpay_order_id: 'order_testA3' });

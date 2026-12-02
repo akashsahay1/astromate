@@ -1,9 +1,12 @@
-// Home banners + expert username checks (run from admin/ against a running server: node scripts/test-home-banners.js).
+// Home banners + expert username checks (run from admin/ against a running server: node scripts/test-home-banners.mjs).
 // Admin CRUD/validation, which banner the app gets (scheduled > default, overlap = lowest sort, ended hidden, low balance),
 // username availability, and registering an expert with a chosen username. Existing banners/settings are restored after.
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import jwt from 'jsonwebtoken';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient } = mongodb;
+
 const BASE = process.env.API_BASE || 'http://127.0.0.1:4001';
 let fails = 0;
 const ok = (n, c, x) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${n}`, c ? '' : JSON.stringify(x ?? '').slice(0, 300)); if (!c) fails++; };

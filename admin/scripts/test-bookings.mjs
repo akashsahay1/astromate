@@ -1,8 +1,10 @@
 // Live booking payment / cancel / pandit tests against the local dev server. Creates and removes its own data.
-// Run from admin/ with the dev server on :4001: node scripts/test-bookings.js
-require('dotenv').config({ path: '.env' });
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
+// Run from admin/ with the dev server on :4001: node scripts/test-bookings.mjs
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import jwt from 'jsonwebtoken';
+dotenv.config({ path: '.env' });
+const { MongoClient } = mongodb;
 
 const API = 'http://127.0.0.1:4001/api';
 const tok = (userId, user_type) => jwt.sign({ userId, user_type }, process.env.JWT_SECRET, { issuer: 'astromate-api', audience: 'astromate-app', expiresIn: '1h' });

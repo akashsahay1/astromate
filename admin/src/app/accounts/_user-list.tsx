@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
   Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, StatusTag, Person, Avatar,
-  Drawer, Modal, Field, Select, Input, KV, askReason, confirm, toast, fmtDate, inr, downloadCsv, type Column,
+  Drawer, Modal, Field, Select, Input, KV, askReason, toast, fmtDate, inr, downloadCsv, type Column,
 } from '@/components/ds';
 import { api, qs } from '@/lib/admin-api';
 

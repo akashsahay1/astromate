@@ -2,7 +2,7 @@ module.exports = {
   apps: [
     {
       name: 'astromate-backend',
-      script: 'server.js',
+      script: 'server.mjs',
       cwd: '/Volumes/Projects/Projects/Astromate/astromate/admin',
       instances: 1,
       autorestart: true,

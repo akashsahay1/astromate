@@ -66,7 +66,6 @@ export async function PATCH(
 
     // Connect to MongoDB
     const sessionsCollection = await DatabaseService.getCollection('sessions');
-    const usersCollection = await DatabaseService.getCollection('users');
 
     // Find the session - try by _id first, then by session_id
     let session = null;

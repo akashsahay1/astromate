@@ -23,7 +23,7 @@
 
 html, body { background: var(--am-page); }
 body, .am-shell, button, input, select, textarea {
-  font-family: 'Poppins', 'Inter', system-ui, sans-serif !important;
+  font-family: var(--font-poppins), 'Poppins', 'Inter', system-ui, sans-serif !important;
 }
 body { color: var(--am-ink-2); }
 

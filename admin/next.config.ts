@@ -1,3 +1,4 @@
+import path from "path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -119,22 +120,14 @@ const nextConfig: NextConfig = {
     ];
   },
   
-  // Enable webpack bundle analyzer in development
   webpack: (config, { dev, isServer }) => {
     // Fix punycode deprecation warning by aliasing to userland module
     config.resolve.alias = {
       ...config.resolve.alias,
       'punycode': 'punycode/',
-      '@': require('path').resolve(__dirname, 'src'),
+      '@': path.resolve(__dirname, 'src'),
     };
     
-    // Bundle analyzer
-    if (process.env.ANALYZE === 'true') {
-      const BundleAnalyzerPlugin = require('@next/bundle-analyzer')({
-        enabled: true,
-      });
-      config.plugins.push(BundleAnalyzerPlugin);
-    }
     
     // Production optimizations
     if (!dev && !isServer) {

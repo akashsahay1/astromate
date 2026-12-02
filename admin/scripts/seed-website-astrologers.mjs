@@ -2,9 +2,11 @@
 // Phones start with 1, which no Indian mobile does, so they can never collide with a real signup.
 // Remove later from the admin panel, or: db.users.deleteMany({ demo_seed: true }); db.media.deleteMany({ demo_seed: true })
 // Names and bios are in English (the app UI is English).
-// Run from admin/: node scripts/seed-website-astrologers.js
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient } = require('mongodb');
+// Run from admin/: node scripts/seed-website-astrologers.mjs
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient } = mongodb;
 
 const img = (id) => `https://images.unsplash.com/photo-${id}?w=400&h=533&fit=crop`;
 const A = [

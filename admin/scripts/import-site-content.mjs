@@ -1,10 +1,13 @@
 // Loads the website's content (pooja, mantra, products, blog, testimonials, …) from scripts/data/site-content.json
 // (snapshot of the client's old Supabase project) into MongoDB collections site_<table>, served by /api/site/<table>.
 // Skips tables that already have data so later admin edits aren't lost; pass --force to overwrite.
-// Run from admin/: node scripts/import-site-content.js [--force]
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient } = require('mongodb');
-const data = require('./data/site-content.json');
+// Run from admin/: node scripts/import-site-content.mjs [--force]
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import fs from 'fs';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient } = mongodb;
+const data = JSON.parse(fs.readFileSync(new URL('./data/site-content.json', import.meta.url), 'utf8'));
 
 (async () => {
   const c = await MongoClient.connect(process.env.MONGODB_URL || 'mongodb://127.0.0.1:27017');

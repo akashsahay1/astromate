@@ -1,8 +1,10 @@
 // Live check of astrologer signup → approval → bookable, plus admin-only API gates. Dev server must be running
-// with OTP_BYPASS_MODE=true. Creates and removes its own test data. Run from admin/: node scripts/test-astrologer-flow.js
-require('dotenv').config({ path: '.env', quiet: true });
-const { MongoClient } = require('mongodb');
-const jwt = require('jsonwebtoken');
+// with OTP_BYPASS_MODE=true. Creates and removes its own test data. Run from admin/: node scripts/test-astrologer-flow.mjs
+import dotenv from 'dotenv';
+import mongodb from 'mongodb';
+import jwt from 'jsonwebtoken';
+dotenv.config({ path: '.env', quiet: true });
+const { MongoClient } = mongodb;
 
 const API = 'http://127.0.0.1:4001/api';
 const PHONE = '+919990001234';
