@@ -162,7 +162,7 @@ flutter_native_splash:
     image: "assets/images/splash_logo.png"
     color: "#FFFFFF"
     icon_background_color: "#FFFFFF"
-    branding: "assets/images/splash_branding.png"
+    branding: "assets/images/splash_branding_android12.png" # Android 12+ squeezes branding into a 2.5:1 box
 
   # Platform configuration
   android: true
