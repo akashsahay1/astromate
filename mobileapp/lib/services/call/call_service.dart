@@ -9,6 +9,14 @@ import '../socket/socket_service.dart';
 import '../service_locator.dart';
 import '../webrtc/webrtc_service.dart' show WebRTCService;
 
+/// CallKit id for a call session, the same on the server (server.mjs callUuid) and in VoIP pushes,
+/// so one call can't show up twice and can be ended from anywhere.
+String callUuid(String sessionId) {
+  final h = sessionId.padLeft(32, '0');
+  final x = h.substring(h.length - 32);
+  return '${x.substring(0, 8)}-${x.substring(8, 12)}-${x.substring(12, 16)}-${x.substring(16, 20)}-${x.substring(20)}';
+}
+
 class CallService extends ChangeNotifier {
   static const _screenChannel = MethodChannel('astromate/call_screen');
 

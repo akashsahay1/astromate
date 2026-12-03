@@ -1106,12 +1106,14 @@ class UserApiService {
   Future<Map<String, dynamic>> updateFcmToken(
     String token, {
     required String fcmToken,
+    String? voipToken,
   }) async {
     try {
       final response = await _dio.patch(
         ApiEndpoints.updateFcmToken,
         data: {
           'fcmToken': fcmToken,
+          'voipToken': ?voipToken,
         },
         options: Options(
           headers: {

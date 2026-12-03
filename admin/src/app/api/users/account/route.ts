@@ -32,7 +32,7 @@ export async function DELETE(request: NextRequest) {
       phone_number: '', country_code: '', password: '', google_id: '', google_access_token: '', apple_id: '', firebase_uid: '',
       profile_image: '', profile_image_id: '', social_auth_profile_image: '', gender: '', date_of_birth: '',
       birth_time: '', birth_place: '', address: '', city: '', state: '', zip: '', bio: '', bank_details: '',
-      pan_card_id: '', fcm_token: '', fcm_token_updated_at: '', refresh_token: '', refresh_tokens: '',
+      pan_card_id: '', fcm_token: '', fcm_token_updated_at: '', voip_token: '', refresh_token: '', refresh_tokens: '',
     },
   });
 

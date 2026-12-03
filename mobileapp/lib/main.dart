@@ -1,4 +1,5 @@
 import 'services/billing/billing_service.dart';
+import 'services/call/call_service.dart' show callUuid;
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -66,7 +67,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// Show native CallKit incoming call UI
 Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
   try {
-    final uuid = const Uuid().v4();
+    final sid = (data['session_id'] ?? '').toString();
+    final uuid = sid.isNotEmpty ? callUuid(sid) : const Uuid().v4();
     final callerName = data['caller_name'] ?? data['nameCaller'] ?? 'Unknown Caller';
     final callType = data['call_type'] ?? 'voice';
     final sessionId = data['session_id'] ?? '';

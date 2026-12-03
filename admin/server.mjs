@@ -5,6 +5,8 @@ import { Server } from 'socket.io';
 import mongodb from 'mongodb';
 import jwt from 'jsonwebtoken';
 import admin from 'firebase-admin';
+import http2 from 'http2';
+import fs from 'fs';
 
 // Load environment variables from .env file (before anything below reads process.env)
 dotenv.config();
@@ -130,11 +132,53 @@ app.prepare().then(() => {
       });
     } catch (e) { console.error(`❌ [PUSH] ${data.type} to ${userId}:`, e.message); }
   };
+  // ── iPhone VoIP push (PushKit): rings with the native call screen even when the app is closed.
+  // FCM can't send these, so they go straight to Apple with the APNs .p8 key (APNS_* in .env).
+  let apnsJwt = { token: '', at: 0 };
+  const apnsAuth = () => {
+    if (Date.now() - apnsJwt.at > 45 * 60 * 1000) { // Apple wants the token refreshed within 20–60 min
+      apnsJwt = { at: Date.now(), token: jwt.sign({ iss: process.env.APNS_TEAM_ID }, fs.readFileSync(process.env.APNS_KEY_PATH), { algorithm: 'ES256', keyid: process.env.APNS_KEY_ID }) };
+    }
+    return apnsJwt.token;
+  };
+  const apnsSend = (host, deviceToken, payload) => new Promise((resolve) => {
+    const client = http2.connect(`https://${host}`);
+    client.on('error', (e) => resolve({ status: 0, reason: e.message }));
+    const req = client.request({
+      ':method': 'POST', ':path': `/3/device/${deviceToken}`, authorization: `bearer ${apnsAuth()}`,
+      'apns-push-type': 'voip', 'apns-topic': `${process.env.APNS_BUNDLE_ID}.voip`, 'apns-priority': '10',
+      'apns-expiration': String(Math.floor(Date.now() / 1000) + 45),
+    });
+    let status = 0, body = '';
+    req.on('response', (h) => { status = h[':status']; });
+    req.setEncoding('utf8');
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => { client.close(); resolve({ status, reason: body ? JSON.parse(body).reason : '' }); });
+    req.on('error', (e) => { client.close(); resolve({ status: 0, reason: e.message }); });
+    req.end(JSON.stringify(payload));
+  });
+  // Xcode/dev builds get sandbox tokens, TestFlight/App Store builds production ones: try production first.
+  const voipPush = async (deviceToken, payload) => {
+    if (!deviceToken || !process.env.APNS_KEY_PATH) return false;
+    try {
+      let r = await apnsSend('api.push.apple.com', deviceToken, payload);
+      if (r.status === 400 && r.reason === 'BadDeviceToken') r = await apnsSend('api.sandbox.push.apple.com', deviceToken, payload);
+      if (r.status !== 200) console.error(`❌ [VOIP] ${payload.type}: ${r.status} ${r.reason}`);
+      return r.status === 200;
+    } catch (e) { console.error('❌ [VOIP]', e.message); return false; }
+  };
+  // CallKit needs a UUID; derive it from the session id so app, push and server all agree (see call_uuid.dart)
+  const callUuid = (sid) => { const h = String(sid).padStart(32, '0').slice(-32); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
+
   const missedCall = async (session, callerId) => {
     const receiverId = session.user_id === callerId ? session.astrologer_id : session.user_id;
     const callerName = await nameOf(callerId);
+    const sid = String(session._id);
+    // Stops the native ringing on an iPhone whose app is closed (the regular push below can't run code there)
+    const receiver = await (await getDb()).collection('users').findOne({ user_id: receiverId }, { projection: { voip_token: 1 } });
+    if (receiver?.voip_token) voipPush(receiver.voip_token, { type: 'call_missed', uuid: callUuid(sid), session_id: sid, caller_name: callerName });
     await push(receiverId, 'Missed call', `${callerName} tried to call you`,
-      { type: 'call_missed', session_id: String(session._id), caller_name: callerName });
+      { type: 'call_missed', session_id: sid, caller_name: callerName });
   };
 
   // Socket.IO connection handling
@@ -265,9 +309,17 @@ app.prepare().then(() => {
         });
         console.log(`✅ [CALL] incoming_call event emitted to user_${receiverRoomId}`);
 
-        // Send FCM push notification for incoming call with high priority
-        // This triggers flutter_callkit_incoming to show native call UI
-        if (receiver?.fcm_token) {
+        // iPhone with a VoIP token: ring through PushKit (works with the app closed); FCM is the fallback
+        const sentVoip = receiver?.voip_token && await voipPush(receiver.voip_token, {
+          type: 'incoming_call', uuid: callUuid(sessionId),
+          session_id: String(sessionId || ''), caller_id: String(callerId || ''), caller_type: String(callerType || 'customer'),
+          caller_name: String(callerName || caller?.full_name || 'Unknown Caller'), call_type: String(callType || 'voice'),
+          rate_per_minute: String(session?.rate_per_minute || astrologer?.call_rate || 0),
+          astrologer: astrologerData ? JSON.stringify(astrologerData) : '',
+        });
+        if (sentVoip) {
+          console.log(`📱 [CALL] VoIP push sent to ${receiverId}`);
+        } else if (receiver?.fcm_token) {
           try {
             const displayName = callerName || caller?.full_name || 'Unknown Caller';
             const message = {

@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import '../api/user_api_service.dart';
 import '../local/local_storage_service.dart';
 import '../service_locator.dart';
+import '../call/call_service.dart' show callUuid;
 
 /// Service for handling both Firebase push notifications and local notifications
 class NotificationService {
@@ -34,6 +35,9 @@ class NotificationService {
   Function(Map<String, dynamic>)? _onNotificationTapped;
   Function(Map<String, dynamic>)? _onIncomingChatNotification;
 
+  /// Set by the call screen while a call is live: the user hung up from the native call UI.
+  static VoidCallback? onNativeHangUp;
+
   /// Initialize the notification service
   Future<void> initialize({
     Function(Map<String, dynamic>)? onCallNotification,
@@ -43,12 +47,13 @@ class NotificationService {
     Function(Map<String, dynamic>)? onNotificationTapped,
     Function(Map<String, dynamic>)? onIncomingChatNotification,
   }) async {
-    _onCallNotification = onCallNotification;
-    _onCallAnswered = onCallAnswered;
-    _onCallDeclined = onCallDeclined;
-    _onMessageNotification = onMessageNotification;
-    _onNotificationTapped = onNotificationTapped;
-    _onIncomingChatNotification = onIncomingChatNotification;
+    // initialize() is also called without callbacks (AuthService, to get the token): keep Home's
+    _onCallNotification = onCallNotification ?? _onCallNotification;
+    _onCallAnswered = onCallAnswered ?? _onCallAnswered;
+    _onCallDeclined = onCallDeclined ?? _onCallDeclined;
+    _onMessageNotification = onMessageNotification ?? _onMessageNotification;
+    _onNotificationTapped = onNotificationTapped ?? _onNotificationTapped;
+    _onIncomingChatNotification = onIncomingChatNotification ?? _onIncomingChatNotification;
 
     await _initializeLocalNotifications();
     await _initializeCallKit();
@@ -80,6 +85,8 @@ class NotificationService {
           case CallEventActionCallDecline(:final callKitParams):
             _handleCallKitDecline(callKitParams.toJson());
           case CallEventActionCallEnded():
+            _currentCallKitUuid = null;
+            onNativeHangUp?.call(); // red button on the iPhone lock-screen call UI
           case CallEventActionCallTimeout():
             _currentCallKitUuid = null;
           default:
@@ -470,8 +477,8 @@ class NotificationService {
     required String sessionId,
     Map<String, dynamic>? extraData,
   }) async {
-    // Generate unique ID for this call
-    final callKitId = _uuid.v4();
+    // Same id as the server/VoIP push uses, so a call reported twice shows once
+    final callKitId = sessionId.isNotEmpty ? callUuid(sessionId) : _uuid.v4();
     _currentCallKitUuid = callKitId;
 
     // Prepare extra data to pass through CallKit
@@ -539,12 +546,21 @@ class NotificationService {
     debugPrint('📞 CallKit incoming call shown: $_currentCallKitUuid');
   }
 
-  /// End the current CallKit call (call this when call ends or is rejected)
+  /// End the native call screen (call ends or is rejected). Calls rung by a VoIP push were
+  /// reported natively, so Dart never learned their id: end all (only one call at a time anyway).
   Future<void> endCallKit() async {
-    if (_currentCallKitUuid != null) {
-      await FlutterCallkitIncoming.endCall(_currentCallKitUuid!);
-      debugPrint('📞 CallKit call ended: $_currentCallKitUuid');
-      _currentCallKitUuid = null;
+    await FlutterCallkitIncoming.endAllCalls();
+    _currentCallKitUuid = null;
+  }
+
+  /// iPhone PushKit token (for ringing when the app is closed); null elsewhere or not ready yet.
+  Future<String?> voipToken() async {
+    if (!Platform.isIOS) return null;
+    try {
+      final t = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
+      return t is String && t.isNotEmpty ? t : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -811,7 +827,7 @@ class NotificationService {
         return;
       }
       
-      await userApiService.updateFcmToken(authToken, fcmToken: token);
+      await userApiService.updateFcmToken(authToken, fcmToken: token, voipToken: await voipToken());
       debugPrint('📱 Successfully updated FCM token on server');
     } catch (e) {
       debugPrint('❌ Failed to update FCM token on server: $e');

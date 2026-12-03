@@ -52,6 +52,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   bool _isConnected = false;
   bool _isConnecting = true;
   bool _isCallEndedHandled = false;
+  bool _ending = false;
   bool _isBillingStarting = false;
 
   @override
@@ -59,6 +60,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     super.initState();
     // Screen stays on for the whole call; voice calls also blank it when held to the ear
     CallService.setScreenMode(awake: true, proximity: widget.callData['call_type'] != 'video');
+    NotificationService.onNativeHangUp = _endCall;
     _socketService = getIt<SocketService>();
     _webrtcService = getIt<webrtc.WebRTCService>();
     _billingService = BillingService.instance;
@@ -270,6 +272,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     _socketService.off('call_answered', _onCallAnsweredEvent);
     _callService.clearCallScreenActive();
     CallService.setScreenMode(); // screen may sleep again
+    NotificationService.onNativeHangUp = null;
+    NotificationService().endCallKit(); // close the native (iPhone) call if it was kept open
     // Screen gone any other way than End call: the per-minute billing timer must not keep charging
     if (_billingService.isSessionActive) _billingService.stopBilling();
     _callTimer?.cancel();
@@ -635,6 +639,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   }
 
   void _endCall() async {
+    if (_ending || _isCallEndedHandled) return; // ending the native call fires "ended" back at us
+    _ending = true;
     try {
       await NotificationService().endCallKit();
       await _billingService.stopBilling();

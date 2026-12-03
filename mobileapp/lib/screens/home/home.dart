@@ -1,5 +1,7 @@
 import '../profile/profile_completion_wizard.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../common/design/astro_design.dart';
@@ -215,8 +217,14 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     _activeIncomingSessionId = data['session_id']?.toString();
     debugPrint('📞 Marked call as being accepted: $_activeIncomingSessionId');
 
-    // End the CallKit notification since we're handling the call now
-    await _notificationService.endCallKit();
+    // iPhone: keep the native call open while talking; with the screen locked the mic only works
+    // while CallKit has an active call (the call screen ends it). Android: close its ringing UI.
+    final sid = data['session_id']?.toString() ?? '';
+    if (Platform.isIOS && sid.isNotEmpty) {
+      await FlutterCallkitIncoming.setCallConnected(callUuid(sid));
+    } else {
+      await _notificationService.endCallKit();
+    }
 
     // Normalize the call data to use snake_case consistently
     final normalizedData = <String, dynamic>{

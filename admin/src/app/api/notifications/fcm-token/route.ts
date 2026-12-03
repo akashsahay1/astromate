@@ -12,16 +12,20 @@ export async function PATCH(request: NextRequest) {
     // Parse request body
     const body = await request.json();
     const sanitizedBody = InputSanitizer.sanitizeMongoQuery(body);
-    const { fcmToken } = sanitizedBody;
+    const { fcmToken, voipToken } = sanitizedBody;
 
-    if (!fcmToken || typeof fcmToken !== 'string') {
+    // iPhones also send their PushKit (VoIP) token: a 64-hex APNs token, used to ring when the app is closed
+    if (voipToken !== undefined && (typeof voipToken !== 'string' || !/^[0-9a-f]{64}$/i.test(voipToken))) {
+      return NextResponse.json({ error: 'Invalid VoIP token format' }, { status: 400 });
+    }
+    if (!fcmToken && !voipToken) {
       return NextResponse.json({
         error: 'Missing required field: fcmToken'
       }, { status: 400 });
     }
 
     // Validate FCM token format (basic validation)
-    if (fcmToken.length < 100 || fcmToken.length > 500) {
+    if (fcmToken && (typeof fcmToken !== 'string' || fcmToken.length < 100 || fcmToken.length > 500)) {
       return NextResponse.json({
         error: 'Invalid FCM token format'
       }, { status: 400 });
@@ -53,10 +57,15 @@ export async function PATCH(request: NextRequest) {
     // Update user's FCM token
     const updateQuery = {
       $set: {
-        fcm_token: fcmToken,
-        fcm_token_updated_at: new Date()
+        ...(fcmToken ? { fcm_token: fcmToken, fcm_token_updated_at: new Date() } : {}),
+        ...(voipToken ? { voip_token: voipToken } : {}),
       }
     };
+
+    // A phone belongs to whoever logged in last: drop these tokens from any other account,
+    // or that account's calls and messages would keep arriving on this phone
+    if (fcmToken) await usersCollection.updateMany({ fcm_token: fcmToken, user_id: { $ne: userId } }, { $unset: { fcm_token: '' } });
+    if (voipToken) await usersCollection.updateMany({ voip_token: voipToken, user_id: { $ne: userId } }, { $unset: { voip_token: '' } });
 
     const result = await usersCollection.updateOne(
       { user_id: userId },

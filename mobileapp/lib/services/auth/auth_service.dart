@@ -878,7 +878,7 @@ class AuthService {
       }
 
       if (fcmToken != null && fcmToken.isNotEmpty) {
-        await _userApiService.updateFcmToken(authToken, fcmToken: fcmToken);
+        await _userApiService.updateFcmToken(authToken, fcmToken: fcmToken, voipToken: await notificationService.voipToken());
         debugPrint('✅ FCM token updated successfully');
       } else {
         debugPrint('⚠️ FCM token still not available (notification permissions may be denied)');
