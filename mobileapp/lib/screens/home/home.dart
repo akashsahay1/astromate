@@ -1,7 +1,6 @@
 import '../profile/profile_completion_wizard.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../common/design/astro_design.dart';
@@ -221,7 +220,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // while CallKit has an active call (the call screen ends it). Android: close its ringing UI.
     final sid = data['session_id']?.toString() ?? '';
     if (Platform.isIOS && sid.isNotEmpty) {
-      await FlutterCallkitIncoming.setCallConnected(callUuid(sid));
+      await NotificationService.markCallConnected(callUuid(sid));
     } else {
       await _notificationService.endCallKit();
     }
@@ -239,9 +238,12 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
     debugPrint('📞 CallKit accepted - normalized data: $normalizedData');
 
-    // Navigate to the active call screen
+    // Navigate to the active call screen. If the in-app ringing screen is open (answered from the
+    // notification instead), replace it, or it reappears after the call and a tap there rejects.
     if (mounted) {
-      Navigator.of(context).push(
+      final nav = Navigator.of(context);
+      final open = _isIncomingCallScreenShowing ? nav.pushReplacement : nav.push;
+      open(
         MaterialPageRoute(
           builder: (context) => ActiveCallScreen(
             callData: normalizedData,
@@ -477,7 +479,8 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // Listen for chat accepted (for customers) via stream
     _chatAcceptedSubscription = _socketService.chatAcceptedStream.listen((data) {
       debugPrint('✅ Chat accepted from stream: $data');
-      if (mounted) {
+      // Customers only: the expert already opened the chat from the accept screen
+      if (mounted && !(_currentUser?.isAstrologer ?? false)) {
         final sessionId = data['sessionId'] as String?;
         // Clear any existing snackbars before navigating
         ScaffoldMessenger.of(context).clearSnackBars();

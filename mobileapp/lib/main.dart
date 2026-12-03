@@ -177,6 +177,11 @@ Future<void> _initializeAppDependencies() async {
   }
 }
 
+// iOS starts this on a tiny extra engine when a VoIP call push wakes the app with no screen,
+// so the native CallKit plugin can attach (see AppDelegate.callKitPlugin). Nothing to do here.
+@pragma('vm:entry-point')
+void callKitHeadless() {}
+
 void main() async {
   // Preserve the native splash screen
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();

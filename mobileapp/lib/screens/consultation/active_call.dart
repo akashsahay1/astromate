@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'dart:ui' show ImageFilter;
@@ -740,11 +741,14 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   }
 
   Future<void> _startBilling() async {
-    if (_isBillingStarting || _billingService.isSessionActive) return;
+    // Only the customer is billed (same as chat); the expert's phone tried every second and failed
+    if (_isBillingStarting || _billingService.isSessionActive || (_authService.currentUser?.isAstrologer ?? false)) return;
     _isBillingStarting = true;
 
     try {
       var astrologerData = widget.callData['astrologer'];
+      // push/CallKit data carries the expert as a JSON string
+      if (astrologerData is String) astrologerData = astrologerData.isEmpty ? null : jsonDecode(astrologerData);
 
       if (astrologerData == null) {
         final astrologerId =

@@ -46,6 +46,7 @@ export async function GET(request: NextRequest) {
 
     if (onlineOnly) {
       query.is_online = true;
+      query.$or = [{ fcm_token: { $nin: [null, ''] } }, { voip_token: { $nin: [null, ''] } }]; // phone can ring
     }
 
     // Get astrologers with their profile data
@@ -103,7 +104,8 @@ export async function GET(request: NextRequest) {
           skills: astrologer.skills,
           languages: astrologer.languages || ['Hindi', 'English'],
           experience_years: astrologer.experience_years ?? 0,
-          is_online: astrologer.is_online || false,
+          // "Online" = switch on AND a phone that can ring; accounts never signed in on a phone stay offline
+          is_online: canRing(astrologer),
           is_featured: astrologer.is_featured === true,
           account_status: astrologer.account_status,
           verification_status: astrologer.verification_status || 'pending', // Include verification status
@@ -113,7 +115,7 @@ export async function GET(request: NextRequest) {
           chat_rate: astrologer.chat_rate || 15,
           call_rate: astrologer.call_rate || 25,
           video_rate: astrologer.video_rate || 35,
-          is_available: astrologer.is_online,
+          is_available: canRing(astrologer),
           created_at: astrologer.created_at,
           updated_at: astrologer.updated_at
         };
@@ -141,4 +143,8 @@ export async function GET(request: NextRequest) {
       message: 'An error occurred while retrieving astrologers'
     }, { status: 500 });
   }
+}
+
+function canRing(u: Record<string, unknown>) {
+  return u.is_online === true && !!(u.fcm_token || u.voip_token);
 }

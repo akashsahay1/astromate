@@ -940,24 +940,17 @@ class AuthService {
   void updateOnlineStatus(bool isOnline) {
     if (_currentUser != null) {
       _currentUser = _currentUser!.copyWith(isOnline: isOnline);
+      _saveUserData(_currentUser!); // so a restart shows the same state
     }
   }
 
-  Future<app_user.User?> refreshCurrentUser({bool preserveOnlineStatus = true}) async {
+  Future<app_user.User?> refreshCurrentUser() async {
     if (_authToken == null) return null;
 
     try {
-      // Preserve the current online status before refresh
-      final currentOnlineStatus = _currentUser?.isOnline;
-
-      final freshUser = await _userApiService.getCurrentUser(_authToken!);
-
-      // If preserveOnlineStatus is true and we had a previous online status, keep it
-      if (preserveOnlineStatus && currentOnlineStatus != null) {
-        _currentUser = freshUser.copyWith(isOnline: currentOnlineStatus);
-      } else {
-        _currentUser = freshUser;
-      }
+      // The server is the truth for the online switch too. Keeping the phone's old value here
+      // brought back a stale "offline" after an app restart or a call.
+      _currentUser = await _userApiService.getCurrentUser(_authToken!);
 
       await _saveUserData(_currentUser!);
       return _currentUser;

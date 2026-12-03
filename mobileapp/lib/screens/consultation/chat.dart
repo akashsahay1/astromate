@@ -38,6 +38,7 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
+  bool _endedHandled = false; // chat_ended arrives more than once; also set when we end it ourselves
   final ChatService _chatService = ChatService.instance;
   final SocketService _socketService = SocketService.instance;
   final BillingService _billingService = BillingService.instance;
@@ -189,10 +190,14 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   void _handleChatEndedByOther(Map<String, dynamic> data) {
+    // The server sends "chat_ended" to the chat room and to each user: handle it once
+    if (_endedHandled) return;
+    _endedHandled = true;
     debugPrint('🔚 Chat ended by other party: $data');
 
-    // Stop billing
+    // Stop billing (customer) and the running timer (expert)
     _billingService.stopBilling();
+    _astrologerTimer?.cancel();
 
     // Show dialog with session summary
     final durationMinutes = data['durationMinutes'] ?? 0;
@@ -1031,6 +1036,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   void _endChat() async {
     final ok = await amConfirm(context, title: 'End chat?', message: 'This will end the chat session.', confirm: 'End chat', destructive: true);
     if (!ok) return;
+    _endedHandled = true; // our own end comes back as chat_ended: no "Chat ended" dialog for us
 
     // Show loading indicator
     if (mounted) {

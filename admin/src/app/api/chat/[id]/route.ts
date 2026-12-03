@@ -154,12 +154,14 @@ export async function GET(
       session_id: session._id.toString(),
       user: user ? {
         _id: user._id.toString(),
+        user_id: user.user_id, // the app uses this as the id (billing checks it)
         name: user.full_name,
         email: user.email_address,
         profile_image: userProfileImage || ''
       } : null,
       astrologer: astrologer ? {
         _id: astrologer._id.toString(),
+        user_id: astrologer.user_id, // the app uses this as the id (billing checks it)
         full_name: astrologer.full_name,
         email_address: astrologer.email_address,
         profile_image: astrologerProfileImage || '',

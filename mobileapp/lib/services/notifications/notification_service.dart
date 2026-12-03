@@ -38,6 +38,15 @@ class NotificationService {
   /// Set by the call screen while a call is live: the user hung up from the native call UI.
   static VoidCallback? onNativeHangUp;
 
+  /// iPhone call kept open in CallKit while talking (see [markCallConnected]). Only an "ended"
+  /// event for this call is a real hang-up; the "ended" that our own endAllCalls() fires (e.g.
+  /// Android closing its ringing screen on answer) must not end the call.
+  static String? _connectedCallUuid;
+  static Future<void> markCallConnected(String uuid) async {
+    _connectedCallUuid = uuid;
+    await FlutterCallkitIncoming.setCallConnected(uuid);
+  }
+
   /// Initialize the notification service
   Future<void> initialize({
     Function(Map<String, dynamic>)? onCallNotification,
@@ -84,9 +93,12 @@ class NotificationService {
             _handleCallKitAccept(callKitParams.toJson());
           case CallEventActionCallDecline(:final callKitParams):
             _handleCallKitDecline(callKitParams.toJson());
-          case CallEventActionCallEnded():
+          case CallEventActionCallEnded(:final callKitParams):
             _currentCallKitUuid = null;
-            onNativeHangUp?.call(); // red button on the iPhone lock-screen call UI
+            if (_connectedCallUuid != null && callKitParams.id.toLowerCase() == _connectedCallUuid!.toLowerCase()) {
+              _connectedCallUuid = null;
+              onNativeHangUp?.call(); // red button on the iPhone lock-screen call UI
+            }
           case CallEventActionCallTimeout():
             _currentCallKitUuid = null;
           default:
@@ -549,6 +561,7 @@ class NotificationService {
   /// End the native call screen (call ends or is rejected). Calls rung by a VoIP push were
   /// reported natively, so Dart never learned their id: end all (only one call at a time anyway).
   Future<void> endCallKit() async {
+    _connectedCallUuid = null; // we are ending it ourselves: not a hang-up from the native UI
     await FlutterCallkitIncoming.endAllCalls();
     _currentCallKitUuid = null;
   }
@@ -566,6 +579,7 @@ class NotificationService {
 
   /// End all active CallKit calls
   Future<void> endAllCallKitCalls() async {
+    _connectedCallUuid = null;
     await FlutterCallkitIncoming.endAllCalls();
     _currentCallKitUuid = null;
     debugPrint('📞 All CallKit calls ended');

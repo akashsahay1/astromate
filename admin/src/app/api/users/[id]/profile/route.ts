@@ -72,7 +72,7 @@ export async function GET(
       userResponse.call_rate = user.call_rate;
       userResponse.chat_rate = user.chat_rate;
       userResponse.video_rate = user.video_rate;
-      userResponse.is_online = user.is_online;
+      userResponse.is_online = user.is_online === true && !!(user.fcm_token || user.voip_token); // same rule as the expert list
       userResponse.is_featured = user.is_featured;
       userResponse.rating = user.rating || 0;
       userResponse.total_reviews = user.total_reviews || 0;

@@ -258,19 +258,27 @@ class ExpertCard extends StatelessWidget {
           const SizedBox(width: 16),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // Username gets the full row so every name (max 15 chars) shows at the same size.
+              // FittedBox only kicks in on a very narrow phone; price moved to the line below for room.
               Row(children: [
                 Flexible(
-                  // full username (max 15) always shown on one line: shrinks slightly on narrow cards, never "…"
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text(a.displayName, maxLines: 1, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, height: 1.2)),
+                    child: Text(a.displayName, maxLines: 1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.2)),
                   ),
                 ),
                 const SizedBox(width: 5),
                 const Icon(Icons.verified_outlined, size: 18, color: EX.green),
+              ]),
+              const SizedBox(height: 8),
+              // one specialty on one line, same as Home: "Tarot Reading & More" when there are several
+              Row(children: [
+                Expanded(
+                  child: Text(a.skills.isEmpty ? '' : (a.skills.length > 1 ? '${a.skills.first} & More' : a.skills.first),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: EX.sub, height: 1.4)),
+                ),
                 const SizedBox(width: 8),
-                const Spacer(),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                   decoration: BoxDecoration(color: B.yellow, borderRadius: BorderRadius.circular(6)),
@@ -278,10 +286,6 @@ class ExpertCard extends StatelessWidget {
                       style: const TextStyle(color: B.ink, fontSize: 13, fontWeight: FontWeight.w700)),
                 ),
               ]),
-              const SizedBox(height: 8),
-              // one specialty on one line, same as Home: "Tarot Reading & More" when there are several
-              Text(a.skills.isEmpty ? '' : (a.skills.length > 1 ? '${a.skills.first} & More' : a.skills.first),
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: EX.sub, height: 1.4)),
               const SizedBox(height: 6),
               _meta(Icons.translate, a.languages.join(' & ')),
               const SizedBox(height: 6),

@@ -207,11 +207,15 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
 
       // Navigate to chat screen with the session
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (context) => ChatScreen(chatSession: session),
-          ),
-        );
+        if (ChatScreen.claim(session.id)) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (context) => ChatScreen(chatSession: session),
+            ),
+          );
+        } else {
+          Navigator.of(context).pop(); // chat already open: never stack a second one
+        }
       }
     } catch (e) {
       debugPrint('❌ Failed to accept chat: $e');

@@ -199,7 +199,13 @@ export async function POST(request: NextRequest) {
     const sessionsCollection = await DatabaseService.getCollection('sessions');
 
     // Check if session already exists to prevent duplicates
-    const existingSession = await sessionsCollection.findOne({ session_id: sessionId });
+    // Chats/calls are created by the socket server, whose id is the record's _id (its session_id
+    // field is a different value). Matching only session_id made a second "active" copy of every
+    // chat, which a later chat request then "resumed" instead of ringing the expert.
+    const { ObjectId } = await import('mongodb');
+    const existingSession = await sessionsCollection.findOne(
+      ObjectId.isValid(sessionId) ? { $or: [{ session_id: sessionId }, { _id: new ObjectId(sessionId) }] } : { session_id: sessionId }
+    );
     if (existingSession) {
       return NextResponse.json({
         success: true,

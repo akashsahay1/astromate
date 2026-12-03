@@ -8,11 +8,24 @@ import flutter_callkit_incoming
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PKPushRegistryDelegate {
-  // A VoIP push can launch the app in the background with no screen, so no Flutter engine yet.
-  // The CallKit plugin keeps one shared instance, so register it on this never-run engine at launch;
-  // the real engine re-attaches to the same instance (and sees accepted calls via activeCalls()).
-  private let callKitEngine = FlutterEngine(name: "callkit")
+  private var callKitEngine: FlutterEngine?
   private var voipRegistry: PKPushRegistry?
+  private var voipToken: String?
+
+  // A VoIP push can launch the app in the background with no screen, so no Flutter engine yet.
+  // Only then start a tiny engine (Dart `callKitHeadless`, does nothing) so the CallKit plugin exists.
+  // A plugin can't attach to an engine that isn't running (that crashed on launch). The real
+  // engine later re-attaches to the same shared plugin and sees accepted calls via activeCalls().
+  private func callKitPlugin() -> SwiftFlutterCallkitIncomingPlugin? {
+    if let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance { return plugin }
+    let engine = FlutterEngine(name: "callkit")
+    engine.run(withEntrypoint: "callKitHeadless")
+    if let registrar = engine.registrar(forPlugin: "FlutterCallkitIncomingPlugin") {
+      SwiftFlutterCallkitIncomingPlugin.register(with: registrar)
+    }
+    callKitEngine = engine
+    return SwiftFlutterCallkitIncomingPlugin.sharedInstance
+  }
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -38,9 +51,6 @@ import flutter_callkit_incoming
     // Set Firebase Messaging delegate
     Messaging.messaging().delegate = self
 
-    if let registrar = callKitEngine.registrar(forPlugin: "FlutterCallkitIncomingPlugin") {
-      SwiftFlutterCallkitIncomingPlugin.register(with: registrar)
-    }
     let registry = PKPushRegistry(queue: .main)
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
@@ -52,6 +62,8 @@ import flutter_callkit_incoming
   // UIScene lifecycle (required on iOS 27+): the engine is created by the scene, so plugins register here
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // The VoIP token may have arrived before the plugin existed
+    if let token = voipToken { SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP(token) }
 
     // Call/chat screens: keep the screen on; on voice calls the ear turns the screen off.
     // Called from Dart via CallService.setScreenMode.
@@ -101,10 +113,12 @@ extension AppDelegate: MessagingDelegate {
 extension AppDelegate {
   func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {
     let token = credentials.token.map { String(format: "%02x", $0) }.joined()
+    voipToken = token
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP(token)
   }
 
   func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+    voipToken = ""
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP("")
   }
 
@@ -112,7 +126,7 @@ extension AppDelegate {
   // delivering VoIP pushes. So even "call_missed" reports the call, then ends it at once.
   func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload,
                     for type: PKPushType, completion: @escaping () -> Void) {
-    guard type == .voIP, let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance else { return completion() }
+    guard type == .voIP, let plugin = callKitPlugin() else { return completion() }
     let p = payload.dictionaryPayload
     let str = { (k: String) in p[k] as? String ?? "" }
     let isVideo = str("call_type") == "video"

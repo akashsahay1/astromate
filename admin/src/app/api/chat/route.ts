@@ -123,6 +123,7 @@ export async function GET(request: NextRequest) {
           session_id: session._id.toString(),
           user: user ? {
             _id: user._id.toString(),
+            user_id: user.user_id, // the app uses this as the id (billing checks it)
             full_name: user.full_name,
             profile_image: userProfileImage || '',
             // Only show essential info to astrologer
@@ -132,6 +133,7 @@ export async function GET(request: NextRequest) {
           } : null,
           astrologer: astrologer ? {
             _id: astrologer._id.toString(),
+            user_id: astrologer.user_id, // the app uses this as the id (billing checks it)
             full_name: astrologer.full_name,
             profile_image: astrologerProfileImage || '',
             chat_rate: astrologer.chat_rate,
@@ -305,6 +307,7 @@ export async function POST(request: NextRequest) {
           start_time: existingSession.start_time,
           astrologer: {
             _id: astrologer._id.toString(),
+            user_id: astrologer.user_id, // the app uses this as the id (billing checks it)
             full_name: astrologer.full_name,
             profile_image: existingAstrologerImage || '',
             chat_rate: astrologer.chat_rate,
@@ -382,11 +385,13 @@ export async function POST(request: NextRequest) {
         start_time: sessionData.start_time,
         user: {
           _id: user._id.toString(),
+          user_id: user.user_id, // the app uses this as the id (billing checks it)
           full_name: user.full_name,
           profile_image: newUserImage || ''
         },
         astrologer: {
           _id: astrologer._id.toString(),
+          user_id: astrologer.user_id, // the app uses this as the id (billing checks it)
           full_name: astrologer.full_name,
           profile_image: newAstrologerImage || '',
           chat_rate: astrologer.chat_rate,

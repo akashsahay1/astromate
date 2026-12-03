@@ -594,7 +594,7 @@ app.prepare().then(() => {
           return;
         }
 
-        if (!astrologer.is_online) {
+        if (!astrologer.is_online || !(astrologer.fcm_token || astrologer.voip_token || online(astrologerId))) {
           socket.emit('chat_error', { error: 'Astrologer is currently offline' });
           return;
         }
