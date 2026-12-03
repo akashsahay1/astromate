@@ -1019,7 +1019,7 @@ Connect now on Astromate! 🌟
       final shouldRecharge = await _showInsufficientBalanceDialog(message);
       if (shouldRecharge == true && mounted) {
         // Navigate to wallet screen for recharge
-        Navigator.of(context).push(MaterialPageRoute(builder: (context) => const WalletScreen()));
+        Navigator.of(context).push(MaterialPageRoute(builder: (context) => WalletScreen(topUpAmount: (_walletService.calculateMinimumChatAmount(_astrologer!) - _walletService.currentBalance).ceilToDouble())));
       }
       return;
     }
@@ -1077,14 +1077,12 @@ Connect now on Astromate! 🌟
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
         if (accepted) {
-          // Navigate to chat screen
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) => ChatScreen(
-                chatSession: chatSession,
-              ),
-            ),
-          );
+          // Home also hears "chat accepted"; whoever claims first opens the one chat screen
+          if (ChatScreen.claim(chatSession.id)) {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (context) => ChatScreen(chatSession: chatSession)),
+            );
+          }
         } else {
           // Chat was rejected
           showAmToast(context, '${_astrologer!.displayName} is busy right now. Try again later.', tone: AmTone.danger, duration: const Duration(seconds: 4));
@@ -1143,7 +1141,7 @@ Connect now on Astromate! 🌟
       final shouldRecharge = await _showInsufficientBalanceDialog(message);
       if (shouldRecharge == true && mounted) {
         // Navigate to wallet screen for recharge
-        Navigator.of(context).push(MaterialPageRoute(builder: (context) => const WalletScreen()));
+        Navigator.of(context).push(MaterialPageRoute(builder: (context) => WalletScreen(topUpAmount: (_walletService.calculateMinimumCallAmount(_astrologer!, callTypeStr) - _walletService.currentBalance).ceilToDouble())));
       }
       return;
     }

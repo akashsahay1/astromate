@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:convert';
 import '../../models/user.dart' as app_user;
@@ -83,7 +85,16 @@ class AuthService {
   final UserApiService _userApiService;
   final LocalStorageService _localStorage = getIt<LocalStorageService>();
 
-  app_user.User? _currentUser;
+  app_user.User? _currentUserValue;
+  app_user.User? get _currentUser => _currentUserValue;
+  // Every login/logout goes through here, so crash reports name the user (id + role only, no email/phone)
+  set _currentUser(app_user.User? u) {
+    _currentUserValue = u;
+    if (Firebase.apps.isEmpty) return;
+    final c = FirebaseCrashlytics.instance;
+    c.setUserIdentifier(u?.id ?? '');
+    c.setCustomKey('role', u?.role.name ?? 'signed_out');
+  }
   String? _authToken;
 
   AuthService(this._userApiService);

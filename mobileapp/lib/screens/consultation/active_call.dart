@@ -15,6 +15,7 @@ import '../../services/api/user_api_service.dart';
 import '../../services/notifications/notification_service.dart';
 import '../../services/service_locator.dart';
 import 'history.dart';
+import '../wallet/wallet.dart';
 import '../../models/astrologer.dart';
 import '../../models/call.dart' as call_models;
 import '../astrologer/astrologer_details.dart';
@@ -56,6 +57,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   @override
   void initState() {
     super.initState();
+    // Screen stays on for the whole call; voice calls also blank it when held to the ear
+    CallService.setScreenMode(awake: true, proximity: widget.callData['call_type'] != 'video');
     _socketService = getIt<SocketService>();
     _webrtcService = getIt<webrtc.WebRTCService>();
     _billingService = BillingService.instance;
@@ -266,6 +269,9 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     _socketService.off('call_error', _onCallErrorEvent);
     _socketService.off('call_answered', _onCallAnsweredEvent);
     _callService.clearCallScreenActive();
+    CallService.setScreenMode(); // screen may sleep again
+    // Screen gone any other way than End call: the per-minute billing timer must not keep charging
+    if (_billingService.isSessionActive) _billingService.stopBilling();
     _callTimer?.cancel();
     _callStateSub?.cancel();
     _webrtcService.removeListener(_onWebRTCStateChanged);
@@ -287,7 +293,16 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     // Approved design: warm near-black with a deep-red glow; voice = centred caller, video = glass control bar.
     final isVideoCall = widget.callData['call_type'] == 'video';
 
-    return Scaffold(
+    // Back must never silently drop a paid call: ask, then end it properly.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _isCallEndedHandled) return;
+        if (await amConfirm(context, title: 'End call?', confirm: 'End call', destructive: true)) {
+          _endCall();
+        }
+      },
+      child: Scaffold(
       backgroundColor: B.night,
       body: Stack(
         children: [
@@ -301,6 +316,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
           if (_isConnecting) _buildConnectionStatus(),
         ],
       ),
+    ),
     );
   }
 
@@ -782,9 +798,17 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     return null;
   }
 
-  void _showLowBalanceWarning(int remainingMinutes) {
-    if (mounted) {
-      showAmToast(context, 'Low balance: $remainingMinutes minutes left', tone: AmTone.warn, duration: const Duration(seconds: 5));
+  void _showLowBalanceWarning(int remainingMinutes) async {
+    if (!mounted) return;
+    final add = await showAmDialog(context,
+        title: 'Balance running low',
+        message: 'About $remainingMinutes min left. Add money to keep talking; the call stays connected.',
+        icon: Icons.account_balance_wallet_outlined, tone: AmTone.warn,
+        primary: 'Add money', secondary: 'Later');
+    if (add == true && mounted) {
+      // Pushed on top, so the call (and its billing) keeps running underneath
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => WalletScreen(topUpAmount: (_billingService.getCurrentRate() ?? 0) * 10)));
     }
   }
 

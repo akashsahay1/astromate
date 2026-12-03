@@ -83,6 +83,10 @@ export async function GET(request: NextRequest) {
     // Status filters
     if (status && status !== 'all') {
       query.status = status;
+    } else {
+      // Each "Try again" after a failed/cancelled payment creates a fresh order; the dead ones
+      // only clutter My Orders (admins still see them in /api/admin/orders)
+      query.status = { $ne: 'payment_failed' };
     }
 
     if (paymentStatus && paymentStatus !== 'all') {

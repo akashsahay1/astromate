@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'dart:ui' show PlatformDispatcher;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
@@ -54,6 +57,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (notificationType == 'incoming_call') {
     debugPrint('📞 Incoming call notification received in background');
     await _showCallKitIncoming(data);
+  } else if (notificationType == 'call_missed') {
+    // Caller cancelled or nobody answered: stop ringing (the OS shows the "Missed call" notification)
+    await FlutterCallkitIncoming.endAllCalls();
   }
 }
 
@@ -198,6 +204,15 @@ void main() async {
 
     // Set background message handler
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+    // Crashlytics: report Flutter errors and uncaught async errors (release builds only)
+    final crashlytics = FirebaseCrashlytics.instance;
+    await crashlytics.setCrashlyticsCollectionEnabled(!kDebugMode);
+    FlutterError.onError = crashlytics.recordFlutterFatalError;
+    PlatformDispatcher.instance.onError = (error, stack) {
+      crashlytics.recordError(error, stack, fatal: true);
+      return true;
+    };
   } on FirebaseException catch (e) {
     // Handle duplicate-app error gracefully - Firebase is already initialized
     if (e.code == 'duplicate-app') {

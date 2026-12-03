@@ -37,6 +37,18 @@ import FirebaseMessaging
   // UIScene lifecycle (required on iOS 27+): the engine is created by the scene, so plugins register here
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    // Call/chat screens: keep the screen on; on voice calls the ear turns the screen off.
+    // Called from Dart via CallService.setScreenMode.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AstromateCallScreen") {
+      FlutterMethodChannel(name: "astromate/call_screen", binaryMessenger: registrar.messenger())
+        .setMethodCallHandler { call, result in
+          let args = call.arguments as? [String: Any]
+          UIApplication.shared.isIdleTimerDisabled = args?["awake"] as? Bool ?? false
+          UIDevice.current.isProximityMonitoringEnabled = args?["proximity"] as? Bool ?? false
+          result(nil)
+        }
+    }
   }
 
   // Handle APNS token registration

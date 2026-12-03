@@ -111,6 +111,32 @@ app.prepare().then(() => {
     for (const id of [session.user_id, session.astrologer_id]) io.to(roomOf(id)).emit('call_ended', { session_id: String(session._id), ended_by: reason });
   };
 
+  const nameOf = async (userId) =>
+    (await (await getDb()).collection('users').findOne({ user_id: userId }, { projection: { full_name: 1 } }))?.full_name || 'Someone';
+
+  // Best-effort push for when the other person's app is in the background or closed. The OS shows
+  // title/body; the app reads data.type (call_missed also stops a ringing call screen, see main.dart).
+  const push = async (userId, title, body, data, channelId = 'general') => {
+    try {
+      if (!admin.apps.length) return;
+      const u = await (await getDb()).collection('users').findOne({ user_id: userId }, { projection: { fcm_token: 1 } });
+      if (!u?.fcm_token) return;
+      await admin.messaging().send({
+        token: u.fcm_token,
+        notification: { title, body },
+        data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v ?? '')])),
+        android: { priority: 'high', notification: { channelId, defaultSound: true } },
+        apns: { headers: { 'apns-priority': '10', 'apns-push-type': 'alert' }, payload: { aps: { sound: 'default', 'content-available': 1 } } },
+      });
+    } catch (e) { console.error(`❌ [PUSH] ${data.type} to ${userId}:`, e.message); }
+  };
+  const missedCall = async (session, callerId) => {
+    const receiverId = session.user_id === callerId ? session.astrologer_id : session.user_id;
+    const callerName = await nameOf(callerId);
+    await push(receiverId, 'Missed call', `${callerName} tried to call you`,
+      { type: 'call_missed', session_id: String(session._id), caller_name: callerName });
+  };
+
   // Socket.IO connection handling
   io.on('connection', (socket) => {
     const me = socket.data.user;
@@ -172,6 +198,7 @@ app.prepare().then(() => {
             const r = await db.collection('sessions').updateOne({ _id: session._id, status: 'ringing' },
               { $set: { status: 'missed', end_reason: 'missed', end_time: new Date(), updated_at: new Date() } });
             if (!r.modifiedCount) return;
+            missedCall(session, callerId);
             io.to(roomOf(callerId)).emit('call_rejected', { session_id: sessionId, reason: 'missed' });
             io.to(roomOf(session.user_id === callerId ? session.astrologer_id : session.user_id)).emit('call_ended', { session_id: sessionId, ended_by: 'missed' });
           } catch (e) { console.error('❌ [CALL] ring timeout error:', e); }
@@ -428,6 +455,8 @@ app.prepare().then(() => {
         const session = await findSession(db, sessionId, { session_type: { $in: ['voice_call', 'video_call'] } });
 
         if (isParticipant(session, me.userId)) {
+          // Hung up before it was answered: the other phone may still be ringing with the app closed
+          if (['pending', 'initiated', 'ringing'].includes(session.status)) missedCall(session, me.userId);
           // Update call status to completed
           await db.collection('sessions').updateOne(
             { _id: new ObjectId(sessionId) },
@@ -815,6 +844,11 @@ app.prepare().then(() => {
         const userRoomId = session.user_id?.startsWith('user_') ? session.user_id.substring(5) : session.user_id;
         io.to(`user_${userRoomId}`).emit('chat_accepted', chatAcceptedData);
         socket.emit('chat_accepted', { sessionId, userId: session.user_id });
+        // Customer may have switched apps while waiting
+        if (!online(session.user_id)) {
+          push(session.user_id, `${chatAcceptedData.astrologerName} accepted your chat`, 'Tap to start chatting',
+            { type: 'chat_accepted', session_id: sessionId });
+        }
 
         console.log(`✅ [CHAT] chat_accepted emitted to user_${userRoomId}`);
 
@@ -1110,6 +1144,16 @@ app.prepare().then(() => {
         // Emit 'new_message' to chat room (excluding sender to prevent duplicate)
         // Using socket.to() instead of io.to() excludes the sender
         socket.to(`chat_${sessionId}`).emit('new_message', messageData);
+
+        // Receiver not looking at this chat (app in background/closed): push it
+        const receiverId = senderId === session.user_id ? session.astrologer_id : session.user_id;
+        const chatRoom = io.sockets.adapter.rooms.get(`chat_${sessionId}`);
+        const receiverSockets = io.sockets.adapter.rooms.get(roomOf(receiverId)) || new Set();
+        if (![...receiverSockets].some((sid) => chatRoom?.has(sid))) {
+          const senderName = await nameOf(senderId);
+          push(receiverId, senderName, messageType === 'image' ? '📷 Photo' : content.slice(0, 120),
+            { type: 'new_message', session_id: sessionId, sender_id: senderId, sender_name: senderName }, 'chat_messages');
+        }
 
         // Send confirmation back to sender with the message data
         // This allows sender to add the message to their UI

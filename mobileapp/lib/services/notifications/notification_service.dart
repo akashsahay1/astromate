@@ -5,6 +5,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:uuid/uuid.dart';
@@ -50,6 +52,8 @@ class NotificationService {
 
     await _initializeLocalNotifications();
     await _initializeCallKit();
+    await _resumeAcceptedCall();
+    await _askFullScreenCallPermission();
     // Push needs Firebase; skip it (local notifications + CallKit still work) until it's configured
     if (Firebase.apps.isEmpty) {
       debugPrint('⚠️ Firebase not configured — push notifications disabled');
@@ -86,6 +90,41 @@ class NotificationService {
       debugPrint('📞 CallKit initialized successfully');
     } catch (e) {
       debugPrint('❌ Failed to initialize CallKit: $e');
+    }
+  }
+
+  /// App was closed and the call was answered from the lock screen: the Accept event fired before
+  /// anything listened, so pick the accepted call up from CallKit's own list (raw maps: the plugin's
+  /// Dart model drops the accepted flag; Android calls it isAccepted, iOS accepted).
+  Future<void> _resumeAcceptedCall() async {
+    try {
+      final calls = await const MethodChannel('flutter_callkit_incoming').invokeMethod('activeCalls');
+      if (calls is! List) return;
+      for (final c in calls) {
+        final m = Map<String, dynamic>.from(c as Map);
+        if (m['isAccepted'] == true || m['accepted'] == true) {
+          debugPrint('📞 Resuming call accepted while the app was closed');
+          _handleCallKitAccept(m);
+          return;
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Could not check accepted calls: $e');
+    }
+  }
+
+  /// Android 14+ only lets an app wake the screen with a full-screen call if the user allows it.
+  /// Astrologers receive calls, so send them to that setting once; otherwise calls are just a banner.
+  Future<void> _askFullScreenCallPermission() async {
+    if (!Platform.isAndroid || getIt<LocalStorageService>().getUserType() != 'astrologer') return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('asked_full_screen_calls') == true) return;
+      if (await FlutterCallkitIncoming.canUseFullScreenIntent()) return;
+      await prefs.setBool('asked_full_screen_calls', true);
+      await FlutterCallkitIncoming.requestFullIntentPermission();
+    } catch (e) {
+      debugPrint('⚠️ Full-screen call permission check failed: $e');
     }
   }
 
@@ -287,6 +326,13 @@ class NotificationService {
     final data = message.data;
     final notificationType = data['type'] ?? '';
 
+    // isBackground = the user TAPPED a notification the OS already showed: open the right place,
+    // don't show it a second time. (Incoming call/chat keep their own handling below.)
+    if (isBackground && notificationType != 'incoming_call' && notificationType != 'incoming_chat') {
+      _onNotificationTapped?.call(data);
+      return;
+    }
+
     switch (notificationType) {
       case 'incoming_call':
         _handleIncomingCallNotification(data, message.notification, isBackground);
@@ -391,6 +437,8 @@ class NotificationService {
     RemoteNotification? notification,
     bool isBackground,
   ) async {
+    // Caller hung up / nobody answered: stop the ringing CallKit screen too
+    await FlutterCallkitIncoming.endAllCalls();
     await showGeneralNotification(
       title: 'Missed Call',
       body: 'You missed a call from ${data['caller_name'] ?? 'Unknown'}',

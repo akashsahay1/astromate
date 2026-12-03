@@ -79,7 +79,7 @@ class BillingService extends ChangeNotifier {
 
   // Billing configuration
   static const int _billingIntervalSeconds = 60; // Bill every minute
-  static const int _lowBalanceThreshold = 300; // 5 minutes warning
+  static const int _lowBalanceThreshold = 120; // warn when 2 paid-for minutes are left
 
   // Getters
   double get totalBilled => _totalBilled;
@@ -221,12 +221,10 @@ class BillingService extends ChangeNotifier {
     _isLowBalance = false;
     _currentBilledMinute = 0;
 
-    // UPFRONT BILLING: charge up to 15 minutes immediately, limited to what the wallet covers
-    // (a ₹50 wallet at ₹10/min starts with 5 minutes instead of being rejected by the server).
-    final affordableMinutes = (_walletService.currentBalance / ratePerMinute).floor();
-    final upfrontMinutes = affordableMinutes.clamp(1, 15);
-    final upfrontAmount = ratePerMinute * upfrontMinutes;
-    debugPrint('💰 Charging $upfrontMinutes minutes upfront: ₹$upfrontAmount');
+    // Bill only the first minute now, then each minute as it starts. The server never refunds
+    // prepaid minutes, so charging 15 upfront made a 2-minute call cost 15 minutes.
+    const upfrontMinutes = 1;
+    debugPrint('💰 Charging first minute: ₹$ratePerMinute');
     final upfrontBilled = await _processUpfrontBilling(upfrontMinutes);
     if (!upfrontBilled) {
       debugPrint('❌ Failed to bill $upfrontMinutes minutes upfront, cannot start session');

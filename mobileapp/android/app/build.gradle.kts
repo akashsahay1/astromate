@@ -5,12 +5,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
     // Google Services plugin for Firebase — applied below only once google-services.json exists
     id("com.google.gms.google-services") apply false
+    id("com.google.firebase.crashlytics") apply false
 }
 
 // ponytail: lets the app build without Firebase until the new Astromate project's
 // google-services.json is added (flutterfire configure); then push notifications work again
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 android {

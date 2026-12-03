@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../../models/call.dart';
 import '../../models/enums.dart';
 import '../api/calls_api_service.dart';
@@ -9,6 +10,18 @@ import '../service_locator.dart';
 import '../webrtc/webrtc_service.dart' show WebRTCService;
 
 class CallService extends ChangeNotifier {
+  static const _screenChannel = MethodChannel('astromate/call_screen');
+
+  /// Keep the screen on during a call/chat; [proximity] lets the ear blank the screen on voice calls.
+  /// Native side: MainActivity.kt / AppDelegate.swift.
+  static Future<void> setScreenMode({bool awake = false, bool proximity = false}) async {
+    try {
+      await _screenChannel.invokeMethod('set', {'awake': awake, 'proximity': proximity});
+    } catch (e) {
+      debugPrint('⚠️ setScreenMode failed: $e'); // tests/other platforms: no native side
+    }
+  }
+
   static CallService? _instance;
   static CallService get instance => _instance ??= CallService._();
 

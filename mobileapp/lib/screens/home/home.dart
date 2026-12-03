@@ -547,7 +547,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         orElse: () => throw Exception('Session not found: $sessionId'),
       );
 
-      if (mounted) {
+      if (mounted && ChatScreen.claim(session.id)) {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (context) => ChatScreen(chatSession: session),
@@ -1077,7 +1077,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         // Navigate to wallet screen for recharge
         Navigator.of(
           context,
-        ).push(MaterialPageRoute(builder: (context) => const WalletScreen()));
+        ).push(MaterialPageRoute(builder: (context) => WalletScreen(topUpAmount: (_walletService.calculateMinimumChatAmount(astrologer) - _walletService.currentBalance).ceilToDouble())));
       }
       return;
     }
@@ -1155,7 +1155,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
           // Navigate to wallet screen for recharge
           Navigator.of(
             context,
-          ).push(MaterialPageRoute(builder: (context) => const WalletScreen()));
+          ).push(MaterialPageRoute(builder: (context) => WalletScreen(topUpAmount: (_walletService.calculateMinimumCallAmount(astrologer, callTypeStr) - _walletService.currentBalance).ceilToDouble())));
         }
         return;
       }
@@ -1974,10 +1974,14 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         _handleIncomingCallNotification(data);
         break;
       case 'new_message':
-        // Navigate to chat screen
-        setState(() {
-          _selectedBottomNavIndex = 2; // Switch to chat tab
-        });
+      case 'chat_accepted':
+        // Open that conversation; without a session id fall back to the Chat tab
+        final sessionId = data['session_id']?.toString();
+        if (sessionId != null && sessionId.isNotEmpty) {
+          _navigateToChatScreen(sessionId, data);
+        } else {
+          setState(() => _selectedBottomNavIndex = 2);
+        }
         break;
       case 'call_ended':
       case 'call_missed':

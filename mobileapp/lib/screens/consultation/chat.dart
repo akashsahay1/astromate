@@ -7,20 +7,18 @@ import 'package:image_picker/image_picker.dart';
 import '../../common/design/brand.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/constants/dimensions.dart';
-import '../../common/utils/error_handler.dart';
 import '../../models/chat.dart';
-import '../../models/call.dart';
 import '../../models/enums.dart';
 import '../../services/chat/chat_service.dart';
+import '../../services/call/call_service.dart';
 import '../../services/socket/socket_service.dart';
 import '../../services/billing/billing_service.dart';
 import '../../services/wallet/wallet_service.dart';
-import '../../services/call/call_service.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/api/chat_api_service.dart';
 import '../../services/service_locator.dart';
 import '../../config/config.dart';
-import 'active_call.dart';
+import '../wallet/wallet.dart';
 
 class ChatScreen extends StatefulWidget {
   final ChatSession chatSession;
@@ -29,6 +27,11 @@ class ChatScreen extends StatefulWidget {
     super.key,
     required this.chatSession,
   });
+
+  /// Sessions whose chat screen is open (or about to be). Several listeners react to the same
+  /// "chat accepted" event; only the first [claim] may push the screen, or billing starts twice.
+  static final Set<String> _open = {};
+  static bool claim(String sessionId) => _open.add(sessionId);
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -66,6 +69,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    CallService.setScreenMode(awake: true); // don't lock while reading/typing in a paid chat
     _typingAnimationController = AnimationController(
       duration: const Duration(milliseconds: 1500),
       vsync: this,
@@ -114,6 +118,8 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    ChatScreen._open.remove(widget.chatSession.id);
+    CallService.setScreenMode();
     _typingSubscription?.cancel();
     _chatEndedSubscription?.cancel();
     // Leaving the screen any way other than "End chat" (back gesture, app nav) must not keep billing
@@ -299,9 +305,17 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     return minutes * widget.chatSession.ratePerMinute;
   }
 
-  void _showLowBalanceWarning(int remainingMinutes) {
-    if (mounted) {
-      showAmToast(context, 'Low balance: $remainingMinutes minutes left', tone: AmTone.warn, duration: const Duration(seconds: 5));
+  void _showLowBalanceWarning(int remainingMinutes) async {
+    if (!mounted) return;
+    final add = await showAmDialog(context,
+        title: 'Balance running low',
+        message: 'About $remainingMinutes min left. Add money to keep chatting; the chat stays open.',
+        icon: Icons.account_balance_wallet_outlined, tone: AmTone.warn,
+        primary: 'Add money', secondary: 'Later');
+    if (add == true && mounted) {
+      // Pushed on top, so the chat (and its billing) keeps running underneath
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => WalletScreen(topUpAmount: widget.chatSession.ratePerMinute * 10)));
     }
   }
 
@@ -323,7 +337,11 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     // Show billing info for customers (when billing active) or astrologers (when timer running)
     final showBillingInfo = _isAstrologer ? _astrologerTimer != null : _billingService.isSessionActive;
 
-    return Scaffold(
+    // A paid chat must not end by an accidental back swipe: ask first (End chat confirms and pops).
+    return PopScope(
+      canPop: _isAstrologer || !_billingService.isSessionActive,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) _endChat(); },
+      child: Scaffold(
       backgroundColor: B.bg,
       appBar: _buildAppBar(showBillingInfo),
       body: Column(
@@ -334,6 +352,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           _buildMessageInput(),
         ],
       ),
+    ),
     );
   }
 
@@ -364,7 +383,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       shape: const Border(bottom: BorderSide(color: B.line)),
       leading: IconButton(tooltip: 'Back',
         icon: const Icon(Icons.arrow_back, color: B.ink),
-        onPressed: () => Navigator.of(context).pop(),
+        onPressed: () => Navigator.of(context).maybePop(),
       ),
       title: Row(
         children: [
@@ -392,10 +411,6 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         ],
       ),
       actions: [
-        IconButton(tooltip: 'Call',
-          icon: const Icon(Icons.call_outlined, color: B.ink, size: 22),
-          onPressed: _startCall,
-        ),
         IconButton(tooltip: 'More options',
           icon: const Icon(Icons.more_vert, color: B.ink),
           onPressed: _showMoreOptions,
@@ -960,75 +975,6 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
       );
-    }
-  }
-
-  void _startCall() async {
-    var loading = false;
-    try {
-      // Show loading indicator
-      if (mounted) {
-        showAmLoading(context, 'Starting call…');
-        loading = true;
-      }
-
-      // Create a NEW call session via CallService instead of reusing chat session ID
-      final callService = CallService.instance;
-      final callSession = await callService.startCallSession(
-        widget.chatSession.astrologer.id,
-        CallType.voice,
-      );
-
-      // Dismiss loading indicator
-      if (mounted && loading) {
-        hideAmLoading(context);
-        loading = false;
-      }
-
-      // Prepare call data with the NEW call session ID
-      final callData = {
-        'session_id': callSession.id, // Use the NEW call session ID
-        'receiver_id': widget.chatSession.astrologer.id, // WebRTC target — the call never connected without it
-        'receiver_name': widget.chatSession.astrologer.displayName,
-        'astrologer_id': widget.chatSession.astrologer.id,
-        'astrologer_name': widget.chatSession.astrologer.displayName,
-        'astrologer_image': widget.chatSession.astrologer.profileImage,
-        'customer_id': widget.chatSession.user.id,
-        'customer_name': widget.chatSession.user.name,
-        'call_type': 'voice',
-        'rate_per_minute': callSession.ratePerMinute,
-        'created_at': callSession.createdAt.toIso8601String(),
-      };
-
-      // Navigate to the active call screen
-      if (mounted) {
-        final result = await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => ActiveCallScreen(
-              callData: callData,
-              isIncoming: false,
-            ),
-          ),
-        );
-
-        // Handle call completion if needed
-        if (result != null) {
-          debugPrint('Call completed with result: $result');
-        }
-      }
-    } catch (e) {
-      // Dismiss loading indicator if still showing
-      if (mounted && loading) {
-        hideAmLoading(context);
-        loading = false;
-      }
-
-      debugPrint('Error starting voice call: $e');
-      if (mounted) {
-        final appError = ErrorHandler.handleError(e, context: 'call');
-        ErrorHandler.logError(appError);
-        ErrorHandler.showError(context, appError);
-      }
     }
   }
 
