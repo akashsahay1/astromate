@@ -3,6 +3,7 @@ import DatabaseService from '@/lib/database';
 import { ObjectId } from 'mongodb';
 import { jwtVerify } from 'jose';
 import { chargeSessionTo } from '@/lib/session-billing';
+import { scheduleSessionSummary } from '@/lib/session-summary';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET!
@@ -110,6 +111,7 @@ export async function PATCH(
     );
 
     console.log(`✅ [SESSION END] Session ${sessionId} marked as completed`);
+    scheduleSessionSummary(String(session._id)); // summary email to customer, expert, admins
 
     return NextResponse.json({
       success: true,

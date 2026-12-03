@@ -418,3 +418,41 @@ export function adminSupportTicketEmail(o: { fromName: string; fromId: string; f
     + details([['From', `${o.fromName} (${o.fromId}${o.fromEmail ? `, ${o.fromEmail}` : ''})`], ['Ticket', o.ticketId]]),
     `Support ticket from ${o.fromName} (${o.fromId}) [${o.priority}]\n${o.subject}\n\n${o.description}`, true);
 }
+
+// =====================================================================================
+// Consultation summary (after a paid call / chat ends)
+// =====================================================================================
+
+export type Consultation = {
+  id: string; kind: string; customerName: string; expertName: string; startedAt?: Date | string;
+  minutes: number; rate: number; charged: number; earned: number; commission: number;
+};
+const consultRows = (c: Consultation): Row[] => [['Consultation', c.kind], ['Date & time', when(c.startedAt)], ['Duration', `${c.minutes} min`], ['Rate', `${rupees(c.rate)}/min`]];
+
+/** Customer: what they were charged. */
+export function consultationSummaryEmail(c: Consultation): Mail {
+  return mail(`Your ${c.kind.toLowerCase()} with ${c.expertName} — ${rupees(c.charged)}`, `${c.minutes} min, ${rupees(c.charged)} paid from your wallet.`,
+    hero({ icon: 'receipt', eyebrow: c.kind, title: 'Consultation summary', lead: `Hi ${esc(c.customerName)}, thank you for consulting <strong style="color:${C.ink}">${esc(c.expertName)}</strong>.` })
+    + details([['Expert', c.expertName], ...consultRows(c), ['Paid from wallet', rupees(c.charged)]])
+    + p('You can see this consultation any time in the app under <strong>History</strong>.', 24)
+    + note(`Something wrong with this charge? Write to ${SUPPORT} with ID ${esc(c.id)}.`) + signoff,
+    `${c.kind} with ${c.expertName}: ${c.minutes} min at ${rupees(c.rate)}/min. Paid ${rupees(c.charged)} from your wallet. ID ${c.id}.`);
+}
+
+/** Expert: what they earned. */
+export function consultationEarningsEmail(c: Consultation): Mail {
+  return mail(`You earned ${rupees(c.earned)} — ${c.kind.toLowerCase()} with ${c.customerName}`, `${c.minutes} min consultation. Earnings are in your wallet.`,
+    hero({ icon: 'wallet', tone: 'success', eyebrow: c.kind, title: 'Consultation completed', lead: `Hi ${esc(c.expertName)}, your earnings are in your wallet.` })
+    + details([['Customer', c.customerName], ...consultRows(c), ['Customer paid', rupees(c.charged)], ['Platform commission', rupees(c.commission)], ['Your earnings', rupees(c.earned)]])
+    + signoff,
+    `${c.kind} with ${c.customerName}: ${c.minutes} min. Customer paid ${rupees(c.charged)}, commission ${rupees(c.commission)}, you earned ${rupees(c.earned)}. ID ${c.id}.`);
+}
+
+/** Admins: one line per consultation with the money split. */
+export function adminConsultationEmail(c: Consultation): Mail {
+  return mail(`${c.kind}: ${c.customerName} → ${c.expertName} — ${rupees(c.charged)}`, `${c.minutes} min, commission ${rupees(c.commission)}.`,
+    hero({ icon: 'receipt', eyebrow: c.kind, title: 'Consultation completed' })
+    + details([['Session ID', c.id], ['Customer', c.customerName], ['Expert', c.expertName], ...consultRows(c), ['Charged', rupees(c.charged)], ['Expert earnings', rupees(c.earned)], ['Platform commission', rupees(c.commission)]])
+    + button('Open in admin', `${ADMIN()}/sessions`),
+    `${c.kind} ${c.id}: ${c.customerName} -> ${c.expertName}, ${c.minutes} min, charged ${rupees(c.charged)}, expert ${rupees(c.earned)}, commission ${rupees(c.commission)}.`, true);
+}

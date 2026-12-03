@@ -111,7 +111,17 @@ app.prepare().then(() => {
       { $set: { status: 'completed', end_reason: reason, end_time: new Date(), updated_at: new Date() } });
     if (!modifiedCount) return;
     for (const id of [session.user_id, session.astrologer_id]) io.to(roomOf(id)).emit('call_ended', { session_id: String(session._id), ended_by: reason });
+    sessionSummary(session._id);
   };
+
+  // Summary email to customer, expert and admins (sent once, only if money was charged): the
+  // mailer lives in the Next app, so ask it over localhost with a short-lived signed token.
+  const sessionSummary = (sessionId) =>
+    fetch(`http://127.0.0.1:${port}/api/internal/session-summary`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt.sign({ purpose: 'session-summary' }, process.env.JWT_SECRET, { expiresIn: 60 })}` },
+      body: JSON.stringify({ sessionId: String(sessionId) }),
+    }).catch(e => console.error('❌ [SUMMARY] trigger failed:', e.message));
 
   const nameOf = async (userId) =>
     (await (await getDb()).collection('users').findOne({ user_id: userId }, { projection: { full_name: 1 } }))?.full_name || 'Someone';
@@ -514,6 +524,7 @@ app.prepare().then(() => {
             { _id: new ObjectId(sessionId) },
             { $set: { status: 'completed', end_time: new Date(), updated_at: new Date() } }
           );
+          sessionSummary(sessionId);
 
           // Notify both parties using snake_case
           const userId = session.user_id;
@@ -1078,6 +1089,7 @@ app.prepare().then(() => {
           { _id: new ObjectId(chatSessionId), status: { $ne: 'completed' } },
           { $set: { status: 'completed', end_time: endTime, updated_at: endTime } }
         );
+        sessionSummary(chatSessionId);
 
 
         // Notify both users that chat has ended
