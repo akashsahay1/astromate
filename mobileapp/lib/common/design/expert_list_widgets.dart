@@ -252,7 +252,7 @@ class ExpertCard extends StatelessWidget {
                 const SizedBox(width: 3),
                 const Icon(Icons.star_rounded, size: 15, color: EX.yellow),
               ]),
-              Text('${a.totalConsultations} Order', style: const TextStyle(fontSize: 11, color: EX.sub)),
+              Text('${a.totalConsultations} ${a.totalConsultations == 1 ? 'Order' : 'Orders'}', style: const TextStyle(fontSize: 11, color: EX.sub)),
             ]),
           ),
           const SizedBox(width: 16),

@@ -76,7 +76,9 @@ export async function GET(
       userResponse.is_featured = user.is_featured;
       userResponse.rating = user.rating || 0;
       userResponse.total_reviews = user.total_reviews || 0;
-      userResponse.total_consultations = user.total_consultations || 0;
+      // live count, same rule as the expert list (completed, paid consultations)
+      userResponse.total_consultations = await (await DatabaseService.getCollection('sessions'))
+        .countDocuments({ astrologer_id: user.user_id, status: 'completed', total_amount: { $gt: 0 } });
     }
 
     return NextResponse.json({

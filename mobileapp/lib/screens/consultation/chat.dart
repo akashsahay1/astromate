@@ -203,22 +203,21 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     final durationMinutes = data['durationMinutes'] ?? 0;
     final totalAmount = data['totalAmount'] ?? 0;
 
-    if (mounted) {
-      showAmDialog(
-        context,
-        dismissible: false,
-        icon: Icons.chat_bubble_outline_rounded,
-        title: 'Chat ended',
-        message: 'This chat session has ended.',
-        body: AmGroup(children: [
-          AmRow(title: 'Duration', value: '$durationMinutes min'),
-          AmRow(title: 'Total', value: '₹$totalAmount'),
-        ]),
-      ).then((ok) {
-        // Go back from chat screen
-        if (ok == true && mounted) Navigator.pop(context);
-      });
-    }
+    if (!mounted) return;
+    // Close the chat right away, then show the summary on the screen underneath. Waiting for
+    // "OK" first left the ended chat open on the customer's phone.
+    final nav = Navigator.of(context);
+    nav.pop();
+    showAmDialog(
+      nav.context,
+      icon: Icons.chat_bubble_outline_rounded,
+      title: 'Chat ended',
+      message: 'The other person ended this chat.',
+      body: AmGroup(children: [
+        AmRow(title: 'Duration', value: '$durationMinutes min'),
+        AmRow(title: 'Total', value: '₹$totalAmount'),
+      ]),
+    );
   }
 
   void _onChatServiceUpdate() {

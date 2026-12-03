@@ -90,6 +90,7 @@ class CustomerHomeView extends StatefulWidget {
 class _CustomerHomeViewState extends State<CustomerHomeView> {
   // ponytail: in-memory only; the banner is cheap to refetch on every open
   static Map<String, dynamic>? _banner;
+  static bool _bannerFetched = false; // spinner until the first answer (later refetches keep the current banner)
 
   CustomerHomeView get w => widget;
 
@@ -118,6 +119,8 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     } catch (_) {
       // Error / timeout → bundled fallback banner
       if (mounted) setState(() => _banner = null);
+    } finally {
+      _bannerFetched = true;
     }
   }
 
@@ -235,6 +238,15 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       alignment: Alignment.bottomCenter,
       errorBuilder: (_, _, _) => gradient,
     );
+    // While the banner is being fetched / downloaded: the fallback with a spinner over it
+    final loading = Stack(fit: StackFit.expand, children: [
+      placeholder,
+      Container(
+        color: Colors.black.withValues(alpha: 0.15),
+        alignment: const Alignment(0, 0.2),
+        child: const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: B.yellow)),
+      ),
+    ]);
     // No admin banner → the fallback opens the horoscope
     final Map<String, dynamic> tapTarget =
         url != null && target is Map ? Map<String, dynamic>.from(target) : const {'type': 'screen', 'screen': 'horoscope'};
@@ -251,12 +263,12 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             child: GestureDetector(
               onTap: w.onBannerTap == null ? null : () => w.onBannerTap!(tapTarget),
               child: url == null
-                  ? placeholder
+                  ? (_bannerFetched ? placeholder : loading)
                   : Image.network(
                       url,
                       fit: BoxFit.cover,
                       alignment: Alignment.bottomCenter,
-                      loadingBuilder: (_, child, p) => p == null ? child : placeholder,
+                      loadingBuilder: (_, child, p) => p == null ? child : loading,
                       errorBuilder: (_, _, _) => placeholder,
                     ),
             ),

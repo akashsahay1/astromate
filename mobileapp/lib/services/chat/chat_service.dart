@@ -130,13 +130,8 @@ class ChatService extends ChangeNotifier {
     if (_messagesBySession[sessionId]!.any((m) => m.id == message.id)) return;
     _messagesBySession[sessionId]!.add(message);
     
-    // Update last message in session
-    final sessionIndex = _chatSessions.indexWhere((s) => s.id == sessionId);
-    if (sessionIndex != -1) {
-      // Note: In a real implementation, you would update the session with the new last message
-      // For now, we'll just notify listeners
-      notifyListeners();
-    }
+    // Always refresh: an open chat may not be in the loaded session list (expert opened it from the accept screen)
+    notifyListeners();
     
     notifyListeners();
   }
@@ -281,6 +276,9 @@ class ChatService extends ChangeNotifier {
   Future<void> joinChatSession(String sessionId, {ChatSession? session}) async {
     try {
       debugPrint('🏠 Joining chat session: $sessionId');
+      // Every way into a chat (accept screen, home, notification) must hear new messages, not
+      // only the paths that ran initialize(); this is a no-op once listening.
+      _setupSocketListeners();
 
       // Try to find the session in local list, or use provided session
       ChatSession? foundSession;

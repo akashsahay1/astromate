@@ -58,12 +58,15 @@ export async function GET(request: NextRequest) {
 
     // Optimized bulk session count calculation
     const sessionsCollection = await DatabaseService.getCollection('sessions');
-    const astrologerIds = astrologers.map(a => a._id);
-    
+    // sessions store the expert's user_id (not Mongo _id); count completed, paid consultations only
+    const astrologerIds = astrologers.map(a => a.user_id);
+
     const sessionCounts = await sessionsCollection.aggregate([
       {
         $match: {
-          astrologer_id: { $in: astrologerIds }
+          astrologer_id: { $in: astrologerIds },
+          status: 'completed',
+          total_amount: { $gt: 0 }
         }
       },
       {
@@ -85,8 +88,7 @@ export async function GET(request: NextRequest) {
     // Format the response with resolved profile images
     const formattedAstrologers = await Promise.all(
       astrologers.map(async (astrologer) => {
-        const astrologerId = astrologer._id.toString();
-        const realSessionCount = astrologerSessionCounts.get(astrologerId) || 0;
+        const realSessionCount = astrologerSessionCounts.get(astrologer.user_id) || 0;
         
         // Resolve profile image from media library or fallback
         const resolvedProfileImage = await Media.resolveProfileImage(astrologer, baseUrl);
