@@ -1,9 +1,12 @@
 // End-to-end check of the account + astrologer-approval flows WITH the real emails, against a running server.
-// Test users get plus-addresses on our own mailboxes (contact+…@astromate.online), and the script reads the
-// contact@ and admin@ inboxes over IMAP to prove each email really arrived. Cleans up users and test mails.
+// StackMail has no plus-addresses, so the test customer IS contact@astromate.online and the test astrologer IS
+// support@astromate.online; the script reads those and admin@ over IMAP to prove each email really arrived.
+// Refuses to run if a real account already uses either address. Cleans up users and test mails.
 //
-// Run on the server, from admin/:  MAILBOXES=/root/.astromate-mailboxes node scripts/test-e2e-email-flows.mjs
-// MAILBOXES = file with "address password" lines (needs contact@ and admin@). API defaults to http://127.0.0.1:4001/api.
+// Run on the server, from admin/, piping the mailbox passwords in so they never land on disk there:
+//   (local) grep astromate.online _context/mail-passwords.txt | ssh vps 'cd /var/www/html/astromate/admin && MAILBOXES=/dev/stdin node scripts/test-e2e-email-flows.mjs'
+// MAILBOXES = "address password" lines (needs contact@, support@ and admin@). Mail is read from StackMail (IMAP_HOST, default
+// imap.stackmail.com). API defaults to http://127.0.0.1:4001/api.
 import dotenv from 'dotenv';
 import mongodb from 'mongodb';
 import fs from 'fs';
@@ -19,8 +22,8 @@ const DOMAIN = 'astromate.online';
 const creds = Object.fromEntries(fs.readFileSync(process.env.MAILBOXES, 'utf8').trim().split('\n').map(l => l.trim().split(/\s+/)));
 const TAG = Date.now().toString(36);
 const letters = TAG.replace(/\d/g, d => 'abcdefghij'[d]);           // names may only hold letters
-const CUST = { name: `Test Cust ${letters}`, email: `contact+cust${TAG}@${DOMAIN}` };
-const ASTRO = { name: `Test Astro ${letters}`, email: `contact+astro${TAG}@${DOMAIN}` };
+const CUST = { name: `Test Cust ${letters}`, email: `contact@${DOMAIN}` };
+const ASTRO = { name: `Test Astro ${letters}`, email: `support@${DOMAIN}` };
 const PW1 = 'Test@12345', PW2 = 'Newpass@678';
 
 let failures = 0;
@@ -33,7 +36,8 @@ const call = async (method, path, token, body) => {
 
 // ponytail: tiny IMAP client (LOGIN/SELECT/SEARCH/FETCH/STORE) — enough for a test, not a general library
 function imap(user) {
-  const sock = tls.connect({ host: '127.0.0.1', port: 993, rejectUnauthorized: false });
+  const host = process.env.IMAP_HOST || 'imap.stackmail.com';
+  const sock = tls.connect({ host, port: 993, servername: host });
   let buf = '', n = 0, waiting = null;
   sock.on('data', d => { buf += d.toString('latin1'); waiting?.(); });
   const until = re => new Promise((res, rej) => {
@@ -44,6 +48,7 @@ function imap(user) {
   const cmd = async c => { const tag = `a${++n}`; sock.write(`${tag} ${c}\r\n`); const out = await until(new RegExp(`^${tag} (OK|NO|BAD)[^\\r\\n]*\\r\\n`, 'm')); if (!new RegExp(`^${tag} OK`, 'm').test(out)) throw new Error(`IMAP ${c.split(' ')[0]}: ${out.slice(-200)}`); return out; };
   return {
     async open() { await until(/^\* OK[^\r\n]*\r\n/m); await cmd(`LOGIN "${user}" "${creds[user]}"`); await cmd('SELECT INBOX'); },
+    async maxUid() { const out = await cmd('UID SEARCH ALL'); return Math.max(0, ...(out.match(/^\* SEARCH([\d ]*)/m)?.[1] || '').trim().split(/\s+/).filter(Boolean).map(Number)); },
     async find(to, subject) { const out = await cmd(`UID SEARCH TO "${to}" SUBJECT "${subject}"`); return (out.match(/^\* SEARCH([\d ]*)/m)?.[1] || '').trim().split(/\s+/).filter(Boolean); },
     async body(uid) {
       const raw = await cmd(`UID FETCH ${uid} BODY.PEEK[]`);
@@ -54,13 +59,15 @@ function imap(user) {
   };
 }
 
-const seen = { [`contact@${DOMAIN}`]: [], [`admin@${DOMAIN}`]: [] };
-// Wait (up to 2 min — Brevo relays them) for a mail to `to` whose subject contains `subject`; returns its decoded source.
+const BOXES = [`contact@${DOMAIN}`, `support@${DOMAIN}`, `admin@${DOMAIN}`];
+const seen = Object.fromEntries(BOXES.map(b => [b, []]));
+const before = {};   // highest UID per mailbox when the run started: older mail never counts
+// Wait (up to 2 min — StackMail relays them) for a mail to `to` whose subject contains `subject`; returns its decoded source.
 async function waitMail(box, to, subject) {
   for (let i = 0; i < 40; i++) {
     const c = imap(box); await c.open();   // fresh session each poll so new mail is always visible
     try {
-      const uids = (await c.find(to, subject)).filter(u => !seen[box].includes(u));
+      const uids = (await c.find(to, subject)).filter(u => Number(u) > before[box] && !seen[box].includes(u));
       if (uids.length) { seen[box].push(uids[0]); return await c.body(uids[0]); }
     } finally { await c.close(); }
     await new Promise(r => setTimeout(r, 3000));
@@ -71,6 +78,9 @@ async function waitMail(box, to, subject) {
 (async () => {
   const mongo = await MongoClient.connect(process.env.MONGODB_URL || 'mongodb://127.0.0.1:27017');
   const users = mongo.db(process.env.DB_NAME || 'astromateDB').collection('users');
+  const taken = await users.findOne({ email_address: { $in: [CUST.email, ASTRO.email] } });
+  if (taken) { console.log(`STOP: a real account already uses ${taken.email_address}; not touching it.`); await mongo.close(); process.exit(2); }
+  for (const b of BOXES) { const c = imap(b); await c.open(); before[b] = await c.maxUid(); await c.close(); }
   const ADMIN = `test_e2e_admin_${TAG}`, MANAGER = `test_e2e_manager_${TAG}`;
   const cleanup = async () => {
     for (const u of await users.find({ email_address: { $in: [CUST.email, ASTRO.email] }, pan_card_id: { $exists: true } }).toArray()) {
@@ -85,14 +95,14 @@ async function waitMail(box, to, subject) {
   ]);
   const sign = (id, type) => jwt.sign({ userId: id, user_type: type }, process.env.JWT_SECRET, { issuer: 'astromate-api', audience: 'astromate-app', expiresIn: '1h' });
   const tAdmin = sign(ADMIN, 'administrator'), tManager = sign(MANAGER, 'manager');
-  const ADMIN_BOX = `admin@${DOMAIN}`, BOX = `contact@${DOMAIN}`;
+  const ADMIN_BOX = `admin@${DOMAIN}`;
 
   try {
     console.log(`\n— Customer (${CUST.email})`);
     let r = await call('POST', '/auth/register', null, { full_name: CUST.name, email_address: CUST.email, password: PW1, user_type: 'customer', auth_type: 'email' });
     ok('customer signs up with email + password', r.s === 201, r.j);
-    ok('email address kept exactly (with the +)', (await users.findOne({ email_address: CUST.email }))?.email_address === CUST.email);
-    ok('customer gets the welcome email', !!await waitMail(BOX, CUST.email, 'Welcome to Astromate'));
+    ok('email address saved exactly', (await users.findOne({ email_address: CUST.email }))?.email_address === CUST.email);
+    ok('customer gets the welcome email', !!await waitMail(CUST.email, CUST.email, 'Welcome to Astromate'));
     r = await call('POST', '/auth/login', null, { identifier: CUST.email, auth_type: 'email', password: PW1 });
     ok('customer logs in', r.s === 200 && !!r.j?.data?.access_token, r.j);
     r = await call('POST', '/auth/login', null, { identifier: CUST.email, auth_type: 'email', password: 'Wrong@12345' });
@@ -100,7 +110,7 @@ async function waitMail(box, to, subject) {
 
     r = await call('POST', '/auth/forgot-password', null, { email: CUST.email });
     ok('forgot password accepted', r.s === 200, r.j);
-    const reset = await waitMail(BOX, CUST.email, 'Reset your Astromate password');
+    const reset = await waitMail(CUST.email, CUST.email, 'Reset your Astromate password');
     const token = reset?.match(/reset-password\?token=([a-f0-9]{64})/)?.[1];
     ok('reset email arrives with a link to the website', !!token && reset.includes('https://astromate.online/reset-password'), reset?.slice(-400));
     r = await call('POST', '/auth/reset-password', null, { token, newPassword: PW2, confirmPassword: PW2 });
@@ -112,7 +122,7 @@ async function waitMail(box, to, subject) {
     console.log(`\n— Astrologer (${ASTRO.email})`);
     r = await call('POST', '/auth/register', null, { full_name: ASTRO.name, email_address: ASTRO.email, password: PW1, user_type: 'astrologer', auth_type: 'email' });
     ok('astrologer signs up', r.s === 201, r.j);
-    ok('astrologer gets the welcome email', !!await waitMail(BOX, ASTRO.email, 'Welcome to Astromate'));
+    ok('astrologer gets the welcome email', !!await waitMail(ASTRO.email, ASTRO.email, 'Welcome to Astromate'));
     ok('admin mailbox told about the new astrologer signup', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `New astrologer sign-up: ${ASTRO.name}`));
     r = await call('POST', '/auth/login', null, { identifier: ASTRO.email, auth_type: 'email', password: PW1 });
     ok('astrologer logs in (pending accounts can still log in to finish the profile)', r.s === 200, r.j);
@@ -120,7 +130,7 @@ async function waitMail(box, to, subject) {
 
     // verify the email with the code that is actually emailed (what the website profile form does)
     await call('POST', '/auth/send-otp', null, { identifier: ASTRO.email, auth_type: 'email' });
-    const otpMail = await waitMail(BOX, ASTRO.email, 'Your Astromate verification code');
+    const otpMail = await waitMail(ASTRO.email, ASTRO.email, 'Your Astromate verification code');
     const otp = otpMail?.match(/verification code is (\d{4,8})/)?.[1];
     ok('email verification code arrives', !!otp);
     r = await call('POST', '/auth/verify-otp', null, { identifier: ASTRO.email, otp, auth_type: 'email' });
@@ -144,7 +154,7 @@ async function waitMail(box, to, subject) {
     let u = await users.findOne({ email_address: ASTRO.email });
     ok('profile is waiting for review (not active yet)', !!u.profile_submitted_at && u.account_status === 'pending_verification' && u.verification_status !== 'verified', { st: u.account_status, v: u.verification_status });
     ok('admin mailbox gets "Review needed"', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Review needed: astrologer ${ASTRO.name}`));
-    ok('astrologer gets "profile received, under review"', !!await waitMail(BOX, ASTRO.email, 'received your astrologer profile'));
+    ok('astrologer gets "profile received, under review"', !!await waitMail(ASTRO.email, ASTRO.email, 'received your astrologer profile'));
 
     // body the admin panel sends when saving the edit-user form
     const panelBody = extra => ({
@@ -156,7 +166,7 @@ async function waitMail(box, to, subject) {
     const REASON = 'Please add your certificate details to the bio';
     r = await call('PUT', `/users/${u._id}`, tManager, panelBody({ verification_status: 'rejected', verification_status_message: REASON }));
     ok('MANAGER rejects with a reason', r.s === 200, r.j);
-    const rej = await waitMail(BOX, ASTRO.email, 'application needs changes');
+    const rej = await waitMail(ASTRO.email, ASTRO.email, 'application needs changes');
     ok('astrologer gets the rejection email with the reason', !!rej && rej.includes(REASON), rej?.slice(-300));
     ok('admin mailbox gets a copy of the rejection', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Astrologer rejected: ${ASTRO.name}`));
     const me = await call('GET', '/users/profile', tA);
@@ -172,7 +182,7 @@ async function waitMail(box, to, subject) {
     ok('ADMIN approves', r.s === 200, r.j);
     u = await users.findOne({ _id: u._id });
     ok('approval also activates the account', u.verification_status === 'verified' && u.account_status === 'active', { v: u.verification_status, a: u.account_status });
-    ok('astrologer gets the approval email', !!await waitMail(BOX, ASTRO.email, 'approved'));
+    ok('astrologer gets the approval email', !!await waitMail(ASTRO.email, ASTRO.email, 'approved'));
     ok('admin mailbox gets a copy of the approval', !!await waitMail(ADMIN_BOX, ADMIN_BOX, `Astrologer approved: ${ASTRO.name}`));
     r = await call('GET', '/astrologers/available?featured=false&limit=200');
     const listed = JSON.stringify(r.j).includes(ASTRO.name);
