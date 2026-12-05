@@ -84,21 +84,23 @@ export async function chargeSessionTo(
       $setOnInsert: { transaction_id: `txn_${stamp}_${rand()}`, created_at: now, ...extra },
     }, { upsert: true });
 
+  // Readable in the wallet and emails: "Video call · 1 min" (was "video_call session (1 minutes)")
+  const what = `${({ chat: 'Chat', voice_call: 'Voice call', video_call: 'Video call' } as Record<string, string>)[sessionType] || sessionType} · ${durationMinutes} min`;
   await upsert(
     { user_id: session.user_id, transaction_type: 'debit', session_id: sessionId, service_type: sessionType },
-    newTotal, `Payment for ${sessionType} session (${durationMinutes} minutes)`,
+    newTotal, what,
     { reference_id: `PAY${stamp}`, user_type: 'customer', payment_method: 'wallet' },
   );
   if (astrologer) {
     await upsert(
       { user_id: session.astrologer_id, recipient_user_id: session.astrologer_id, transaction_type: 'credit', session_id: sessionId, service_type: sessionType },
-      newTotal * astrologerPct, `Earnings from ${sessionType} session (${durationMinutes} minutes)`,
+      newTotal * astrologerPct, `Earnings: ${what}`,
       { reference_id: `ERN${stamp}`, user_type: 'astrologer', payment_method: 'wallet' },
     );
   }
   await upsert(
     { transaction_type: 'commission', session_id: sessionId, service_type: sessionType },
-    newTotal * (commissionRate / 100), `Platform commission for ${sessionType} session (${durationMinutes} minutes)`,
+    newTotal * (commissionRate / 100), `Commission: ${what}`,
     { reference_id: `COM${stamp}`, user_type: 'platform', payment_method: 'internal' },
   );
 

@@ -772,6 +772,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       onAddMoney: () => _openWallet(addMoney: true),
       onBannerTap: _openBannerTarget,
       onStore: _viewAllProducts,
+      onGemstones: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductsListScreen(initialSearch: 'gem'))),
       onCart: _openCart,
       onProfile: () => setState(() => _selectedBottomNavIndex = 4),
       onSupport: _openHelp,

@@ -10,7 +10,8 @@ import 'product_details.dart';
 import 'cart.dart';
 
 class ProductsListScreen extends StatefulWidget {
-  const ProductsListScreen({super.key});
+  final String? initialSearch; // e.g. the home "Gemstone" tile opens the store searched for gems
+  const ProductsListScreen({super.key, this.initialSearch});
 
   @override
   State<ProductsListScreen> createState() => _ProductsListScreenState();
@@ -44,6 +45,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
     _productsApiService = getIt<ProductsApiService>();
     _cartService = getIt<CartService>();
     _cartService.addListener(_onCartChanged);
+    _searchController.text = widget.initialSearch ?? '';
     _loadProducts();
   }
 

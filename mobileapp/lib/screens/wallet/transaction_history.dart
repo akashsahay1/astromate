@@ -216,6 +216,24 @@ IconData _txIcon(Transaction t) {
 }
 
 /// One wallet transaction: credits in green, debits in ink. Shared by the wallet and history screens.
+/// Older entries were saved as "Payment for video_call session (1 minutes)": show them readably.
+String txTitle(Transaction t) => t.description
+    .replaceAllMapped(RegExp(r'\b(voice|video)_call\b'), (m) => '${m[1]} call')
+    .replaceAll(RegExp(r'\(1 minutes\)'), '(1 minute)')
+    .replaceAll('_', ' ');
+
+const _sessionLabels = {'chat': 'Chat', 'voice_call': 'Voice call', 'video_call': 'Video call'};
+
+/// One-line row title, e.g. "Video call · 1 min" or "Refund"; the details sheet shows the full text.
+String txShortTitle(Transaction t) {
+  final d = t.description;
+  final old = RegExp(r'^Payment for (\w+) session \((\d+) minutes?\)$').firstMatch(d);
+  if (old != null) return '${_sessionLabels[old[1]] ?? txTitle(t)} · ${old[2]} min';
+  if (d.startsWith('Refund')) return 'Refund';
+  if (d.toLowerCase() == 'wallet recharge') return 'Wallet recharge';
+  return txTitle(t);
+}
+
 class TxRow extends StatelessWidget {
   final Transaction t;
   final VoidCallback? onTap;
@@ -227,14 +245,17 @@ class TxRow extends StatelessWidget {
     return AmRow(
       icon: _txIcon(t),
       iconTone: credit ? AmTone.success : AmTone.danger,
-      title: t.description,
+      title: txShortTitle(t),
       subtitle: txDate(t.createdAt),
       onTap: onTap,
-      trailing: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text('${credit ? '+' : '−'}₹${_money(t.amount)}',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: credit ? B.success : B.ink)),
-        if (t.status == TransactionStatus.pending) const AmBadge('Pending', tone: AmTone.warn),
-        if (t.status == TransactionStatus.failed) const AmBadge('Failed', tone: AmTone.danger),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text('${credit ? '+' : '−'}₹${_money(t.amount)}',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: credit ? B.success : B.ink)),
+          if (t.status == TransactionStatus.pending) const AmBadge('Pending', tone: AmTone.warn),
+          if (t.status == TransactionStatus.failed) const AmBadge('Failed', tone: AmTone.danger),
+        ]),
+        if (onTap != null) const Icon(Icons.chevron_right, color: B.faint, size: 20), // tap for details
       ]),
     );
   }
@@ -246,7 +267,7 @@ void showTxDetails(BuildContext context, Transaction t) {
   final l = t.createdAt.toLocal();
   String two(int n) => n.toString().padLeft(2, '0');
   final rows = <(String, String)>[
-    ('Description', t.description),
+    ('Description', txTitle(t)),
     ('Type', credit ? 'Credit' : 'Debit'),
     ('Status', switch (t.status) { TransactionStatus.completed => 'Completed', TransactionStatus.pending => 'Pending', TransactionStatus.failed => 'Failed' }),
     ('Date & time', '${two(l.day)}/${two(l.month)}/${l.year} at ${two(l.hour)}:${two(l.minute)}:${two(l.second)}'),

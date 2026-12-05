@@ -36,6 +36,7 @@ class CustomerHomeView extends StatefulWidget {
       onChatList,
       onWallet,
       onStore,
+      onGemstones,
       onCart,
       onProfile,
       onSupport,
@@ -72,6 +73,7 @@ class CustomerHomeView extends StatefulWidget {
     required this.onChatList,
     required this.onWallet,
     required this.onStore,
+    required this.onGemstones,
     required this.onCart,
     required this.onProfile,
     required this.onSupport,
@@ -783,9 +785,9 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   Widget _quickLinks(BuildContext context) {
     final links = <(String, String, VoidCallback)>[
       ('Chat now', 'free-chat', w.onChatList), // design said "Free chat"; chats are paid, so no free claim
-      ('Astromate Store', 'astromate-store', w.onStore),
+      ('Store', 'astromate-store', w.onStore), // one line, so all six cards stay the same height
       ('Kundli Milan', 'kundli-milan-rings', () => w.onTool('milan')),
-      ('Lucky Number', 'lucky-number-phone', () => w.onTool('lucky')),
+      ('Gemstone', 'gemstone', w.onGemstones),
       ('Panchang', 'panchang-kalash', () => w.onTool('panchang')),
       ('Lo Shu Grid', 'lo-sho-grid', () => w.onTool('loshu')),
     ];
@@ -805,7 +807,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
               padding: const EdgeInsets.all(10),
               decoration: _card(),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Container(
@@ -820,6 +822,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                     label,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.2),
                   ),
                 ],
