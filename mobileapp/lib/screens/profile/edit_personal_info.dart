@@ -6,6 +6,7 @@ import '../../common/design/brand.dart';
 import '../../common/utils/validation_patterns.dart';
 import '../../config/config.dart';
 import '../../services/auth/auth_service.dart';
+import '../auth/phone_code.dart' show changeMobileNumber;
 import '../../services/service_locator.dart';
 
 class EditPersonalInfoScreen extends StatefulWidget {
@@ -203,6 +204,17 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
 
   static const _gap = SizedBox(height: 16);
 
+  Future<void> _changePhone() async {
+    if (await changeMobileNumber(context) && mounted) {
+      final u = getIt<AuthService>().currentUser;
+      setState(() {
+        _phoneController.text = (u?.phone ?? '').replaceAll(RegExp(r'^\+?91'), '');
+        _isPhoneVerified = true;
+      });
+      showAmToast(context, 'Mobile number updated', tone: AmTone.success);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final locked = _isProfileLocked;
@@ -288,8 +300,9 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                       locked: phoneLocked,
                       prefix: const AmPrefixText('+91'),
                       hint: '10-digit number',
+                      labelAction: phoneLocked ? TextButton(onPressed: _changePhone, child: const Text('Change')) : null,
                       helper: phoneLocked
-                          ? 'Your login number. Contact support to change it.'
+                          ? 'Your login number. Changing it needs a code sent to the new number.'
                           : (_phoneController.text.trim().isEmpty ? 'Add a number so customers and our team can reach you' : null),
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
                       validator: phoneLocked
@@ -308,7 +321,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
                         icon: Icons.lock_outline,
                         tone: AmTone.neutral,
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Text('Your profile is approved. Name, email and phone are locked; contact support to change them.',
+                          const Text('Your profile is approved. Name and email are locked; contact support to change them. Your mobile number can be changed with a code.',
                               style: TextStyle(fontSize: 13, color: B.ink2, height: 1.4)),
                           const SizedBox(height: 6),
                           GestureDetector(

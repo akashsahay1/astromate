@@ -129,7 +129,61 @@ export default function GeneralSettingsPage() {
             </div>
           </form>
         )}
+        <TestPhonesCard />
       </div>
     </AdminLayout>
+  );
+}
+
+type TestPhone = { phone: string; code: string };
+
+// Firebase phone-login test numbers: no SMS is sent, the fixed code logs in. Saved straight to Firebase.
+function TestPhonesCard() {
+  const [rows, setRows] = useState<TestPhone[]>([]);
+  const [saved, setSaved] = useState<TestPhone[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api<{ data?: TestPhone[] }>('/api/admin/test-phones')
+      .then(r => { setRows(r.data || []); setSaved(r.data || []); })
+      .catch(e => toast.err(`Could not load test numbers: ${(e as Error).message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const edit = (i: number, k: keyof TestPhone, v: string) => setRows(rs => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const dirty = JSON.stringify(rows) !== JSON.stringify(saved);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const r = await api<{ data?: TestPhone[] }>('/api/admin/test-phones', { method: 'PUT', body: { numbers: rows } });
+      setRows(r.data || []); setSaved(r.data || []);
+      toast.ok('Test numbers saved');
+    } catch (e) { toast.err((e as Error).message); } finally { setSaving(false); }
+  };
+
+  return (
+    <div style={{ maxWidth: 920 }}><Card title="🧪 Test phone numbers"
+      subtitle="For testing login and number change: these numbers get no SMS; the fixed 6-digit code works instead. Max 10. Never use a real customer's number.">
+      {loading ? <Spinner label="Loading…" /> : (
+        <div className="ds-stack">
+          {rows.length === 0 && <span className="ds-muted" style={{ fontSize: 13 }}>No test numbers yet.</span>}
+          {rows.map((r, i) => (
+            <div key={i} className="ds-row" style={{ flexWrap: 'nowrap', gap: 8 }}>
+              <Input aria-label="Mobile number" placeholder="10-digit mobile or +country number" value={r.phone} onChange={e => edit(i, 'phone', e.target.value)} />
+              <Input aria-label="Fixed code" placeholder="6-digit code" inputMode="numeric" maxLength={6} value={r.code}
+                onChange={e => edit(i, 'code', e.target.value.replace(/\D/g, ''))} style={{ maxWidth: 140 }} />
+              <Button variant="icon" aria-label="Remove number" onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}>✕</Button>
+            </div>
+          ))}
+          <div className="ds-row" style={{ gap: 8 }}>
+            <Button variant="ghost" disabled={rows.length >= 10} onClick={() => setRows(rs => [...rs, { phone: '', code: '000000' }])}>+ Add number</Button>
+            <span style={{ marginLeft: 'auto' }} />
+            <Button variant="ghost" disabled={!dirty || saving} onClick={() => setRows(saved)}>Cancel</Button>
+            <Button variant="gold" loading={saving} disabled={!dirty} onClick={save}>Save numbers</Button>
+          </div>
+        </div>
+      )}
+    </Card></div>
   );
 }

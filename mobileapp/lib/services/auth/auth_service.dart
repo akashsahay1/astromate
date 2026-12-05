@@ -703,6 +703,26 @@ class AuthService {
     }
   }
 
+  /// Change the logged-in user's mobile number: Firebase checks the SMS code for the NEW number, our
+  /// API takes the number from the Firebase token (so it can't be faked) and moves the account to it.
+  Future<void> changePhoneNumber({String? verificationId, String? code, fb.PhoneAuthCredential? credential}) async {
+    final cred = credential ?? fb.PhoneAuthProvider.credential(verificationId: verificationId!, smsCode: code!);
+    try {
+      final result = await fb.FirebaseAuth.instance.signInWithCredential(cred);
+      final idToken = await result.user!.getIdToken();
+      await DioClient.instance.post('/users/change-phone', data: {'id_token': idToken});
+      await refreshCurrentUser();
+    } on fb.FirebaseAuthException catch (e) {
+      throw Exception(e.code == 'invalid-verification-code' ? 'That code is incorrect. Please check the SMS and try again.'
+          : e.code == 'session-expired' ? 'The code has expired. Please request a new one.' : (e.message ?? 'Verification failed'));
+    } on DioException catch (e) {
+      final msg = e.response?.data is Map ? (e.response!.data['message'] as String?) : null;
+      throw Exception(msg ?? 'Could not change your number. Please check your connection and try again.');
+    } finally {
+      await fb.FirebaseAuth.instance.signOut(); // our own tokens are the session; no Firebase session kept
+    }
+  }
+
   // ---- Sign in with Apple ----
   Future<({app_user.User user, bool isNew})> signInWithApple({String userType = 'customer'}) async {
     final c = await SignInWithApple.getAppleIDCredential(scopes: [AppleIDAuthorizationScopes.email, AppleIDAuthorizationScopes.fullName]);

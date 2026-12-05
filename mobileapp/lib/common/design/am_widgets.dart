@@ -18,6 +18,7 @@ class AmField extends StatelessWidget {
   final String? helper;
   final Widget? prefix;
   final Widget? suffix;
+  final Widget? labelAction; // e.g. "Change" beside the label; still tappable when the field is locked
   final bool obscure;
   final bool locked;
   final bool enabled;
@@ -44,6 +45,7 @@ class AmField extends StatelessWidget {
     this.helper,
     this.prefix,
     this.suffix,
+    this.labelAction,
     this.obscure = false,
     this.locked = false,
     this.enabled = true,
@@ -71,8 +73,11 @@ class AmField extends StatelessWidget {
     final off = locked || !enabled;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Padding(
-        padding: const EdgeInsets.only(left: 2, bottom: 6),
-        child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
+        padding: EdgeInsets.only(left: 2, bottom: labelAction == null ? 6 : 0),
+        child: Row(children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2))),
+          ?labelAction,
+        ]),
       ),
       TextFormField(
         controller: controller,

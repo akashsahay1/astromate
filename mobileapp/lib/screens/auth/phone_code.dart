@@ -36,7 +36,8 @@ class PhoneCodeScreen extends StatefulWidget {
   final String userType; // 'customer' | 'astrologer' | 'pandit' | 'merch'
   final String? fullName;
   final String? username; // expert sign-up: public username to save on the new account
-  const PhoneCodeScreen({super.key, required this.phone, required this.verificationId, this.resendToken, this.userType = 'customer', this.fullName, this.username});
+  final bool changeNumber; // logged in already: verify this new number and move the account to it (pops true)
+  const PhoneCodeScreen({super.key, required this.phone, required this.verificationId, this.resendToken, this.userType = 'customer', this.fullName, this.username, this.changeNumber = false});
 
   @override
   State<PhoneCodeScreen> createState() => _PhoneCodeScreenState();
@@ -82,6 +83,11 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
       _error = null;
     });
     try {
+      if (widget.changeNumber) {
+        await _auth.changePhoneNumber(verificationId: _verificationId, code: _code.text);
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
       final r = await _auth.confirmFirebasePhone(
           verificationId: _verificationId, code: _code.text, userType: widget.userType, fullName: widget.fullName);
       if (!mounted) return;
@@ -194,5 +200,77 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
         AmButton('Verify', loading: _busy, onPressed: n == 6 ? _verify : null),
       ]),
     );
+  }
+}
+
+/// "Change" next to the locked mobile number: ask for the new number, send it a Firebase SMS code and
+/// verify it on [PhoneCodeScreen]. Returns true when the account now uses the new number.
+Future<bool> changeMobileNumber(BuildContext context) async {
+  final changed = await showAmSheet<bool>(context, title: 'Change mobile number', child: (_) => const _NewNumberForm());
+  return changed == true;
+}
+
+class _NewNumberForm extends StatefulWidget {
+  const _NewNumberForm();
+  @override
+  State<_NewNumberForm> createState() => _NewNumberFormState();
+}
+
+class _NewNumberFormState extends State<_NewNumberForm> {
+  final _auth = getIt<AuthService>();
+  final _phone = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final digits = _phone.text.trim();
+    if (digits.length != 10) return setState(() => _error = 'Enter your 10-digit mobile number');
+    final e164 = '+91$digits';
+    if (e164 == _auth.currentUser?.phone || digits == _auth.currentUser?.phone) {
+      return setState(() => _error = 'This is already your number');
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      int? resend;
+      final id = await _auth.startFirebasePhone(e164, onResendToken: (t) => resend = t);
+      if (!mounted) return;
+      final ok = await Navigator.push<bool>(context,
+          MaterialPageRoute(builder: (_) => PhoneCodeScreen(phone: e164, verificationId: id, resendToken: resend, changeNumber: true)));
+      if (mounted) Navigator.pop(context, ok == true);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      const Text('We will send a 6-digit code to the new number. Your account moves to it once the code is verified; '
+          'the old number will no longer log in.', style: TextStyle(fontSize: 13, color: B.mute, height: 1.4)),
+      const SizedBox(height: 16),
+      AmField(
+        label: 'New mobile number',
+        controller: _phone,
+        keyboardType: TextInputType.phone,
+        prefix: const AmPrefixText('+91'),
+        hint: '10-digit number',
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+        onSubmitted: (_) => _send(),
+      ),
+      if (_error != null) Padding(padding: const EdgeInsets.only(top: 8, left: 2), child: Text(_error!, style: const TextStyle(fontSize: 13, color: B.red))),
+      const SizedBox(height: 16),
+      AmButton('Send code', loading: _busy, onPressed: _send),
+    ]);
   }
 }

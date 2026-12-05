@@ -9,6 +9,7 @@ import '../../common/design/brand.dart';
 import '../../common/widgets/google_places_address_field.dart';
 import '../../common/utils/error_handler.dart';
 import '../../services/auth/auth_service.dart';
+import '../auth/phone_code.dart' show changeMobileNumber;
 import '../../services/service_locator.dart';
 import 'edit_birth_info.dart' show showBirthDateSheet, showBirthTimeSheet;
 
@@ -117,6 +118,13 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
     }
   }
 
+  Future<void> _changePhone() async {
+    if (await changeMobileNumber(context) && mounted) {
+      setState(() {}); // currentUser was refreshed with the new number
+      showAmToast(context, 'Mobile number updated', tone: AmTone.success);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = _auth.currentUser;
@@ -124,12 +132,13 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
     final ImageProvider? avatar = _photo != null
         ? FileImage(File(_photo!.path))
         : (current != null && current.isNotEmpty ? NetworkImage(current) : null);
-    Widget field(String label, String v, {String? helper, Widget? prefix}) => AmField(
+    Widget field(String label, String v, {String? helper, Widget? prefix, Widget? labelAction}) => AmField(
           label: label,
           controller: TextEditingController(text: v.isEmpty ? '—' : v),
           locked: true,
           helper: helper,
           prefix: prefix,
+          labelAction: labelAction,
         );
     Widget picker(String label, String? text, VoidCallback onTap, IconData icon) => AmField(
           label: label,
@@ -178,8 +187,10 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
         gap,
         field('Email', u?.email ?? '', helper: 'Your login email. Contact support to change it.'),
         gap,
-        field('Mobile number', u?.phone ?? '',
-            prefix: AmPrefixText(u?.countryCode ?? '+91'), helper: 'Your login number. Contact support to change it.'),
+        field('Mobile number', (u?.phone ?? '').replaceAll(RegExp(r'^\+?91(?=\d{10}$)'), ''),
+            prefix: const AmPrefixText('+91'),
+            helper: 'Your login number. Changing it needs a code sent to the new number.',
+            labelAction: TextButton(onPressed: _changePhone, child: Text((u?.phone ?? '').isEmpty ? 'Add' : 'Change'))),
         gap,
         AmSegmented<String?>(
           options: const [('male', 'Male'), ('female', 'Female'), ('other', 'Other')],
