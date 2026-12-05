@@ -232,8 +232,9 @@ export async function POST(request: NextRequest) {
       description: (purpose as string).replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase()),
       purpose,
       order_type,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      // Real dates, not strings: the wallet sorts by created_at and strings sort after every date
+      created_at: new Date(),
+      updated_at: new Date(),
       created_by_ip: ip,
       user_agent: request.headers.get('user-agent') || '',
       ...(shopOrder && { order_id: String(shopOrder._id) }),
