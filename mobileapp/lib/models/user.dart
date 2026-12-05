@@ -206,6 +206,8 @@ class User {
       
       try {
         testName = json['full_name']?.toString() ?? json['name']?.toString() ?? '';
+        // Each word starts with a capital ("akash sahay" → "Akash Sahay"); the rest is left as typed
+        testName = testName.trim().split(RegExp(r'\s+')).map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1)).join(' ');
         debugPrint('✅ Name parsing successful: $testName');
       } catch (e) {
         debugPrint('❌ Name parsing failed: $e');

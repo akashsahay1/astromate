@@ -802,22 +802,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
               label: Text('Return to Call', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               backgroundColor: B.success,
             );
-          } else {
-            // Show "Call History" button when no active call
-            return FloatingActionButton.extended(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) =>
-                        const HistoryScreen(initialTabIndex: 1),
-                  ),
-                ); // Index 1 = Calls tab
-              },
-              icon: const Icon(Icons.history, color: Colors.white),
-              label: Text('Call History', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-              backgroundColor: B.red,
-            );
           }
+          // History lives in Profile → History; only the active-call shortcut floats here
+          return const SizedBox.shrink();
         },
       ),
     );
@@ -841,22 +828,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
               label: Text('Return to Call', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               backgroundColor: B.success,
             );
-          } else {
-            // Show "My Chats" button when no active call
-            return FloatingActionButton.extended(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) =>
-                        const HistoryScreen(initialTabIndex: 2),
-                  ),
-                ); // Index 2 = Chats tab
-              },
-              icon: const Icon(Icons.chat_bubble_outline, color: Colors.white),
-              label: Text('My Chats', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-              backgroundColor: B.red,
-            );
           }
+          // History lives in Profile → History; only the active-call shortcut floats here
+          return const SizedBox.shrink();
         },
       ),
     );

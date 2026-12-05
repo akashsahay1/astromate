@@ -131,9 +131,9 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   /// Fixed-height cards grow with the phone's text size (capped at 1.3 in main.dart).
   double _scale(BuildContext c) => MediaQuery.textScalerOf(c).scale(100) / 100;
 
-  /// Big featured card: only an astrologer who is logged in and online (logout sets them offline).
-  /// Server order puts the admin's featured astrologer first, so they win when online. None online → Kundli card.
-  Astrologer? get _featured => w.astrologers.where((a) => a.isOnline).firstOrNull;
+  /// Big featured card: prefers an astrologer who is logged in and online (logout sets them offline);
+  /// when nobody is online it still shows one (the admin's featured astrologer, who the server sorts first).
+  Astrologer? get _featured => w.astrologers.where((a) => a.isOnline).firstOrNull ?? w.astrologers.firstOrNull;
 
   @override
   Widget build(BuildContext context) {
@@ -486,7 +486,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
           children: [
             Stack(children: [
               _photo(a, height: 152),
-              // The featured card only ever shows an online astrologer; say so on the photo
+              // Green "Online" label only when they are actually online
               if (a.isOnline)
                 Positioned(
                   left: 8,
@@ -726,8 +726,10 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12.5, color: B.ink2),
             ),
-            const Spacer(),
+            const SizedBox(height: 4),
             _rate(a.callRate, 16),
+            // spare height goes above the button, so Call buttons still line up across the row
+            const Spacer(),
             const SizedBox(height: 8),
             AmButton('Call', small: true, icon: const Icon(Icons.call_outlined), onPressed: () => w.onCall(a)),
           ],
@@ -740,17 +742,23 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   String _specialty(Astrologer a) => a.skills.isEmpty ? '' : (a.skills.length > 1 ? '${a.skills.first} & More' : a.skills.first);
 
   /// Username (max 15 chars) on one line; shrinks a little on narrow phones instead of being cut.
+  /// Name with the green verified tick right after it (the tick is about the astrologer, not the languages).
   Widget _nameTick(Astrologer a, double size) => FittedBox(
     fit: BoxFit.scaleDown,
     alignment: Alignment.centerLeft,
-    child: Text(a.displayName, maxLines: 1,
-        style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: B.ink, height: 1.15)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Text(a.displayName, maxLines: 1,
+          style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: B.ink, height: 1.15)),
+      if (a.verificationStatus == VerificationStatus.verified) ...[
+        const SizedBox(width: 4),
+        Icon(Icons.verified_outlined, size: size, color: B.success),
+      ],
+    ]),
   );
 
-  /// Green verified tick on the left of the languages line (as in the original card).
   Widget _langRow(Astrologer a) => Row(
     children: [
-      Icon(a.verificationStatus == VerificationStatus.verified ? Icons.verified_outlined : Icons.translate, size: 14, color: a.verificationStatus == VerificationStatus.verified ? B.success : B.mute),
+      const Icon(Icons.translate, size: 14, color: B.mute),
       const SizedBox(width: 4),
       Expanded(
         child: Text(a.languages.take(2).join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
