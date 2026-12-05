@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import '../auth/email_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -234,15 +235,21 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     );
   }
 
-  Widget _link(String text, String route, bool busy) => GestureDetector(
-        onTap: busy ? null : () => Navigator.pushNamed(context, route),
-        child: Text(text, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: B.ink)),
+  /// Round, borderless 48px tap target holding a brand logo.
+  Widget _signInIcon(String label, Widget logo, VoidCallback? onTap) => Semantics(
+        button: true,
+        label: label,
+        child: InkResponse(onTap: onTap, radius: 28, child: SizedBox(width: 48, height: 48, child: Center(child: logo))),
+      );
+
+  Widget _termsLink(String text, VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        child: Text(text, style: const TextStyle(fontSize: 11.5, height: 1.5, fontWeight: FontWeight.w600, color: B.red)),
       );
 
   @override
   Widget build(BuildContext context) {
     final busy = _isLoading || _isGoogleLoading;
-    const dot = Text(' · ', style: TextStyle(fontSize: 12.5, color: B.mute));
     final sheet = Container(
       width: double.infinity,
       decoration: const BoxDecoration(
@@ -282,49 +289,43 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         const SizedBox(height: 12),
         const OrDivider(),
         const SizedBox(height: 12),
-        AmSocialButtons(busy: busy, onGoogle: _onGoogleSignIn, onApple: _onAppleSignIn),
-        const SizedBox(height: 4),
-        Center(
-          child: TextButton(
-            onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailAuthScreen())),
-            child: const Text('Continue with email', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.red)),
-          ),
-        ),
-        Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
-          const Text('Are you an expert? ', style: TextStyle(fontSize: 12.5, color: B.mute)),
-          _link('Join as astrologer', '/astrologer-signup', busy),
-          dot,
-          _link('pandit', '/pandit-signup', busy),
-          dot,
-          _link('seller', '/seller-signup', busy),
+        // Email, Google and Apple as big round logos (Apple sign-in is iOS only)
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          _signInIcon('Continue with email', const Icon(Icons.mail_outline_rounded, size: 38, color: B.red),
+              busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailAuthScreen()))),
+          const SizedBox(width: 28),
+          _signInIcon('Continue with Google', Image.asset('assets/images/google.png', width: 34, height: 34), busy ? null : _onGoogleSignIn),
+          if (Platform.isIOS) ...[
+            const SizedBox(width: 28),
+            _signInIcon('Continue with Apple', const Icon(Icons.apple, size: 40, color: Colors.black), busy ? null : _onAppleSignIn),
+          ],
         ]),
-        const SizedBox(height: 10),
-        GestureDetector(
-          onTap: () => TermsAndPolicies.showTermsDialog(context),
-          child: const Text.rich(
-            TextSpan(style: TextStyle(fontSize: 11.5, color: B.mute, height: 1.5), children: [
-              TextSpan(text: 'By continuing, you agree to our '),
-              TextSpan(text: 'Terms of Use', style: TextStyle(color: B.ink, fontWeight: FontWeight.w600)),
-              TextSpan(text: ' and '),
-              TextSpan(text: 'Privacy Policy', style: TextStyle(color: B.ink, fontWeight: FontWeight.w600)),
-            ]),
-            textAlign: TextAlign.center,
-          ),
-        ),
+        const SizedBox(height: 24),
+        AmButton('Join as an astrologer',
+            kind: AmButtonKind.cta,
+            icon: const Icon(Icons.star_rounded),
+            onPressed: busy ? null : () => Navigator.pushNamed(context, '/astrologer-signup')),
+        const SizedBox(height: 12),
+        const Text('By continuing, you agree to our', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: B.mute, height: 1.5)),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          _termsLink('Terms of Use', () => TermsAndPolicies.showTermsDialog(context)),
+          const Text(' and ', style: TextStyle(fontSize: 11.5, color: B.mute, height: 1.5)),
+          _termsLink('Privacy Policy', () => TermsAndPolicies.showPrivacyDialog(context)),
+        ]),
       ]),
     );
 
     final top = ClipRect(
       child: Stack(children: [
-        // Red arc, like the yellow highlight cards
+        // Yellow arc on the red header (the yellow cards' red arc, reversed)
         Positioned(
-          right: -24,
+          right: -36,
           bottom: -18,
           child: Container(
-            width: 120,
-            height: 140,
+            width: 100,
+            height: 110,
             decoration: BoxDecoration(
-              border: Border.all(color: B.red.withValues(alpha: 0.85), width: 12),
+              border: Border.all(color: B.yellow.withValues(alpha: 0.85), width: 12),
               borderRadius: const BorderRadius.vertical(top: Radius.circular(60)),
             ),
           ),
@@ -336,14 +337,15 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               padding: const EdgeInsets.symmetric(vertical: 28),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Container(
-                  width: 72,
-                  height: 72,
+                  width: 96,
+                  height: 96,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(22), boxShadow: B.sh1),
-                  child: Image.asset('assets/images/logo_mark.png', width: 52, height: 52),
+                  decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(28), boxShadow: B.sh1),
+                  child: Image.asset('assets/images/logo_mark.png', width: 70, height: 70),
                 ),
-                const SizedBox(height: 10),
-                Image.asset('assets/images/logo_wordmark.png', height: 24, semanticLabel: 'Astromate'),
+                const SizedBox(height: 16),
+                // Yellow "Astromate" wordmark under the icon
+                Image.asset('assets/images/logo_wordmark.png', height: 32, semanticLabel: 'Astromate'),
               ]),
             ),
           ),
@@ -352,11 +354,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
+      value: SystemUiOverlayStyle.light, // white status bar icons on the red header
       child: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         child: Scaffold(
-          backgroundColor: B.yellow,
+          backgroundColor: B.red,
           body: LayoutBuilder(
             builder: (context, c) => SingleChildScrollView(
               child: ConstrainedBox(
