@@ -3,13 +3,14 @@ import { ensureUserIdentity } from '@/lib/user-identity';
 import DatabaseService from '@/lib/database';
 import { emailService } from '@/lib/email-service';
 import { otpEmail } from '@/lib/email-templates';
-import { InputSanitizer } from '@/lib/security';
+import { InputSanitizer, getAuthUser } from '@/lib/security';
 import {
   generateOTP,
   getOTPExpiry,
   isRateLimited,
   sendOTPSMS,
   OTP_BYPASS_MODE,
+  OTP_BYPASS_CODE,
   isOtpTestPhone,
 } from '@/lib/otp';
 
@@ -167,7 +168,7 @@ export async function POST(request: NextRequest) {
 
         // Generate and send OTP
         const testPhone = OTP_BYPASS_MODE || isOtpTestPhone(cleanPhone);
-        const otp = testPhone ? '0000' : generateOTP();
+        const otp = testPhone ? OTP_BYPASS_CODE : generateOTP();
         const expiry = getOTPExpiry();
         const now = new Date();
 
@@ -210,14 +211,14 @@ export async function POST(request: NextRequest) {
           phone_number: cleanPhone,
           expiry_seconds: 300,
           testing_mode: OTP_BYPASS_MODE,
-          ...(OTP_BYPASS_MODE && { test_otp_hint: 'Use 0000 for testing' }),
+          ...(OTP_BYPASS_MODE && { test_otp_hint: 'Use 000000 for testing' }),
         });
       } else {
         // New user - create temporary record and send OTP
         console.log(`📝 New user - creating temporary record`);
 
         const testPhone = OTP_BYPASS_MODE || isOtpTestPhone(cleanPhone);
-        const otp = testPhone ? '0000' : generateOTP();
+        const otp = testPhone ? OTP_BYPASS_CODE : generateOTP();
         const expiry = getOTPExpiry();
         const now = new Date();
 
@@ -266,7 +267,7 @@ export async function POST(request: NextRequest) {
           phone_number: cleanPhone,
           expiry_seconds: 300,
           testing_mode: OTP_BYPASS_MODE,
-          ...(OTP_BYPASS_MODE && { test_otp_hint: 'Use 0000 for testing' }),
+          ...(OTP_BYPASS_MODE && { test_otp_hint: 'Use 000000 for testing' }),
         });
       }
     }
@@ -283,6 +284,16 @@ export async function POST(request: NextRequest) {
 
       const emailQuery = buildEmailQuery(email);
       const user = await usersCollection.findOne(emailQuery);
+
+      // Logged in and adding an email to their own profile: refuse an address another real account already uses
+      // (the code would land on that account and the profile save is refused after it anyway)
+      const me = await getAuthUser(request);
+      if (me && user && user.user_id && user.user_id !== me.userId && user.user_type) {
+        return NextResponse.json({
+          success: false, error: 'This email is already used by another Astromate account. Please use a different email.',
+          error_code: 'EMAIL_IN_USE',
+        }, { status: 409 });
+      }
 
       if (user) {
         // Block admin/manager users

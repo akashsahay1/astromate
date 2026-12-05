@@ -6,6 +6,7 @@ import {
   isValidPhoneNumber,
   MAX_OTP_ATTEMPTS,
   OTP_BYPASS_MODE,
+  OTP_BYPASS_CODE,
 } from '@/lib/otp';
 import { JWTSecurity, InputSanitizer } from '@/lib/security';
 
@@ -40,7 +41,7 @@ async function resolveMediaUrl(mediaId: string | null | undefined, request: Next
  *
  * Request body:
  * - identifier: email or phone number
- * - otp: 4-digit OTP code
+ * - otp: 6-digit OTP code
  * - auth_type: 'email' or 'phone' (optional, auto-detected if not provided)
  *
  * Legacy support:
@@ -244,7 +245,7 @@ export async function POST(request: NextRequest) {
 
     // SPECIAL CASE: If using bypass OTP (0000), check if a real user exists
     // This handles cases where send-otp created a temp record but a real user exists
-    if (OTP_BYPASS_MODE && otp === '0000') {
+    if (OTP_BYPASS_MODE && otp === OTP_BYPASS_CODE) {
       console.log('🔓 Bypass mode: Checking for existing fully registered user');
 
       try {
@@ -498,7 +499,7 @@ export async function POST(request: NextRequest) {
     }
 
     // User is not fully registered - log them in but indicate profile completion needed
-    if (OTP_BYPASS_MODE && otp === '0000') {
+    if (OTP_BYPASS_MODE && otp === OTP_BYPASS_CODE) {
       console.log('🔓 OTP bypass mode enabled - OTP 0000 accepted');
     }
 

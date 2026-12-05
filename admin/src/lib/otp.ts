@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 /**
  * OTP Helper Utility
  * Handles OTP generation, validation, and bypass mode for testing
@@ -12,9 +13,9 @@ export interface OTPData {
 
 // Testing mode - set to true to bypass OTP verification
 export const OTP_BYPASS_MODE = process.env.OTP_BYPASS_MODE === 'true' || process.env.NODE_ENV === 'development';
-export const OTP_BYPASS_CODE = '0000';
+export const OTP_BYPASS_CODE = '000000';
 
-// Production test accounts: phones (last 10 digits) listed in OTP_TEST_PHONES get the fixed code 0000
+// Production test accounts: phones (last 10 digits) listed in OTP_TEST_PHONES get the fixed code 000000
 // and no SMS. Everyone else needs a real SMS. Comma-separated, e.g. OTP_TEST_PHONES=9876543210,9123456789
 export const isOtpTestPhone = (phone: string): boolean => {
   const list = (process.env.OTP_TEST_PHONES || '').split(',').map(p => p.replace(/\D/g, '').slice(-10)).filter(Boolean);
@@ -22,25 +23,25 @@ export const isOtpTestPhone = (phone: string): boolean => {
 };
 
 // OTP Configuration
-export const OTP_LENGTH = 4;
+export const OTP_LENGTH = 6;
 export const OTP_EXPIRY_MINUTES = 10;
 export const MAX_OTP_ATTEMPTS = 5; // wrong codes per OTP, then a new one is needed
-export const MAX_OTP_REQUESTS_PER_HOUR = 10; // with 5 attempts each: 50 guesses/hour of 10,000
+export const MAX_OTP_REQUESTS_PER_HOUR = 10; // with 5 attempts each: 50 guesses/hour of 1,000,000
 export const RESEND_OTP_DELAY_SECONDS = 0; // No delay for resend
 
 /**
- * Generate a random 4-digit OTP
+ * Generate a random 6-digit OTP
  */
 export function generateOTP(): string {
-  const otp = Math.floor(1000 + Math.random() * 9000).toString();
+  const otp = crypto.randomInt(100000, 1000000).toString();
   return otp;
 }
 
 /**
- * Validate OTP format (4 digits)
+ * Validate OTP format (6 digits)
  */
 export function isValidOTPFormat(otp: string): boolean {
-  return /^\d{4}$/.test(otp);
+  return /^\d{6}$/.test(otp);
 }
 
 /**
@@ -61,7 +62,7 @@ export function getOTPExpiry(): Date {
 
 /**
  * Verify OTP code
- * In bypass mode, accepts "0000" as valid for any phone number
+ * In bypass mode, accepts "000000" as valid for any phone number
  */
 export function verifyOTP(inputOTP: string, storedOTP: string | null, expiryDate: Date | null): {
   valid: boolean;
@@ -74,7 +75,7 @@ export function verifyOTP(inputOTP: string, storedOTP: string | null, expiryDate
 
   // Validate format
   if (!isValidOTPFormat(inputOTP)) {
-    return { valid: false, reason: 'Invalid OTP format. Must be 4 digits.' };
+    return { valid: false, reason: 'Invalid OTP format. Must be 6 digits.' };
   }
 
   // Check if OTP exists

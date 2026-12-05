@@ -273,11 +273,11 @@ const ProfileForm = ({ user, onDone, submitLabel }: { user: AuthUser; onDone: ()
           </div>
           {otpSent && !emailVerified && (
             <div className="flex flex-wrap items-center gap-3 rounded-md bg-secondary p-3">
-              <span className="text-sm">{t("Enter the 4-digit code sent to your email", "ईमेल पर भेजा गया 4 अंकों का कोड दर्ज करें")}</span>
-              <InputOTP maxLength={4} value={otp} onChange={setOtp} onComplete={() => !emailBusy && verifyEmailOtp()}>
-                <InputOTPGroup>{[0, 1, 2, 3].map((i) => <InputOTPSlot key={i} index={i} />)}</InputOTPGroup>
+              <span className="text-sm">{t("Enter the 6-digit code sent to your email", "ईमेल पर भेजा गया 6 अंकों का कोड दर्ज करें")}</span>
+              <InputOTP maxLength={6} value={otp} onChange={setOtp} onComplete={() => !emailBusy && verifyEmailOtp()}>
+                <InputOTPGroup>{[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} />)}</InputOTPGroup>
               </InputOTP>
-              <Button type="button" size="sm" disabled={otp.length !== 4 || emailBusy} onClick={verifyEmailOtp}>
+              <Button type="button" size="sm" disabled={otp.length !== 6 || emailBusy} onClick={verifyEmailOtp}>
                 {emailBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t("Confirm", "पुष्टि करें")}
               </Button>
             </div>

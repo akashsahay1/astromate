@@ -22,7 +22,7 @@ import { JWTSecurity, InputSanitizer } from '@/lib/security';
  * Request body:
  * - link_type: 'email' or 'phone' (what they want to link)
  * - identifier: email address or phone number to link
- * - otp: 4-digit OTP code (must be verified first via send-otp endpoint)
+ * - otp: 6-digit OTP code (must be verified first via send-otp endpoint)
  *
  * Headers:
  * - Authorization: Bearer <access_token>

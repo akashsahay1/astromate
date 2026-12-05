@@ -25,13 +25,15 @@ class OTPVerificationScreen extends StatefulWidget {
   State<OTPVerificationScreen> createState() => _OTPVerificationScreenState();
 }
 
+const _otpLength = 6; // matches the server's email code (lib/otp.ts OTP_LENGTH)
+
 class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
   // Individual controllers and focus nodes for each OTP digit
   final List<TextEditingController> _controllers = List.generate(
-    4,
+    _otpLength,
     (_) => TextEditingController(),
   );
-  final List<FocusNode> _focusNodes = List.generate(4, (_) => FocusNode());
+  final List<FocusNode> _focusNodes = List.generate(_otpLength, (_) => FocusNode());
 
   late final AuthService _authService;
 
@@ -215,13 +217,13 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
   void _onOtpFieldChanged(String value, int index) {
     if (value.length == 1) {
       // Move to next field
-      if (index < 3) {
+      if (index < _otpLength - 1) {
         _focusNodes[index + 1].requestFocus();
       } else {
         // Last field filled - unfocus and verify
         _focusNodes[index].unfocus();
         final otp = _otp;
-        if (otp.length == 4) {
+        if (otp.length == _otpLength) {
           _verifyOTP(otp);
         }
       }
@@ -244,8 +246,8 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
   Widget _buildOtpField(int index) {
     final focused = _focusNodes[index].hasFocus;
     return Container(
-      width: 52,
-      height: 58,
+      width: 46,
+      height: 56,
       decoration: BoxDecoration(
         color: focused ? B.surface : B.fill,
         borderRadius: BorderRadius.circular(12),
@@ -291,7 +293,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
   }
 
   Future<void> _verifyOTP(String otp) async {
-    if (otp.length != 4) return;
+    if (otp.length != _otpLength) return;
 
     setState(() => _isVerifying = true);
 
@@ -558,7 +560,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
             const SizedBox(height: 6),
             Text.rich(
               TextSpan(style: const TextStyle(fontSize: 14, color: B.mute, height: 1.5), children: [
-                const TextSpan(text: 'Enter the 4-digit code we sent to\n'),
+                const TextSpan(text: 'Enter the 6-digit code we sent to\n'),
                 TextSpan(text: _otpSentTo, style: const TextStyle(color: B.ink, fontWeight: FontWeight.w700)),
               ]),
               textAlign: TextAlign.center,
@@ -567,9 +569,9 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                for (int i = 0; i < 4; i++) ...[
+                for (int i = 0; i < _otpLength; i++) ...[
                   _buildOtpField(i),
-                  if (i < 3) const SizedBox(width: 10),
+                  if (i < _otpLength - 1) const SizedBox(width: 8),
                 ],
               ],
             ),
@@ -601,7 +603,7 @@ class _OTPVerificationScreenState extends State<OTPVerificationScreen> {
           AmButton(
             _isEmail ? 'Verify email' : 'Verify',
             loading: _isVerifying,
-            onPressed: _otp.length == 4 ? () => _verifyOTP(_otp) : null,
+            onPressed: _otp.length == _otpLength ? () => _verifyOTP(_otp) : null,
           ),
         ]),
       ),
