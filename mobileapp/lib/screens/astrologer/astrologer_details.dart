@@ -284,7 +284,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: B.ink)),
           ),
           const SizedBox(width: 4),
-          const Icon(Icons.verified, size: 18, color: B.red),
+          const Icon(Icons.verified, size: 18, color: B.success),
         ]),
         if (a.skills.isNotEmpty)
           Text(a.skills.take(3).join(', '),
@@ -527,7 +527,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                         else
                           Icon(
                             Icons.check_circle,
-                            color: B.red,
+                            color: B.success,
                             size: 18,
                           ),
                       ],

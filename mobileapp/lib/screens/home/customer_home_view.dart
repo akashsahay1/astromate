@@ -726,10 +726,10 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
         style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: B.ink, height: 1.15)),
   );
 
-  /// Red verified tick on the left of the languages line (as in the original card).
+  /// Green verified tick on the left of the languages line (as in the original card).
   Widget _langRow(Astrologer a) => Row(
     children: [
-      Icon(a.verificationStatus == VerificationStatus.verified ? Icons.verified_outlined : Icons.translate, size: 14, color: a.verificationStatus == VerificationStatus.verified ? B.red : B.mute),
+      Icon(a.verificationStatus == VerificationStatus.verified ? Icons.verified_outlined : Icons.translate, size: 14, color: a.verificationStatus == VerificationStatus.verified ? B.success : B.mute),
       const SizedBox(width: 4),
       Expanded(
         child: Text(a.languages.take(2).join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,

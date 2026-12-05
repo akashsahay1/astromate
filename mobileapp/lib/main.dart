@@ -15,7 +15,6 @@ import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:uuid/uuid.dart';
 import 'firebase_options.dart';
 import 'config/config.dart';
-import 'screens/onboarding/onboarding.dart';
 import 'screens/onboarding/welcome.dart';
 import 'screens/auth/login.dart';
 import 'screens/auth/signup_completion.dart';
@@ -322,7 +321,7 @@ class _AstromateAppState extends State<AstromateApp> {
 
       // Routes
       routes: {
-        '/onboarding': (context) => const OnboardingScreen(),
+        '/onboarding': (context) => const WelcomeScreen(), // logout/delete still route here; slides are gone
         '/welcome': (context) => const WelcomeScreen(),
 
         // Unified auth flow
@@ -394,7 +393,6 @@ class AuthWrapper extends StatefulWidget {
 class _AuthWrapperState extends State<AuthWrapper> {
   late final AuthService _authService;
   bool _isLoading = true;
-  bool _isOnboardingCompleted = false;
 
   @override
   void initState() {
@@ -405,18 +403,10 @@ class _AuthWrapperState extends State<AuthWrapper> {
 
   Future<void> _checkInitialState() async {
     try {
-      // Check if onboarding has been completed
-      final prefs = await SharedPreferences.getInstance();
-      final onboardingCompleted =
-          prefs.getBool('onboarding_completed') ?? false;
-
       // Initialize auth service
       await _authService.initialize();
 
-      setState(() {
-        _isOnboardingCompleted = onboardingCompleted;
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
 
       // Remove native splash screen now that app is ready
       FlutterNativeSplash.remove();
@@ -454,13 +444,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
       return const AppHome();
     }
 
-    // User is not logged in
-    if (!_isOnboardingCompleted) {
-      // First time user - show onboarding
-      return const OnboardingScreen();
-    }
-
-    // Returning user who has seen onboarding - show welcome screen
+    // Not logged in: straight to the login screen after the splash
     return const WelcomeScreen();
   }
 }
