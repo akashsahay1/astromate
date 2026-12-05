@@ -152,7 +152,8 @@ app.prepare().then(() => {
     return apnsJwt.token;
   };
   const apnsSend = (host, deviceToken, payload) => new Promise((resolve) => {
-    const client = http2.connect(`https://${host}`);
+    // family 4: this VPS has no IPv6 route; Node sometimes picks Apple's IPv6 address and times out
+    const client = http2.connect(`https://${host}`, { family: 4 });
     client.on('error', (e) => resolve({ status: 0, reason: e.message }));
     const req = client.request({
       ':method': 'POST', ':path': `/3/device/${deviceToken}`, authorization: `bearer ${apnsAuth()}`,
@@ -436,8 +437,13 @@ app.prepare().then(() => {
             return; // Silently ignore duplicate
           }
 
-          console.log('❌ [CALL] Session not found for answer:', sessionId);
-          socket.emit('call_error', { session_id: sessionId, error: 'Call session not found' });
+          // Answered too late (missed/ended): tell every connection of this user, since the answering
+          // socket is often a fresh one from an app just woken by CallKit, so its screen and CallKit close
+          console.log('❌ [CALL] answer_call for a call no longer ringing:', sessionId, existingSession?.status);
+          if (isParticipant(existingSession, me.userId)) {
+            io.to(roomOf(me.userId)).emit('call_error', { session_id: sessionId, error: 'This call has already ended' });
+            io.to(roomOf(me.userId)).emit('call_ended', { session_id: sessionId, ended_by: existingSession.status || 'ended' });
+          }
           return;
         }
 
@@ -520,8 +526,9 @@ app.prepare().then(() => {
           // Hung up before it was answered: the other phone may still be ringing with the app closed
           if (['pending', 'initiated', 'ringing'].includes(session.status)) missedCall(session, me.userId);
           // Update call status to completed
+          // A late hang-up must not turn a missed/rejected call into "completed"
           await db.collection('sessions').updateOne(
-            { _id: new ObjectId(sessionId) },
+            { _id: new ObjectId(sessionId), status: { $nin: ['missed', 'rejected', 'cancelled', 'completed'] } },
             { $set: { status: 'completed', end_time: new Date(), updated_at: new Date() } }
           );
           sessionSummary(sessionId);

@@ -44,6 +44,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   late final AuthService _authService;
 
   Timer? _callTimer;
+  Timer? _connectWatchdog; // answered call that never connects (e.g. it was already missed) must not hang
   StreamSubscription<webrtc.CallState>? _callStateSub;
   Duration _callDuration = Duration.zero;
 
@@ -86,6 +87,11 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
         _initializeCall();
       }
     });
+    if (widget.isIncoming) {
+      _connectWatchdog = Timer(const Duration(seconds: 30), () {
+        if (mounted && !_isConnected && !_isCallEndedHandled) _endCall();
+      });
+    }
   }
 
   String? get _sessionId => (widget.callData['session_id'] ?? widget.callData['sessionId'])?.toString();
@@ -278,6 +284,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     // Screen gone any other way than End call: the per-minute billing timer must not keep charging
     if (_billingService.isSessionActive) _billingService.stopBilling();
     _callTimer?.cancel();
+    _connectWatchdog?.cancel();
     _callStateSub?.cancel();
     _webrtcService.removeListener(_onWebRTCStateChanged);
     _billingService.removeListener(_onBillingStateChanged);
@@ -642,15 +649,14 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   void _endCall() async {
     if (_ending || _isCallEndedHandled) return; // ending the native call fires "ended" back at us
     _ending = true;
-    try {
-      await NotificationService().endCallKit();
-      await _billingService.stopBilling();
-      await _webrtcService.endCall();
-      _handleCallEnded('Call ended');
-    } catch (e) {
-      debugPrint('❌ Failed to end call: $e');
-      _handleCallEnded('Call ended');
-    }
+    // Each step gets a time limit: one hung step (dead socket, CallKit busy with another call) used to
+    // leave the screen open with the button already "used", so the call could not be ended at all
+    Future<void> step(Future<void> Function() f) =>
+        f().timeout(const Duration(seconds: 3)).catchError((Object e) => debugPrint('❌ End call step: $e'));
+    await step(() => NotificationService().endCallKit());
+    await step(() => _billingService.stopBilling());
+    await step(() => _webrtcService.endCall());
+    _handleCallEnded(_isConnected ? 'Call ended' : 'Call could not connect');
   }
 
   void _handleCallEnded(String reason) async {

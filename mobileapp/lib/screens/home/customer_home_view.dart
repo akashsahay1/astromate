@@ -544,7 +544,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             const Text('Free Kundli', maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.ink)),
             const SizedBox(height: 6),
-            const DesignImage('kundli-chart', height: 100), // sized so the right column ≈ the shorter left card
+            const DesignImage('kundli-chart', height: 124), // tight-cropped chart fills the card width
             const SizedBox(height: 10),
             SizedBox(
               height: 40,
