@@ -131,9 +131,13 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   /// Fixed-height cards grow with the phone's text size (capped at 1.3 in main.dart).
   double _scale(BuildContext c) => MediaQuery.textScalerOf(c).scale(100) / 100;
 
+  /// Big featured card: only an astrologer who is logged in and online (logout sets them offline).
+  /// Server order puts the admin's featured astrologer first, so they win when online. None online → Kundli card.
+  Astrologer? get _featured => w.astrologers.where((a) => a.isOnline).firstOrNull;
+
   @override
   Widget build(BuildContext context) {
-    final featured = w.astrologers.isNotEmpty ? w.astrologers.first : null;
+    final featured = _featured;
     return ColoredBox(
       color: B.bg,
       child: RefreshIndicator(
@@ -171,7 +175,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       ('Chat', _fromRate(w.astrologers.map((a) => a.chatRate)), 'With Astrology\nExperts', 'chat-expert', w.onChatList),
                       ('Call', _fromRate(w.astrologers.map((a) => a.callRate)), 'To Get Personal\nGuidance', 'call-expert', w.onCallList),
                     ),
-                    ..._serviceSection(context, 'मूल्य योजना', w.plans, 'price-plan', () => w.onPuja('consultation')),
+                    ..._serviceSection(context, 'Price plans', w.plans, 'price-plan', () => w.onPuja('consultation')),
                     const SizedBox(height: 28),
                     _promoPair(
                       context,
@@ -184,14 +188,14 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       ),
                       ('Pooja', _startsAt(w.pujas), 'Personalised Pooja\nServices', 'pooja', () => w.onPuja('puja')),
                     ),
-                    ..._serviceSection(context, 'पूजा सेवाएं', w.pujas, 'pooja', () => w.onPuja('puja')),
+                    ..._serviceSection(context, 'Puja services', w.pujas, 'pooja', () => w.onPuja('puja')),
                     const SizedBox(height: 28),
                     _promoPair(
                       context,
                       ('Ved Mantra Jaap', _startsAt(w.mantras), 'By Verified\nVedic Pandits', 'ved-mantra-jaap', () => w.onPuja('mantra')),
                       ('Price Plan', _startsAt(w.plans), 'To Get Personal\nGuidance', 'price-plan', () => w.onPuja('consultation')),
                     ),
-                    ..._serviceSection(context, 'वेद मंत्र जाप', w.mantras, 'ved-mantra-jaap', () => w.onPuja('mantra')),
+                    ..._serviceSection(context, 'Ved mantra jaap', w.mantras, 'ved-mantra-jaap', () => w.onPuja('mantra')),
                     if (w.products.isNotEmpty) ...[
                       const SizedBox(height: 28),
                       _sect('Suggested for you', w.onStore),
@@ -219,7 +223,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     final top = MediaQuery.paddingOf(context).top;
     final url = _banner?['image_url'] as String?;
     final target = _banner?['target'];
-    // Bundled fallback: shown while loading, when there is no banner / an error, or the image fails.
+    // Bundled fallback: only when there is no admin banner, the fetch failed, or the image fails to load.
     // The yellow gradient + logo only shows if the asset itself is missing.
     final gradient = Container(
       decoration: const BoxDecoration(
@@ -240,15 +244,13 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       alignment: Alignment.bottomCenter,
       errorBuilder: (_, _, _) => gradient,
     );
-    // While the banner is being fetched / downloaded: the fallback with a spinner over it
-    final loading = Stack(fit: StackFit.expand, children: [
-      placeholder,
-      Container(
-        color: Colors.black.withValues(alpha: 0.15),
-        alignment: const Alignment(0, 0.2),
-        child: const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: B.yellow)),
-      ),
-    ]);
+    // While the banner is being fetched / downloaded: plain grey with a grey spinner
+    // (not the fallback picture, which made it flash fallback → admin banner)
+    final loading = Container(
+      color: B.fill,
+      alignment: const Alignment(0, 0.2),
+      child: const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: B.faint)),
+    );
     // No admin banner → the fallback opens the horoscope
     final Map<String, dynamic> tapTarget =
         url != null && target is Map ? Map<String, dynamic>.from(target) : const {'type': 'screen', 'screen': 'horoscope'};
@@ -270,6 +272,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       url,
                       fit: BoxFit.cover,
                       alignment: Alignment.bottomCenter,
+                      gaplessPlayback: true, // keep the current banner on screen while a refetched one loads
                       loadingBuilder: (_, child, p) => p == null ? child : loading,
                       errorBuilder: (_, _, _) => placeholder,
                     ),
@@ -418,10 +421,9 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
 
   // ───────────── Card grid (Arvind ji's layout) ─────────────
 
-  BoxDecoration _card({Color? ring}) => BoxDecoration(
+  BoxDecoration _card() => BoxDecoration(
     color: B.surface,
     borderRadius: BorderRadius.circular(B.rCard - 4),
-    border: ring == null ? null : Border.all(color: ring, width: 1.5),
     boxShadow: B.sh1,
   );
 
@@ -478,11 +480,28 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       onTap: () => w.onOpenAstrologer(a),
       child: Container(
         clipBehavior: Clip.antiAlias,
-        decoration: _card(ring: B.red100),
+        decoration: _card(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _photo(a, height: 152),
+            Stack(children: [
+              _photo(a, height: 152),
+              // The featured card only ever shows an online astrologer; say so on the photo
+              if (a.isOnline)
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
+                    decoration: BoxDecoration(color: B.success, borderRadius: BorderRadius.circular(99), boxShadow: B.sh1),
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.circle, size: 8, color: Colors.white),
+                      SizedBox(width: 4),
+                      Text('Online', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+                    ]),
+                  ),
+                ),
+            ]),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(10),
@@ -635,7 +654,9 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
         child: Center(child: CircularProgressIndicator(color: B.red)),
       );
     }
-    final list = w.astrologers.length > 1 ? w.astrologers.skip(1).take(4).toList() : w.astrologers;
+    // Everyone (online or not), minus the one already in the featured card
+    final featured = _featured;
+    final list = w.astrologers.where((a) => a != featured).take(4).toList();
     if (list.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 16),
@@ -867,7 +888,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     child: Center(child: CircularProgressIndicator(color: B.red)),
   );
 
-  /// मूल्य योजना / पूजा सेवाएं / वेद मंत्र जाप: up to six "Just ₹X" tiles; hidden when the list is empty.
+  /// Price plans / Puja services / Ved mantra jaap: up to six "Just ₹X" tiles; hidden when the list is empty.
   List<Widget> _serviceSection(
     BuildContext context,
     String title,
@@ -899,13 +920,13 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     ];
   }
 
-  /// ब्लॉग एवं लेख: three latest posts (read time in the bar), See all opens the blog list.
+  /// Blogs & articles: three latest posts (read time in the bar), See all opens the blog list.
   List<Widget> _blogSection(BuildContext context) {
     final list = w.blogs;
     if (list != null && list.isEmpty) return const [];
     return [
       const SizedBox(height: 28),
-      _sect('ब्लॉग एवं लेख', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlogListScreen()))),
+      _sect('Blogs & articles', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlogListScreen()))),
       const SizedBox(height: 10),
       if (list == null)
         _loadingGrid()

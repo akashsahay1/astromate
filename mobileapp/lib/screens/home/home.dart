@@ -659,11 +659,11 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadFeaturedAstrologers() async {
     try {
-      // Only astrologers who are logged in and online right now (logout sets them offline);
-      // the server puts the admin's featured astrologer first (Home's big card) when they're online
+      // All verified astrologers; the server puts the admin's featured one first, then online ones.
+      // Home's big featured card picks the first ONLINE one (see CustomerHomeView._featured).
       final astrologersData = await _userApiService.getAvailableAstrologers(
         limit: 20,
-        onlineOnly: true,
+        onlineOnly: false,
         featuredOnly: false,
       );
 
