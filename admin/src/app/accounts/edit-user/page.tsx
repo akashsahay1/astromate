@@ -7,6 +7,7 @@ import {
   Card, Tabs, Button, Tag, StatusTag, Field, Select, Textarea, Modal, Empty, Spinner, confirm, toast, fmtDate,
 } from '@/components/ds';
 import { api } from '@/lib/admin-api';
+import { expertChecklist } from '@/lib/expert-profile';
 import {
   type UserForm, type Errors, TYPE_LABEL, isExpert, isReviewed, publicId, toPayload, blankForm, useAdminContext, useAstroOptions, validateUser, sectionOf,
   IdentityFields, BirthFields, AddressFields, PracticeFields, RateFields, BankFields, PanField, PhotoPicker, ShopFields,
@@ -77,27 +78,14 @@ const sellerChecklist = (f: UserForm) => [
   { label: 'Bank name', ok: !!f.bank_details.bank_name.trim() },
   { label: 'IFSC code', ok: !!f.bank_details.ifsc_code.trim() },
 ];
-// Pandit: 1+ puja specialty and no rate requirement (mirrors the server's approval check)
-const checklistOf = (f: UserForm) => f.user_type === 'merch' ? sellerChecklist(f) : [
-  { label: 'Email address', ok: !!f.email_address.trim() },
-  { label: 'Bio / description', ok: !!f.bio.trim() },
-  f.user_type === 'pandit'
-    ? { label: 'Puja specialties (min 1)', ok: f.skills.length >= 1 }
-    : { label: 'Skills (min 2)', ok: f.skills.length >= 2 },
-  { label: 'Languages (min 1)', ok: f.languages.length >= 1 },
-  { label: 'Experience years', ok: f.experience_years > 0 },
-  ...(f.user_type === 'pandit' ? [] : [{ label: 'At least one rate', ok: f.call_rate > 0 || f.chat_rate > 0 || f.video_rate > 0 }]),
-  { label: 'PAN card', ok: !!f.pan_card_id },
-  { label: 'Bank account holder', ok: !!f.bank_details.account_holder_name.trim() },
-  { label: 'Bank account number', ok: !!f.bank_details.account_number.trim() },
-  { label: 'Bank name', ok: !!f.bank_details.bank_name.trim() },
-  { label: 'IFSC code', ok: !!f.bank_details.ifsc_code.trim() },
-];
+// Experts: the same rule the server enforces on approval (src/lib/expert-profile.ts), on the saved record + the form
+const checklistOf = (f: UserForm, raw: RawUser) => f.user_type === 'merch' ? sellerChecklist(f) : expertChecklist({ ...raw, ...toPayload(f) });
 
 function EditUser() {
   const id = useSearchParams()?.get('id');
   const { isManager, commission } = useAdminContext();
   const [f, setF] = useState<UserForm | null>(null);
+  const [raw, setRaw] = useState<RawUser>({}); // last saved record (email_verified etc. that the form doesn't hold)
   const [loadErr, setLoadErr] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [photo, setPhoto] = useState('');
@@ -121,6 +109,7 @@ function EditUser() {
   }, []);
 
   const applyUser = useCallback((u: RawUser) => {
+    setRaw(u);
     setDisplayId(publicId(u));
     if (u.profile_image) setPhoto(u.profile_image);
     if (u.pan_card_image) setPan(u.pan_card_image);
@@ -185,13 +174,12 @@ function EditUser() {
 
   const approve = async () => {
     if (!f) return;
-    const missing = checklistOf(f).filter(c => !c.ok).map(c => c.label);
+    // Nothing missing, or no approval: the server refuses an incomplete profile anyway, so don't offer it
+    const missing = checklistOf(f, raw).filter(c => !c.ok).map(c => c.label);
+    if (missing.length) { toast.err(`Can't approve yet. Still missing: ${missing.join(', ')}`); return; }
     const ok = await confirm({
       title: `Approve ${f.full_name || `this ${TYPE_LABEL[f.user_type].toLowerCase()}`}?`, confirmLabel: 'Approve',
-      text: <>
-        <p style={{ margin: 0 }}>They are emailed that their profile is approved, and a pending account becomes active.</p>
-        {missing.length > 0 && <p style={{ margin: '8px 0 0', color: 'var(--am-danger)' }}>Checklist still missing: {missing.join(', ')}.</p>}
-      </>,
+      text: <p style={{ margin: 0 }}>They are emailed that their profile is approved, and a pending account becomes active.</p>,
     });
     if (ok) await save({ verification_status: 'verified' }, 'approve', `${TYPE_LABEL[f.user_type]} approved`);
   };
@@ -211,7 +199,7 @@ function EditUser() {
     );
   }
 
-  const checks = checklistOf(f);
+  const checks = checklistOf(f, raw);
   const done = checks.filter(c => c.ok).length;
   const typeLabel = TYPE_LABEL[f.user_type] || 'User';
   const tabs: { value: Tab; label: string }[] = [

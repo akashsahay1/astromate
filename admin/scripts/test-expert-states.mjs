@@ -22,7 +22,7 @@ const call = async (method, path, t, body) => { const r = await fetch(BASE + pat
   const cleanup = async () => { await users.deleteMany({ user_id: { $in: [A, ADM] } }); await db.collection('deleted_accounts').deleteMany({ user_id: A }); };
   await cleanup();
   const base = { user_id: A, user_type: 'astrologer', full_name: 'State Astro', email_address: EMAIL, email_verified: true, password: await bcrypt.hash(PW, 10),
-    bio: 'Vedic astrologer with many years of practice and happy clients.', experience_years: 5, languages: ['Hindi'], skills: ['Vedic', 'Tarot'], call_rate: 20, phone_number: '+919876500011', address: '1 MG Road', city: 'Ranchi', state: 'Jharkhand', zip: '834001',
+    bio: 'Vedic astrologer with many years of practice and happy clients.', experience_years: 5, languages: ['Hindi'], skills: ['Vedic', 'Tarot'], qualifications: ['MA Jyotish'], call_rate: 20, phone_number: '+919876500011', address: '1 MG Road', city: 'Ranchi', state: 'Jharkhand', zip: '834001',
     account_status: 'pending_verification', verification_status: 'pending', created_at: new Date() };
   await users.insertMany([base, { user_id: ADM, user_type: 'administrator', full_name: 'State Admin', account_status: 'active', created_at: new Date() }]);
   const t = tok(A, 'astrologer'), tAdm = tok(ADM, 'administrator');
@@ -71,7 +71,10 @@ const call = async (method, path, t, body) => { const r = await fetch(BASE + pat
     await users.updateOne({ user_id: A }, { $unset: { zip: '' } });
     r = await call('POST', `/api/admin/experts/${oid0}/review`, tAdm, { decision: 'approve' });
     ok('admin cannot approve an incomplete application', r.s === 400 && (r.j.missing_fields || []).includes('PIN code'), r);
-    await setState({ zip: '834001' });
+    await setState({ zip: '834001', qualifications: [] });
+    r = await call('POST', `/api/admin/experts/${oid0}/review`, tAdm, { decision: 'approve' });
+    ok('admin cannot approve without a qualification', r.s === 400 && (r.j.missing_fields || []).some(m => /qualification/i.test(m)) && (await users.findOne({ user_id: A })).verification_status === 'pending', r);
+    await setState({ qualifications: ['MA Jyotish'] });
     r = await call('POST', `/api/admin/experts/${oid0}/review`, tAdm, { decision: 'reject', reason: 'Please add certificate details' });
     let st = await users.findOne({ user_id: A });
     ok('admin reject with a reason (no form to fill)', r.s === 200 && st.verification_status === 'rejected' && st.verification_status_message === 'Please add certificate details', r);

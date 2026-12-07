@@ -3,7 +3,6 @@
 import React, { useEffect } from 'react';
 import Header from './Header';
 import Sidebar from './Sidebar';
-import { ConfirmHost, ToastHost } from '@/components/ds';
 
 interface AdminLayoutProps {
   children: React.ReactNode;
@@ -49,8 +48,6 @@ export default function AdminLayout({ children, pageTitle, pageDescription, brea
             </nav>
           </footer>
         </main>
-        <ToastHost />
-        <ConfirmHost />
       </div>
     </div>
   );

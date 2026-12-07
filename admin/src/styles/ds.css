@@ -215,10 +215,14 @@ button.ds-mini-item.is-on { outline: 2px solid var(--am-indigo); }
 .ds-drawer-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 14px 20px; background: #fff; border-top: 1px solid var(--am-line); }
 
 /* ---------- Toasts ---------- */
-.ds-toasts { position: fixed; top: 20px; right: 20px; z-index: 3000; display: flex; flex-direction: column; gap: 8px; }
-.ds-toast { min-width: 260px; max-width: 380px; padding: 13px 18px; border-radius: 14px; font-weight: 600; font-size: 13.5px; box-shadow: 0 6px 24px rgba(0,0,0,.12); animation: ds-slide .2s; }
-.ds-toast.is-ok { background: #fff; color: var(--am-indigo); border-left: 4px solid #22c55e; }
-.ds-toast.is-err { background: var(--am-danger-soft); color: #b91c1c; border-left: 4px solid var(--am-danger); }
+/* SweetAlert2 pop-ups (components/ds confirm/askReason/toast): above drawers and modals, ds look */
+.swal2-container.ds-swal-wrap { z-index: 4000; }
+.ds-swal { border-radius: 18px; font-family: inherit; padding-bottom: 22px; }
+.ds-swal .swal2-title { font-size: 19px; color: var(--am-ink); }
+.ds-swal .swal2-html-container { font-size: 14px; color: var(--am-ink-2); }
+.ds-swal .swal2-input-label { font-size: 13px; font-weight: 600; }
+.ds-swal .swal2-textarea, .ds-swal .swal2-input { width: auto; margin: 10px 24px 0; font-size: 14px; }
+.ds-swal-actions { gap: 10px; }
 
 /* ---------- Product-style tile grid ---------- */
 .ds-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }

@@ -1,3 +1,4 @@
+import Swal from "sweetalert2";
 import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -53,18 +54,18 @@ export default function LoShuGrid() {
 
   const calculateGrid = () => {
     if (!dob) {
-      alert(t("Please enter your date of birth", 'कृपया जन्म तिथि दर्ज करें'));
+      void Swal.fire({ icon: 'warning', confirmButtonColor: '#DB0007', title: t("Please enter your date of birth", 'कृपया जन्म तिथि दर्ज करें') });
       return;
     }
 
     if (!name.trim()) {
-      alert(t("Please enter your name", 'कृपया नाम दर्ज करें'));
+      void Swal.fire({ icon: 'warning', confirmButtonColor: '#DB0007', title: t("Please enter your name", 'कृपया नाम दर्ज करें') });
       return;
     }
 
     const parts = dob.split(/[/-]/);
     if (parts.length !== 3) {
-      alert(t("Please enter the date in DD/MM/YYYY format", 'कृपया DD/MM/YYYY प्रारूप में तिथि दर्ज करें'));
+      void Swal.fire({ icon: 'warning', confirmButtonColor: '#DB0007', title: t("Please enter the date in DD/MM/YYYY format", 'कृपया DD/MM/YYYY प्रारूप में तिथि दर्ज करें') });
       return;
     }
 

@@ -4,6 +4,9 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import React, { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import Swal from 'sweetalert2';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -381,62 +384,53 @@ export function Drawer({ title, subtitle, onClose, children, footer, width = 'no
   );
 }
 
-/** Promise-based confirm dialog: `if (await confirm({...})) …`. Mount <ConfirmHost/> once (AdminLayout does). */
+/* ---------------- Pop-ups (SweetAlert2) ---------------- */
+// Every admin message and confirmation is a centred SweetAlert2 pop-up, styled with the ds buttons.
+const swalClass = (danger?: boolean) => ({
+  container: 'ds-swal-wrap', popup: 'ds-swal', actions: 'ds-swal-actions', input: 'ds-input',
+  confirmButton: cx('ds-btn', danger ? 'ds-btn-danger' : 'ds-btn-primary'), cancelButton: 'ds-btn ds-btn-ghost',
+});
+/** Rich text (JSX) is rendered into a node for the pop-up body; plain strings pass through. */
+function popupBody(t?: React.ReactNode): { html?: HTMLElement; text?: string; unmount?: () => void } {
+  if (t === undefined || t === null || t === false) return {};
+  if (typeof t === 'string' || typeof t === 'number') return { text: String(t) };
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  flushSync(() => root.render(<>{t}</>));
+  return { html: el, unmount: () => root.unmount() };
+}
+
 type ConfirmOpts = { title: string; text?: React.ReactNode; confirmLabel?: string; danger?: boolean; requireText?: string; reasonLabel?: string };
-let openConfirm: ((o: ConfirmOpts) => Promise<string | false>) | null = null;
+/** Resolves to the typed text ('ok' when there's no input), or false if cancelled. */
+async function ask(o: ConfirmOpts): Promise<string | false> {
+  const body = popupBody(o.text);
+  const input = o.reasonLabel ? 'textarea' as const : o.requireText ? 'text' as const : undefined;
+  const r = await Swal.fire({
+    title: o.title, ...body, icon: o.danger ? 'warning' : 'question', iconColor: o.danger ? undefined : '#DB0007',
+    input, inputLabel: o.reasonLabel ?? (o.requireText ? `Type ${o.requireText} to confirm` : undefined),
+    inputValidator: v => o.reasonLabel ? (v.trim().length < 5 ? 'At least 5 characters. The user sees this.' : null)
+      : o.requireText && v.trim() !== o.requireText ? `Type ${o.requireText} exactly` : null,
+    showCancelButton: true, confirmButtonText: o.confirmLabel ?? 'Confirm', cancelButtonText: 'Cancel', reverseButtons: true,
+    focusCancel: !!o.danger, buttonsStyling: false, customClass: swalClass(o.danger), didDestroy: body.unmount,
+  });
+  return r.isConfirmed ? (input ? String(r.value).trim() : 'ok') : false;
+}
+/** `if (await confirm({...})) …` */
 export async function confirm(o: ConfirmOpts): Promise<boolean> {
-  return openConfirm ? (await openConfirm(o)) !== false : window.confirm(o.title);
+  return (await ask(o)) !== false;
 }
 /** Like confirm(), but the admin must type a reason (min 5 chars). Resolves to the reason, or null if cancelled. */
 export async function askReason(o: ConfirmOpts & { reasonLabel: string }): Promise<string | null> {
-  const r = openConfirm ? await openConfirm(o) : window.prompt(o.title);
-  return typeof r === 'string' && r.trim() ? r.trim() : null;
+  const r = await ask(o);
+  return r || null;
 }
-export function ConfirmHost() {
-  const [state, setState] = useState<(ConfirmOpts & { resolve: (v: string | false) => void }) | null>(null);
-  const [typed, setTyped] = useState('');
-  const [reason, setReason] = useState('');
-  useEffect(() => {
-    openConfirm = o => new Promise(resolve => { setTyped(''); setReason(''); setState({ ...o, resolve }); });
-    return () => { openConfirm = null; };
-  }, []);
-  if (!state) return null;
-  const done = (v: boolean) => { state.resolve(v ? reason.trim() || 'ok' : false); setState(null); };
-  const blocked = (!!state.requireText && typed.trim() !== state.requireText) || (!!state.reasonLabel && reason.trim().length < 5);
-  return (
-    <Modal title={state.title} icon={state.danger ? '⚠️' : '❔'} onClose={() => done(false)}
-      footer={<><Button variant="ghost" onClick={() => done(false)}>Cancel</Button>
-        <Button variant={state.danger ? 'danger' : 'primary'} disabled={blocked} onClick={() => done(true)}>{state.confirmLabel ?? 'Confirm'}</Button></>}>
-      {state.text && <div style={{ fontSize: 14, color: 'var(--am-ink-2)' }}>{state.text}</div>}
-      {state.reasonLabel && (
-        <Field label={state.reasonLabel} hint="At least 5 characters. The user sees this."><Textarea autoFocus rows={3} value={reason} onChange={e => setReason(e.target.value)} /></Field>
-      )}
-      {state.requireText && (
-        <Field label={`Type ${state.requireText} to confirm`}><Input autoFocus value={typed} onChange={e => setTyped(e.target.value)} /></Field>
-      )}
-    </Modal>
-  );
-}
-
-/** Toasts: `toast.ok('Saved')`, `toast.err('Failed')`. Mount <ToastHost/> once (AdminLayout does). */
-type ToastItem = { id: number; ok: boolean; text: string };
-let pushToast: ((t: Omit<ToastItem, 'id'>) => void) | null = null;
+/** Short messages are the pop-up title; long ones go in the body under a generic title. */
+const short = (text: string, fallback: string) => (text.length <= 70 ? { title: text } : { title: fallback, text });
+/** Messages: `toast.ok('Saved')` closes itself after a few seconds; `toast.err('Failed')` waits for OK. */
 export const toast = {
-  ok: (text: string) => pushToast?.({ ok: true, text }),
-  err: (text: string) => pushToast?.({ ok: false, text }),
+  ok: (text: string) => { void Swal.fire({ icon: 'success', ...short(text, 'Done'), timer: 2500, timerProgressBar: true, confirmButtonText: 'OK', buttonsStyling: false, customClass: swalClass() }); },
+  err: (text: string) => { void Swal.fire({ icon: 'error', ...short(text, 'Please check'), confirmButtonText: 'OK', buttonsStyling: false, customClass: swalClass() }); },
 };
-export function ToastHost() {
-  const [items, setItems] = useState<ToastItem[]>([]);
-  useEffect(() => {
-    pushToast = t => {
-      const id = Date.now() + Math.random();
-      setItems(x => [...x, { ...t, id }]);
-      setTimeout(() => setItems(x => x.filter(i => i.id !== id)), 3600);
-    };
-    return () => { pushToast = null; };
-  }, []);
-  return <div className="ds-toasts" aria-live="polite">{items.map(t => <div key={t.id} className={cx('ds-toast', t.ok ? 'is-ok' : 'is-err')} role="status">{t.text}</div>)}</div>;
-}
 
 /* ---------------- Tiles (product-style grid) ---------------- */
 export function Tile({ image, badge, title, children, actions }: { image?: string | null; badge?: React.ReactNode; title: string; children?: React.ReactNode; actions?: React.ReactNode }) {
