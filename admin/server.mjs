@@ -226,14 +226,22 @@ app.prepare().then(() => {
           return;
         }
 
-        // Receiver already on a call → busy, instead of a second call hijacking the first
+        // Receiver already on a call, or their phone is already ringing for someone else → busy,
+        // instead of a second call breaking in on the first
         const receiverIdForBusy = callerType === 'customer' ? session.astrologer_id : session.user_id;
         const busy = await db.collection('sessions').findOne({
-          _id: { $ne: session._id }, session_type: CALL_TYPES, status: 'connected',
-          $or: [{ user_id: receiverIdForBusy }, { astrologer_id: receiverIdForBusy }],
+          _id: { $ne: session._id }, session_type: CALL_TYPES,
+          $or: [
+            { status: 'connected' },
+            { status: 'ringing', updated_at: { $gte: new Date(Date.now() - RING_MS) } },
+          ],
+          $and: [{ $or: [{ user_id: receiverIdForBusy }, { astrologer_id: receiverIdForBusy }] }],
         });
-        // A call left "connected" by a crash or server restart must not block the astrologer forever
-        if (busy && !(online(busy.user_id) && online(busy.astrologer_id))) {
+        // A "connected" call nobody has billed for 3 minutes was left behind by a crash or restart: end it
+        // so it can't block the astrologer forever. (Live calls are billed every minute by the customer's app,
+        // so a locked screen or a dropped socket on a live call no longer ends it.)
+        const lastSign = busy && new Date(busy.billing_updated_at || busy.start_time || busy.updated_at || 0).getTime();
+        if (busy && busy.status === 'connected' && Date.now() - lastSign > 3 * 60 * 1000) {
           await finishCall(busy, 'disconnected');
         } else if (busy) {
           await db.collection('sessions').updateOne({ _id: session._id }, { $set: { status: 'rejected', end_reason: 'busy', end_time: new Date(), updated_at: new Date() } });

@@ -379,15 +379,18 @@ class NotificationService {
     RemoteNotification? notification,
     bool isBackground,
   ) async {
-    // Always show CallKit for incoming calls (works on locked screen too)
-    // CallKit provides native phone-like ring even when app is in background/killed
-    await showCallNotification(
-      callerId: data['caller_id'] ?? '',
-      callerName: data['caller_name'] ?? 'Incoming Call',
-      callType: data['call_type'] ?? 'voice',
-      sessionId: data['session_id'] ?? '',
-      extraData: data, // Pass all data including astrologer info
-    );
+    // One ring screen per call. App open on Android: the in-app ring screen shows it (via _onCallNotification
+    // below), so don't also raise the system ring screen. iPhone always rings through the system call screen.
+    // (App closed/in background: main.dart's background handler raises the system ring screen.)
+    if (isBackground || !Platform.isAndroid) {
+      await showCallNotification(
+        callerId: data['caller_id'] ?? '',
+        callerName: data['caller_name'] ?? 'Incoming Call',
+        callType: data['call_type'] ?? 'voice',
+        sessionId: data['session_id'] ?? '',
+        extraData: data, // Pass all data including astrologer info
+      );
+    }
 
     // Always notify the call notification handler to track the session
     // This is needed to prevent CallKit decline from rejecting handled calls
@@ -402,15 +405,8 @@ class NotificationService {
   ) async {
     debugPrint('💬 Handling incoming chat notification: $data');
 
-    // Show local notification for incoming chat request
-    await showIncomingChatNotification(
-      userId: data['user_id'] ?? '',
-      userName: data['user_name'] ?? 'Customer',
-      sessionId: data['session_id'] ?? '',
-      chatRate: data['chat_rate'] ?? '0',
-    );
-
-    // Notify the incoming chat handler (e.g., to show in-app UI)
+    // Only the in-app chat request screen: the app is open (or the user just tapped the system notification,
+    // which the OS already showed), so a second, local notification would just be a duplicate.
     _onIncomingChatNotification?.call(data);
   }
 

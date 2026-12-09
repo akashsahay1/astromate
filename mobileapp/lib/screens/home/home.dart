@@ -101,6 +101,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   bool _isIncomingCallScreenShowing = false;
 
   // Track session ID being handled by Flutter UI (to prevent CallKit from rejecting it)
+  String? _activeIncomingChatId; // chat request screen currently open
   String? _activeIncomingSessionId;
 
   // Track if a call is being accepted (to prevent declined callback from rejecting)
@@ -460,8 +461,13 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     _callRejectedSubscription = _socketService.callRejectedStream.listen((data) {
       debugPrint('❌ Call rejected from stream: $data');
       if (mounted) {
-        final reason = data['reason'] ?? 'Call rejected';
-        showAmToast(context, 'Call rejected: $reason', tone: AmTone.danger);
+        // The caller's only message about why the call didn't connect
+        final text = switch (data['reason']) {
+          'busy' => 'The astrologer is busy on another call. Please try again in a few minutes.',
+          'missed' => 'No answer. Please try again later.',
+          _ => 'The call was declined.',
+        };
+        showAmToast(context, text, tone: AmTone.danger, duration: const Duration(seconds: 4));
       }
     });
 
@@ -573,13 +579,17 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   // Show incoming chat request dialog for astrologers
   void _showIncomingChatDialog(Map<String, dynamic> chatData) {
     if (!mounted) return;
+    // Socket event and push both arrive for the same chat request: show one screen
+    final sid = chatData['session_id']?.toString();
+    if (sid == null || sid == _activeIncomingChatId) return;
+    _activeIncomingChatId = sid;
 
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => IncomingChatScreen(chatData: chatData),
         fullscreenDialog: true,
       ),
-    );
+    ).then((_) => _activeIncomingChatId = null);
   }
 
   // Show incoming call screen
@@ -589,6 +599,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // Socket event and push notification both arrive for the same call — show one screen.
     // Also never ring over a call that's already in progress.
     if (_isIncomingCallScreenShowing || sid == null || sid == _activeIncomingSessionId) return;
+    // One ring screen per call: iPhone always rings through the system call screen (Apple requires it),
+    // and on Android this in-app screen is only for when the app is open; closed/background uses the system one.
+    if (Platform.isIOS || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
     if (!const {CallState.idle, CallState.ended, CallState.rejected, CallState.failed}.contains(getIt<WebRTCService>().callState)) return;
 
     // Set flags to prevent CallKit from rejecting

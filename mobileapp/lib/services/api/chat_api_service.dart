@@ -75,7 +75,8 @@ class ChatApiService {
         },
       );
 
-      if (response.statusCode == 201 && response.data['success']) {
+      // 201 = new chat; 200 = the chat with this astrologer is already open (double tap / reopening): resume it
+      if ((response.statusCode == 200 || response.statusCode == 201) && response.data['success'] == true) {
         final ChatSession session = ChatSession.fromJson(response.data['session']);
         return {
           'success': true,

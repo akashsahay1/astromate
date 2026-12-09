@@ -136,6 +136,26 @@ const waitFor = (s, ev, ms = 1500) => new Promise((r) => { const t = setTimeout(
     ok('stale connected call does not block a new call', (await ring3)?.session_id === call3);
     ok('stale call closed', (await sessions.findOne({ _id: ghost })).status === 'completed');
     await sessions.deleteOne({ _id: ghost });
+    await sessions.updateOne({ _id: new ObjectId(call3) }, { $set: { status: 'completed' } }); // A2 free again
+
+    // a live call (billed a minute ago) whose customer's app lost its connection (locked phone) is still busy
+    const live = (await sessions.insertOne({ session_type: 'voice_call', user_id: 'test_sock_ghost', astrologer_id: A2, status: 'connected', billing_updated_at: new Date(Date.now() - 60000), created_at: new Date() })).insertedId;
+    const call4 = (await sessions.insertOne({ session_type: 'voice_call', user_id: X, astrologer_id: A2, status: 'pending', rate_per_minute: 10, created_at: new Date() })).insertedId.toString();
+    const ring4 = waitFor(sa2, 'incoming_call', 1200);
+    sx.emit('initiate_call', { session_id: call4, call_type: 'voice' });
+    ok('live call with a dropped connection → new caller told busy', (await waitFor(sx, 'call_rejected'))?.reason === 'busy');
+    ok('…astrologer not rung', (await ring4) === null);
+    ok('…and the live call is not ended', (await sessions.findOne({ _id: live })).status === 'connected');
+    await sessions.deleteOne({ _id: live });
+
+    // astrologer's phone already ringing for someone else → a third caller gets busy, no second ring
+    const ringing = (await sessions.insertOne({ session_type: 'voice_call', user_id: 'test_sock_ghost', astrologer_id: A2, status: 'ringing', updated_at: new Date(), created_at: new Date() })).insertedId;
+    const call5 = (await sessions.insertOne({ session_type: 'voice_call', user_id: X, astrologer_id: A2, status: 'pending', rate_per_minute: 10, created_at: new Date() })).insertedId.toString();
+    const ring5 = waitFor(sa2, 'incoming_call', 1200);
+    sx.emit('initiate_call', { session_id: call5, call_type: 'voice' });
+    ok('phone already ringing → third caller told busy', (await waitFor(sx, 'call_rejected'))?.reason === 'busy');
+    ok('…no second ring', (await ring5) === null);
+    await sessions.deleteOne({ _id: ringing });
   } finally {
     socks.forEach((s) => s.close());
     await cleanup();

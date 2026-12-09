@@ -1,6 +1,7 @@
 import 'services/billing/billing_service.dart';
 import 'services/call/call_service.dart' show callUuid;
 import 'dart:convert';
+import 'widgets/offline_banner.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -375,7 +376,7 @@ class _AstromateAppState extends State<AstromateApp> {
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-            child: child!,
+            child: OfflineBanner(child: child!), // "No internet" pop-up on every screen
           ),
         );
       },
