@@ -51,4 +51,11 @@ class B {
   static final sh2 = [BoxShadow(color: ink.withValues(alpha: 0.16), blurRadius: 30, offset: const Offset(0, 10))];
 
   static const font = 'Poppins';
+
+  /// White card with the soft shadow (tools, home grid, horoscope, help; panels pass [rCard]).
+  static BoxDecoration card([double radius = rCard - 4]) =>
+      BoxDecoration(color: surface, borderRadius: BorderRadius.circular(radius), boxShadow: sh1);
+
+  // Field label (above every input box)
+  static const label = TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: ink2);
 }

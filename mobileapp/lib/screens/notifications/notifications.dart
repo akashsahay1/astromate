@@ -1,11 +1,8 @@
-import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
-import '../../config/config.dart';
-import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 
 /// In-app notification list (GET /notifications). Opening it marks everything read.
@@ -18,7 +15,7 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
-  String? _error;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -26,25 +23,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _load();
   }
 
-  Map<String, String> get _headers =>
-      {'Authorization': 'Bearer ${getIt<AuthService>().authToken}', 'Content-Type': 'application/json'};
-
   Future<void> _load() async {
     setState(() {
       _loading = true;
-      _error = null;
+      _failed = false;
     });
     try {
-      final base = await Config.baseUrl;
-      final r = await http.get(Uri.parse('$base/notifications?limit=50'), headers: _headers).timeout(const Duration(seconds: 15));
-      final body = json.decode(r.body);
-      if (r.statusCode != 200 || body['success'] != true) throw Exception(body['message'] ?? 'Error ${r.statusCode}');
+      // shared Dio: base URL, Bearer token and timeouts
+      final dio = getIt<Dio>();
+      final body = (await dio.get('/notifications', queryParameters: {'limit': 50})).data;
+      if (body['success'] != true) throw Exception('bad response');
+      if (!mounted) return;
       setState(() => _items = ((body['data']?['notifications'] as List?) ?? []).cast<Map<String, dynamic>>());
-      if (_items.any((n) => n['is_read'] != true)) {
-        http.put(Uri.parse('$base/notifications'), headers: _headers, body: json.encode({'mark_all_read': true})).ignore();
-      }
+      if (_items.any((n) => n['is_read'] != true)) dio.put('/notifications', data: {'mark_all_read': true}).ignore();
     } catch (_) {
-      setState(() => _error = 'Could not load notifications. Tap Refresh to try again.');
+      if (mounted) setState(() => _failed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -69,11 +62,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   (IconData, AmTone) _icon(Map<String, dynamic> n) {
     final t = '${n['type'] ?? ''} ${n['title'] ?? ''}'.toLowerCase();
-    if (t.contains('wallet') || t.contains('payment') || t.contains('₹')) return (Icons.account_balance_wallet_outlined, AmTone.success);
-    if (t.contains('call')) return (Icons.call_outlined, AmTone.danger);
-    if (t.contains('chat') || t.contains('message')) return (Icons.chat_bubble_outline, AmTone.danger);
-    if (t.contains('order') || t.contains('ship')) return (Icons.shopping_bag_outlined, AmTone.warn);
-    if (t.contains('booking') || t.contains('puja')) return (Icons.event_note_outlined, AmTone.warn);
+    if (t.contains('wallet') || t.contains('payment') || t.contains('₹')) return AmTopic.wallet;
+    if (t.contains('call')) return AmTopic.call;
+    if (t.contains('chat') || t.contains('message')) return AmTopic.chat;
+    if (t.contains('order') || t.contains('ship')) return AmTopic.orders;
+    if (t.contains('booking') || t.contains('puja')) return AmTopic.bookings;
     return (Icons.notifications_none, AmTone.neutral);
   }
 
@@ -86,14 +79,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
     return Scaffold(
       backgroundColor: B.bg,
-      appBar: AppBar(
-        backgroundColor: B.bg,
-        surfaceTintColor: B.bg,
-        foregroundColor: B.ink,
-        elevation: 0,
-        centerTitle: false,
-        title: const Text('Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      ),
+      appBar: toolAppBar(const Text('Notifications')),
       body: RefreshIndicator(
         color: B.red,
         onRefresh: _load,
@@ -102,18 +88,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           children: [
             if (_loading)
               const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: B.red)))
-            else if (_error != null || _items.isEmpty)
+            else if (_failed || _items.isEmpty)
               AmEmpty(
                 icon: Icons.notifications_none,
-                title: _error == null ? 'No notifications yet' : 'Could not load notifications',
-                text: _error == null ? 'Payments, calls and orders will show up here.' : 'Check your connection and try again.',
+                title: _failed ? 'Could not load notifications' : 'No notifications yet',
+                text: _failed ? 'Check your connection and try again.' : 'Payments, calls and orders will show up here.',
                 action: AmButton('Refresh', kind: AmButtonKind.outline, expand: false, onPressed: _load),
               )
             else
               for (final e in groups.entries) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
-                  child: Text(e.key.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+                  child: ToolOver(e.key),
                 ),
                 AmGroup(children: [
                   for (final n in e.value)

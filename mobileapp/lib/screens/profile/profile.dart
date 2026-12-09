@@ -8,9 +8,9 @@ import '../../common/design/brand.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import '../../models/enums.dart';
-import '../../config/config.dart';
+import '../auth/auth_kit.dart';
+import '../../common/utils/format.dart' show absoluteUrl;
 import 'edit_personal_info.dart';
-import 'edit_birth_info.dart';
 import 'edit_professional_info.dart';
 import 'edit_session_rates.dart';
 import 'edit_bank_details.dart';
@@ -40,57 +40,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _loadUserProfile() async {
+    setState(() => _isLoading = true);
+    final user = await _authService.refreshCurrentUser(); // never throws; keeps the cached user offline
+    if (!mounted) return;
     setState(() {
-      _isLoading = true;
+      _currentUser = user;
+      _isLoading = false;
     });
-
-    try {
-      await _authService.refreshCurrentUser();
-      final user = _authService.currentUser;
-      setState(() {
-        _currentUser = user;
-        _isLoading = false;
-      });
-    } catch (e) {
-      debugPrint('Error loading profile: $e');
-      setState(() {
-        _isLoading = false;
-      });
-    }
   }
 
   Future<void> _pickImage() async {
+    final source = await pickImageSource(context, 'Profile photo');
+    if (source == null) return;
     try {
-      final ImagePicker picker = ImagePicker();
-
-      final ImageSource? source = await showAmSheet<ImageSource>(
-        context,
-        title: 'Profile photo',
-        child: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
-          AmRow(icon: Icons.photo_camera_outlined, title: 'Take a photo', onTap: () => Navigator.pop(ctx, ImageSource.camera)),
-          AmRow(icon: Icons.photo_library_outlined, title: 'Choose from gallery', onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
-        ]),
-      );
-
-      if (source != null) {
-        final XFile? image = await picker.pickImage(
-          source: source,
-          maxWidth: 2048,
-          maxHeight: 2048,
-          imageQuality: 90,
-        );
-        // Let the expert zoom/drag the photo into a square before it is uploaded
-        final cropped = image == null ? null : await cropProfilePhoto(image.path);
-
-        if (cropped != null) {
-          setState(() {
-            _selectedProfileImage = File(cropped);
-          });
-          await _uploadProfileImage();
-        }
-      }
-    } catch (e) {
-      _toastError('Failed to pick image: ${e.toString()}');
+      final image = await ImagePicker().pickImage(source: source, maxWidth: 2048, maxHeight: 2048, imageQuality: 90);
+      // Let the expert zoom/drag the photo into a square before it is uploaded
+      final cropped = image == null ? null : await cropProfilePhoto(image.path);
+      if (cropped == null || !mounted) return;
+      setState(() => _selectedProfileImage = File(cropped));
+      await _uploadProfileImage();
+    } catch (_) {
+      _toastError('Could not open the ${source == ImageSource.camera ? 'camera' : 'photo library'}');
     }
   }
 
@@ -107,22 +77,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         profileImagePath: _selectedProfileImage!.path,
       );
       await _authService.refreshCurrentUser();
-
-      setState(() {
-        _currentUser = _authService.currentUser;
-        _selectedProfileImage = null;
-      });
-
+      if (!mounted) return;
+      setState(() => _currentUser = _authService.currentUser);
       _toastSuccess('Profile image updated successfully!');
     } catch (e) {
-      _toastError('Failed to update profile image');
-      setState(() {
-        _selectedProfileImage = null;
-      });
+      _toastError(errorText(e, 'Failed to update profile image'));
     } finally {
-      setState(() {
-        _isUploadingImage = false;
-      });
+      if (mounted) {
+        setState(() {
+          _selectedProfileImage = null;
+          _isUploadingImage = false;
+        });
+      }
     }
   }
 
@@ -149,18 +115,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  String _buildImageUrl(String imageUrl) {
-    if (imageUrl.startsWith('http')) {
-      return imageUrl;
-    }
-
-    final baseUrl = Config.baseUrlSync.replaceAll('/api', '');
-    if (!imageUrl.startsWith('/')) {
-      imageUrl = '/$imageUrl';
-    }
-    return baseUrl + imageUrl;
-  }
-
   static const double _av = 64;
 
   Widget _buildProfileImage() {
@@ -171,7 +125,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final profilePicture = _currentUser?.profilePicture;
     if (profilePicture != null && profilePicture.isNotEmpty) {
       return Image.network(
-        _buildImageUrl(profilePicture),
+        absoluteUrl(profilePicture),
         width: _av,
         height: _av,
         fit: BoxFit.cover,
@@ -218,7 +172,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final isAstrologer = u?.isAstrologer == true || u?.isPandit == true; // expert profile (pandits too)
     final isMerch = u?.isMerch == true;
     final approved = u?.isAdminVerified == true && (isAstrologer || isMerch);
-    final isGoogle = u?.authType == AuthType.google;
     final handle = (u?.username ?? '').isNotEmpty ? '@${u!.username}' : null;
     final sub = [handle ?? u?.phone ?? u?.email, u?.displayId].whereType<String>().where((e) => e.isNotEmpty).join(' · ');
     final skills = u?.skills ?? const <String>[];
@@ -235,6 +188,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (acct.length >= 4) '••${acct.substring(acct.length - 4)}',
     ].join(' ');
     const lock = Icon(Icons.lock_outline, size: 18, color: B.faint);
+    final badge = u == null ? null : _statusBadge(u);
 
     return Scaffold(
       backgroundColor: B.bg,
@@ -248,13 +202,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Row(children: [
               Semantics(
                 button: true,
-                label: isGoogle ? 'Profile picture is managed by Google' : 'Change profile photo',
+                label: 'Change profile photo',
                 child: GestureDetector(
-                  onTap: _isUploadingImage
-                      ? null
-                      : isGoogle
-                          ? () => showAmToast(context, 'Profile picture is managed by Google', duration: Duration(seconds: 2))
-                          : _pickImage,
+                  // Google users may change it too: the server only uses the Google photo when none was uploaded
+                  onTap: _isUploadingImage ? null : _pickImage,
                   child: Stack(clipBehavior: Clip.none, children: [
                     ClipOval(
                       child: _isUploadingImage
@@ -274,7 +225,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         width: 24,
                         height: 24,
                         decoration: BoxDecoration(color: B.ink, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2)),
-                        child: Icon(isGoogle ? Icons.info_outline : Icons.photo_camera_outlined, size: 12, color: Colors.white),
+                        child: const Icon(Icons.photo_camera_outlined, size: 12, color: B.surface),
                       ),
                     ),
                   ]),
@@ -288,7 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.mute)),
                 ]),
               ),
-              if (u != null && _statusBadge(u) != null) _statusBadge(u)!,
+              ?badge,
             ]),
             const SizedBox(height: 20),
             AmGroup(children: [
@@ -300,15 +251,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 subtitle: isAstrologer ? 'Name, username, email, phone' : 'Name, email, phone',
                 onTap: () => _navigateToEditScreen(const EditPersonalInfoScreen()),
               ),
-              // Birth details - customers only
-              if (!isAstrologer && !isMerch)
-                AmRow(
-                  icon: Icons.cake_outlined,
-                  iconTone: AmTone.warn,
-                  title: 'Birth details',
-                  subtitle: 'Date, time and place of birth',
-                  onTap: () => _navigateToEditScreen(const EditBirthInfoScreen()),
-                ),
               // Professional details - astrologers and pandits
               if (isAstrologer)
                 AmRow(
@@ -322,7 +264,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (u?.isAstrologer == true)
                 AmRow(
                   icon: Icons.currency_rupee,
-                  iconTone: AmTone.success,
                   title: 'Consultation rates',
                   subtitle: hasRates
                       ? 'Chat ${_rupees(u?.chatRate)} · Call ${_rupees(u?.callRate)} · Video ${_rupees(u?.videoRate)}'
@@ -357,7 +298,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ]),
             if (approved) ...[
               const SizedBox(height: 14),
-              const AmNote('Name, bank and PAN are locked after approval. Write to support to change them.', tone: AmTone.neutral),
+              const AmNote('Name, email, bank and PAN are locked after approval. Write to support to change them.', tone: AmTone.neutral),
             ],
           ],
         ),

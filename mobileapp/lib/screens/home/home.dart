@@ -1,4 +1,3 @@
-import '../profile/profile_completion_wizard.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
@@ -29,8 +28,7 @@ import '../../services/service_locator.dart';
 import '../../models/user.dart' as app_user;
 import '../../models/astrologer.dart';
 import '../../models/product.dart';
-import '../../models/enums.dart';
-import '../../config/config.dart';
+import '../../common/utils/error_handler.dart';
 import '../profile/profile.dart';
 import '../astrologer/astrologer_details.dart';
 import '../astrologer/astrologers_call.dart';
@@ -58,6 +56,7 @@ import '../../models/call.dart';
 import '../consultation/incoming_call.dart';
 import '../consultation/incoming_chat.dart';
 import '../consultation/active_call.dart';
+import '../../common/utils/format.dart' show rupees;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -77,9 +76,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   // Stream subscriptions for call events
   StreamSubscription<Map<String, dynamic>>? _incomingCallSubscription;
-  StreamSubscription<Map<String, dynamic>>? _callAnsweredSubscription;
   StreamSubscription<Map<String, dynamic>>? _callRejectedSubscription;
-  StreamSubscription<Map<String, dynamic>>? _callEndedSubscription;
 
   // Stream subscriptions for chat events
   StreamSubscription<Map<String, dynamic>>? _incomingChatSubscription;
@@ -88,10 +85,11 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   app_user.User? _currentUser;
   List<Astrologer> _featuredAstrologers = [];
-  List<Product> _featuredProducts = [];
-  // Home site-content sections (null = loading; a failed load becomes empty and the section hides)
+  // Home lists: null = not loaded yet (spinner, or Retry once [_homeLoadFailed]); a real empty list hides the section
+  List<Product>? _featuredProducts;
   List<PujaService>? _plans, _pujas, _mantras;
   List<BlogPost>? _blogs;
+  bool _homeLoadFailed = false;
 
   bool _isLoading = true;
   bool _isLoadingAstrologers = true;
@@ -101,11 +99,12 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   bool _isIncomingCallScreenShowing = false;
 
   // Track session ID being handled by Flutter UI (to prevent CallKit from rejecting it)
-  String? _activeIncomingChatId; // chat request screen currently open
+  // Calls/chat requests already shown ('call:<id>' / 'chat:<id>'): the socket and the push both announce each one
+  final Set<String> _seenIncomingIds = {};
   String? _activeIncomingSessionId;
 
-  // Track if a call is being accepted (to prevent declined callback from rejecting)
-  bool _isAcceptingCall = false;
+  bool _starting = false; // a Call/Chat start is in progress (see _once)
+  Astrologer? _chatRequestedWith; // for the top-up amount if the server refuses the chat for low balance
 
   // Astrologer-specific data
   bool _isLoadingDashboard = true;
@@ -114,9 +113,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   int _totalConsultations = 0;
   double _todaysEarnings = 0.0;
   double _totalEarnings = 0.0;
-
-  // Track if pending verification dialog has been shown this session
-  bool _hasPendingVerificationDialogShown = false;
 
   @override
   void initState() {
@@ -144,9 +140,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   void dispose() {
     // Cancel call stream subscriptions
     _incomingCallSubscription?.cancel();
-    _callAnsweredSubscription?.cancel();
     _callRejectedSubscription?.cancel();
-    _callEndedSubscription?.cancel();
 
     // Cancel chat stream subscriptions
     _incomingChatSubscription?.cancel();
@@ -171,38 +165,16 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   Future<void> _initializeNotifications() async {
     try {
       await _notificationService.initialize(
-        onCallNotification: (data) {
-          debugPrint('📞 Call notification received: $data');
-          // Set session ID IMMEDIATELY to prevent CallKit race condition
-          _activeIncomingSessionId = data['session_id']?.toString();
-          debugPrint('📞 Tracking incoming session: $_activeIncomingSessionId');
-          _handleIncomingCallNotification(data);
-        },
-        onCallAnswered: (data) {
-          // User answered call from native CallKit UI (locked screen)
-          debugPrint('📞 Call answered via CallKit: $data');
-          _handleCallKitAccepted(data);
-        },
-        onCallDeclined: (data) {
-          // User declined call from native CallKit UI (locked screen)
-          debugPrint('📞 Call declined via CallKit: $data');
-          _handleCallKitDeclined(data);
-        },
-        onMessageNotification: (data) {
-          debugPrint('💬 Message notification received: $data');
-          _handleIncomingMessageNotification(data);
-        },
-        onNotificationTapped: (data) {
-          debugPrint('👆 Notification tapped: $data');
-          _handleNotificationTapped(data);
-        },
-        onIncomingChatNotification: (data) {
-          debugPrint('💬 Incoming chat notification received via FCM: $data');
-          _showIncomingChatDialog(data);
-        },
+        // _showIncomingCallDialog marks the session itself; marking it here first made the dialog think
+        // the call was already shown, so nothing rang when the push beat the socket event
+        onCallNotification: _showIncomingCallDialog,
+        // Answered / declined from the native CallKit UI (locked screen)
+        onCallAnswered: _handleCallKitAccepted,
+        onCallDeclined: _handleCallKitDeclined,
+        onMessageNotification: _handleIncomingMessageNotification,
+        onNotificationTapped: _handleNotificationTapped,
+        onIncomingChatNotification: _showIncomingChatDialog,
       );
-
-      debugPrint('✅ Notification service initialized successfully');
     } catch (e) {
       debugPrint('❌ Failed to initialize notifications: $e');
     }
@@ -210,20 +182,17 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   /// Handle when user accepts call from native CallKit UI (locked screen)
   void _handleCallKitAccepted(Map<String, dynamic> data) async {
-    debugPrint('📞 CallKit accepted - raw data: $data');
-
-    // Mark that we're accepting a call (prevents declined callback from rejecting)
-    _isAcceptingCall = true;
-    _activeIncomingSessionId = data['session_id']?.toString();
-    debugPrint('📞 Marked call as being accepted: $_activeIncomingSessionId');
+    final sid = data['session_id']?.toString() ?? '';
+    // One call screen per call, even if CallKit reports the accept twice
+    if (sid.isEmpty || !_seenIncomingIds.add('accepted:$sid')) return;
+    _activeIncomingSessionId = sid;
 
     // iPhone: keep the native call open while talking; with the screen locked the mic only works
     // while CallKit has an active call (the call screen ends it). Android: close its ringing UI.
-    final sid = data['session_id']?.toString() ?? '';
     if (Platform.isIOS && sid.isNotEmpty) {
       await NotificationService.markCallConnected(callUuid(sid));
     } else {
-      await _notificationService.endCallKit();
+      await _notificationService.endCallKit(sessionId: sid);
     }
 
     // Normalize the call data to use snake_case consistently
@@ -236,8 +205,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       'call_type': data['call_type'] ?? 'voice',
       'rate_per_minute': data['rate_per_minute'] ?? 0,
     };
-
-    debugPrint('📞 CallKit accepted - normalized data: $normalizedData');
 
     // Navigate to the active call screen. If the in-app ringing screen is open (answered from the
     // notification instead), replace it, or it reappears after the call and a tap there rejects.
@@ -258,115 +225,64 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   /// Handle when user declines call from native CallKit UI (locked screen)
   void _handleCallKitDeclined(Map<String, dynamic> data) async {
     final sessionId = data['session_id']?.toString();
-    debugPrint('📞 CallKit declined callback received');
-    debugPrint('📞 Session from callback: $sessionId');
-    debugPrint('📞 Active incoming session: $_activeIncomingSessionId');
-    debugPrint('📞 IncomingCallScreen showing: $_isIncomingCallScreenShowing');
-    debugPrint('📞 Is accepting call: $_isAcceptingCall');
 
-    // End the CallKit notification first
-    await _notificationService.endCallKit();
+    // End this call's CallKit notification first (a next call already ringing survives)
+    await _notificationService.endCallKit(sessionId: sessionId);
 
-    // If we're in the process of accepting the call, ignore the decline callback
-    // This happens because endCallKit() triggers the declined callback
-    if (_isAcceptingCall) {
-      debugPrint('⚠️ Call is being accepted - ignoring CallKit decline callback');
-      _isAcceptingCall = false; // Reset the flag
-      return;
-    }
+    // Accepting closes CallKit's ringing UI, which reports a "decline": ignore it for the accepted call.
+    // (Per call, so it can't stick and swallow the real decline of a later call.)
+    if (sessionId != null && _seenIncomingIds.contains('accepted:$sessionId')) return;
 
     // If this is the same session we're tracking (regardless of how it was set), don't reject
-    if (sessionId != null && _activeIncomingSessionId != null && sessionId == _activeIncomingSessionId) {
-      debugPrint('⚠️ Session $sessionId matches active session - ignoring CallKit decline');
-      return;
-    }
+    if (sessionId != null && _activeIncomingSessionId != null && sessionId == _activeIncomingSessionId) return;
 
     // Also check the screen flag as backup
-    if (_isIncomingCallScreenShowing) {
-      debugPrint('⚠️ IncomingCallScreen is showing - ignoring CallKit decline');
-      return;
-    }
+    if (_isIncomingCallScreenShowing) return;
 
     // Only send reject if this session is NOT being handled by Flutter UI
     // This happens when app is in background/killed and user ACTUALLY declines from CallKit
     if (sessionId != null && sessionId.isNotEmpty) {
-      debugPrint('📞 Sending reject_call from CallKit decline - user explicitly declined');
       await _socketService.rejectCallSession(sessionId, reason: 'declined');
     }
   }
 
   Future<void> _loadData() async {
-    try {
-      // First load user data to determine user type
-      await _loadUserData();
-
-      debugPrint(
-        '📱 User loaded: ${_currentUser?.name}, isAstrologer: ${_currentUser?.isAstrologer}',
-      );
-
-      // Initialize Socket.IO connection after user is loaded
-      _initializeSocketConnection();
-
-      // Initialize wallet service for all users (but don't load balance for display)
-      // await _walletService.initialize(); // Removed to prevent 404 errors on home screen
-
-      // Then load type-specific data
-      if (_currentUser?.isAstrologer == true) {
-        await _loadAstrologerDashboard();
-      } else {
-        await Future.wait([
-          _loadFeaturedAstrologers(),
-          _loadFeaturedProducts(),
-          _loadSiteContent(),
-        ]);
-      }
-
-      // Check if we need to show profile complete popup
-      _checkAndShowProfileCompletePopup();
-    } catch (e) {
-      debugPrint('❌ Error in _loadData: $e');
-      // Ensure loading states are turned off even if there's an error
-      setState(() {
-        _isLoading = false;
-        _isLoadingDashboard = false;
-        _isLoadingAstrologers = false;
-      });
-    }
+    // First load user data to determine user type
+    await _loadUserData();
+    // Socket.IO after the user is loaded
+    _initializeSocketConnection();
+    await _loadTabData();
+    _checkAndShowProfileCompletePopup();
   }
 
+  /// Type-specific home data: the astrologer dashboard, or the customer home lists.
+  Future<void> _loadTabData() async {
+    if (_currentUser?.isAstrologer == true) return _loadAstrologerDashboard();
+    if (mounted) setState(() => _homeLoadFailed = false);
+    await Future.wait([_loadFeaturedAstrologers(), _loadFeaturedProducts(), _loadSiteContent()]);
+  }
+
+  /// Pull-to-refresh: user (name, photo, approval) and wallet first, then the tab's data.
   Future<void> _onRefresh() async {
-    try {
-      // Reload user-specific data based on user type
-      if (_currentUser?.isAstrologer == true) {
-        await _loadAstrologerDashboard();
-      } else {
-        // Reload all customer data in parallel
-        await Future.wait([
-          _loadFeaturedAstrologers(),
-          _loadFeaturedProducts(),
-          _loadSiteContent(),
-        ]);
-      }
-    } catch (e) {
-      debugPrint('❌ Error refreshing data: $e');
-    }
+    await Future.wait([
+      _loadUserData(),
+      if (_currentUser?.isAstrologer != true) _walletService.loadWalletBalance().catchError((_) {}),
+    ]);
+    await _loadTabData();
   }
 
   Future<void> _loadUserData() async {
     try {
       // Refresh user data from server to get latest profile image, email, etc.
       await _authService.refreshCurrentUser();
-      _currentUser = _authService.currentUser;
-      setState(() {
-        _isLoading = false;
-      });
-    } catch (e) {
+    } catch (_) {
       // Fallback to cached user if refresh fails
-      _currentUser = _authService.currentUser;
-      setState(() {
-        _isLoading = false;
-      });
     }
+    if (!mounted) return;
+    setState(() {
+      _currentUser = _authService.currentUser;
+      _isLoading = false;
+    });
   }
 
   /// Check if profile was just completed and show success popup
@@ -399,22 +315,15 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Method to refresh user data - can be called when returning from profile screen
-  Future<void> refreshUserData() async {
-    await _loadUserData();
-  }
-
   // Initialize Socket.IO connection for real-time features
   Future<void> _initializeSocketConnection() async {
     try {
       if (_currentUser != null) {
-        debugPrint('🔌 Initializing Socket.IO connection...');
         await _socketService.connect();
 
         // Setup incoming call listeners
         _setupCallListeners();
 
-        debugPrint('✅ Socket.IO connection initialized');
       }
     } catch (e) {
       debugPrint('❌ Failed to initialize Socket.IO: $e');
@@ -425,9 +334,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   void _setupCallListeners() {
     // Cancel any existing call subscriptions first
     _incomingCallSubscription?.cancel();
-    _callAnsweredSubscription?.cancel();
     _callRejectedSubscription?.cancel();
-    _callEndedSubscription?.cancel();
 
     // Cancel any existing chat subscriptions first
     _incomingChatSubscription?.cancel();
@@ -436,30 +343,19 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
     // Listen for incoming calls via stream
     _incomingCallSubscription = _socketService.incomingCallStream.listen((data) {
-      debugPrint('📞 Incoming call from stream: $data');
 
       // Support both snake_case and camelCase for backward compatibility
       final callerId = data['caller_id'] ?? data['callerId'];
       final currentUserId = _currentUser?.id;
 
       // Filter out incoming calls where we are the caller
-      if (callerId != null && callerId == currentUserId) {
-        debugPrint('📞 Ignoring incoming_call - we are the caller');
-        return;
-      }
+      if (callerId != null && callerId == currentUserId) return;
 
       _showIncomingCallDialog(data);
     });
 
-    // Listen for call answered via stream
-    _callAnsweredSubscription = _socketService.callAnsweredStream.listen((data) {
-      debugPrint('✅ Call answered from stream: $data');
-      // The CallService handles the state updates
-    });
-
     // Listen for call rejected via stream
     _callRejectedSubscription = _socketService.callRejectedStream.listen((data) {
-      debugPrint('❌ Call rejected from stream: $data');
       if (mounted) {
         // The caller's only message about why the call didn't connect
         final text = switch (data['reason']) {
@@ -471,20 +367,13 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       }
     });
 
-    // Listen for call ended via stream
-    _callEndedSubscription = _socketService.callEndedStream.listen((data) {
-      debugPrint('📴 Call ended from stream: $data');
-    });
-
     // Listen for incoming chat requests (for astrologers) via stream
     _incomingChatSubscription = _socketService.incomingChatStream.listen((data) {
-      debugPrint('💬 Incoming chat request from stream: $data');
       _showIncomingChatDialog(data);
     });
 
     // Listen for chat accepted (for customers) via stream
     _chatAcceptedSubscription = _socketService.chatAcceptedStream.listen((data) {
-      debugPrint('✅ Chat accepted from stream: $data');
       // Customers only: the expert already opened the chat from the accept screen
       if (mounted && !(_currentUser?.isAstrologer ?? false)) {
         final sessionId = data['sessionId'] as String?;
@@ -492,14 +381,13 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(context).clearSnackBars();
         // Navigate to chat screen
         if (sessionId != null) {
-          _navigateToChatScreen(sessionId, data);
+          _navigateToChatScreen(sessionId);
         }
       }
     });
 
     // Listen for chat rejected (for customers) via stream
     _chatRejectedSubscription = _socketService.chatRejectedStream.listen((data) {
-      debugPrint('❌ Chat rejected from stream: $data');
       if (mounted) {
         // Clear the "Waiting for..." snackbar first
         ScaffoldMessenger.of(context).clearSnackBars();
@@ -514,7 +402,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     _socketService.off('chat_initiated');
     _socketService.off('chat_error');
     _socketService.on('chat_initiated', (data) {
-      debugPrint('💬 Chat initiated: $data');
       if (data is Map && mounted) {
         final chatData = Map<String, dynamic>.from(data);
         final status = chatData['status'];
@@ -527,69 +414,64 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         } else if (status == 'active' && sessionId != null) {
           // Session already exists and is active - navigate directly to chat
           showAmToast(context, 'Resuming your chat…', tone: AmTone.success, duration: const Duration(seconds: 2));
-          _navigateToChatScreen(sessionId, chatData);
+          _navigateToChatScreen(sessionId);
         }
       }
     });
 
     // Listen for chat errors - keep as raw listener since no stream exists
     _socketService.on('chat_error', (data) {
-      debugPrint('❌ Chat error: $data');
       if (data is Map && mounted) {
-        final error = data['error'] ?? 'Failed to start chat';
-        showAmToast(context, error.toString(), tone: AmTone.danger);
+        final a = _chatRequestedWith;
+        _startFailed(data['error']?.toString(), 'chat', a == null ? 0 : _walletService.calculateMinimumChatAmount(a));
       }
     });
   }
 
   // Navigate to chat screen after chat is accepted
-  void _navigateToChatScreen(String sessionId, Map<String, dynamic> data) async {
+  /// Opens a chat by session id; if it can't be found or loaded, the Chat tab instead.
+  void _navigateToChatScreen(String sessionId) async {
     try {
-      debugPrint('💬 Navigating to chat: sessionId=$sessionId');
       final chatService = getIt<ChatService>();
       await chatService.initialize();
-
-      // Load the session
       await chatService.loadChatSessions();
-
-      // Find the session and navigate
-      final sessions = chatService.chatSessions;
-      debugPrint('💬 Loaded ${sessions.length} sessions, looking for: $sessionId');
-      for (final s in sessions) {
-        debugPrint('💬   Session: id=${s.id}, status=${s.status}');
+      final session = chatService.chatSessions.where((s) => s.id == sessionId).firstOrNull;
+      if (!mounted) return;
+      if (session == null) {
+        setState(() => _selectedBottomNavIndex = _chatTab);
+      } else if (ChatScreen.claim(session.id)) {
+        Navigator.of(context).push(MaterialPageRoute(builder: (context) => ChatScreen(chatSession: session)));
       }
-
-      final session = sessions.firstWhere(
-        (s) => s.id == sessionId,
-        orElse: () => throw Exception('Session not found: $sessionId'),
-      );
-
-      if (mounted && ChatScreen.claim(session.id)) {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => ChatScreen(chatSession: session),
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('❌ Failed to navigate to chat: $e');
+    } catch (_) {
+      if (!mounted) return;
+      showAmToast(context, 'Could not open the chat. Please try again.', tone: AmTone.danger);
+      setState(() => _selectedBottomNavIndex = _chatTab);
     }
   }
 
   // Show incoming chat request dialog for astrologers
   void _showIncomingChatDialog(Map<String, dynamic> chatData) {
     if (!mounted) return;
-    // Socket event and push both arrive for the same chat request: show one screen
-    final sid = chatData['session_id']?.toString();
-    if (sid == null || sid == _activeIncomingChatId) return;
-    _activeIncomingChatId = sid;
+    // The socket sends camelCase (sessionId, userName…), the push snake_case (session_id, user_name…):
+    // give the screen one shape
+    final sid = (chatData['sessionId'] ?? chatData['session_id'])?.toString();
+    // Socket event and push both arrive for the same chat request: show it once, and never again after it's handled
+    if (sid == null || sid.isEmpty || !_seenIncomingIds.add('chat:$sid')) return;
+    final data = {
+      ...chatData,
+      'sessionId': sid,
+      'userId': chatData['userId'] ?? chatData['user_id'],
+      'userName': chatData['userName'] ?? chatData['user_name'],
+      'userAvatar': chatData['userAvatar'] ?? chatData['user_avatar'],
+      'chatRate': chatData['chatRate'] ?? num.tryParse('${chatData['chat_rate']}'),
+    };
 
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => IncomingChatScreen(chatData: chatData),
+        builder: (context) => IncomingChatScreen(chatData: data),
         fullscreenDialog: true,
       ),
-    ).then((_) => _activeIncomingChatId = null);
+    );
   }
 
   // Show incoming call screen
@@ -598,7 +480,8 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     final sid = callData['session_id']?.toString();
     // Socket event and push notification both arrive for the same call — show one screen.
     // Also never ring over a call that's already in progress.
-    if (_isIncomingCallScreenShowing || sid == null || sid == _activeIncomingSessionId) return;
+    // Socket event and push both arrive for the same call: show it once, and never again after it's handled
+    if (_isIncomingCallScreenShowing || sid == null || !_seenIncomingIds.add('call:$sid')) return;
     // One ring screen per call: iPhone always rings through the system call screen (Apple requires it),
     // and on Android this in-app screen is only for when the app is open; closed/background uses the system one.
     if (Platform.isIOS || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
@@ -607,7 +490,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // Set flags to prevent CallKit from rejecting
     _isIncomingCallScreenShowing = true;
     _activeIncomingSessionId = callData['session_id']?.toString();
-    debugPrint('📞 Showing IncomingCallScreen for session: $_activeIncomingSessionId');
 
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -616,46 +498,26 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       ),
     ).then((_) {
       // Clear flags when IncomingCallScreen is closed
-      debugPrint('📞 IncomingCallScreen closed, clearing session: $_activeIncomingSessionId');
       _isIncomingCallScreenShowing = false;
       _activeIncomingSessionId = null;
     });
   }
 
-  // Method to refresh astrologer dashboard data
   Future<void> _loadAstrologerDashboard() async {
-    debugPrint('📱 Loading astrologer dashboard...');
-
     try {
-      // pick up admin approval / rejection without a re-login
-      final fresh = await _authService.refreshCurrentUser();
-      if (fresh != null && mounted) setState(() => _currentUser = fresh);
       final result = await _userApiService.getAstrologerDashboard();
-
-      if (result['success'] == true) {
-        setState(() {
+      if (!mounted) return;
+      setState(() {
+        if (result['success'] == true) {
           _todaysConsultations = result['today_consultations'] ?? 0;
           _totalConsultations = result['total_consultations'] ?? 0;
           _todaysEarnings = (result['today_earnings'] ?? 0.0).toDouble();
           _totalEarnings = (result['total_earnings'] ?? 0.0).toDouble();
-          _isLoadingDashboard = false;
-        });
-
-        debugPrint('📱 Dashboard loaded: $_todaysConsultations today, $_totalConsultations total, ₹$_todaysEarnings today, ₹$_totalEarnings total');
-
-        // Show pending verification dialog if profile is complete but not yet approved
-        _showPendingVerificationDialog();
-      } else {
-        debugPrint('⚠️ Dashboard API returned success=false');
-        setState(() {
-          _isLoadingDashboard = false;
-        });
-
-        // Show pending verification dialog even on API failure
-        _showPendingVerificationDialog();
-      }
-    } catch (e) {
-      debugPrint('❌ Failed to load dashboard: $e');
+        }
+        _isLoadingDashboard = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
       // Fall back to user data if API fails
       setState(() {
         _totalConsultations = _currentUser?.totalConsultations ?? 0;
@@ -664,63 +526,42 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         _todaysEarnings = 0.0;
         _isLoadingDashboard = false;
       });
-
-      // Show pending verification dialog even on error
-      _showPendingVerificationDialog();
     }
+  }
+
+  /// A failed load keeps the old list (null on first load) and sets [_homeLoadFailed]; sections then offer Retry.
+  void _homeFailed(Object _) {
+    if (mounted) setState(() => _homeLoadFailed = true);
   }
 
   Future<void> _loadFeaturedAstrologers() async {
     try {
       // All verified astrologers; the server puts the admin's featured one first, then online ones.
       // Home's big featured card picks the first ONLINE one (see CustomerHomeView._featured).
-      final astrologersData = await _userApiService.getAvailableAstrologers(
-        limit: 20,
-        onlineOnly: false,
-        featuredOnly: false,
-      );
-
+      final astrologersData = await _userApiService.getAvailableAstrologers(limit: 20, onlineOnly: false, featuredOnly: false);
       final astrologersList = astrologersData['astrologers'] as List<dynamic>;
-
-      setState(() {
-        _featuredAstrologers = astrologersList
-            .map((json) => Astrologer.fromJson(json))
-            .toList();
-        _isLoadingAstrologers = false;
-      });
+      if (!mounted) return;
+      setState(() => _featuredAstrologers = astrologersList.map((json) => Astrologer.fromJson(json)).toList());
     } catch (e) {
-      setState(() {
-        _isLoadingAstrologers = false;
-      });
+      _homeFailed(e);
+    } finally {
+      if (mounted) setState(() => _isLoadingAstrologers = false);
     }
   }
 
   /// Price plans, pujas, mantra jaap and blog posts for the home grids, loaded in parallel.
-  Future<void> _loadSiteContent() async {
-    Future<List<T>> safe<T>(Future<List<T>> f) => f.catchError((_) => <T>[]);
-    final r = await Future.wait([
-      safe(BookingsApi.services('consultation')),
-      safe(BookingsApi.services('puja')),
-      safe(BookingsApi.services('mantra')),
-      safe(BookingsApi.blogPosts()),
-    ]);
-    if (!mounted) return;
-    setState(() {
-      _plans = r[0] as List<PujaService>;
-      _pujas = r[1] as List<PujaService>;
-      _mantras = r[2] as List<PujaService>;
-      _blogs = r[3] as List<BlogPost>;
-    });
-  }
+  Future<void> _loadSiteContent() => Future.wait([
+    BookingsApi.services('consultation').then((l) => _set(() => _plans = l), onError: _homeFailed),
+    BookingsApi.services('puja').then((l) => _set(() => _pujas = l), onError: _homeFailed),
+    BookingsApi.services('mantra').then((l) => _set(() => _mantras = l), onError: _homeFailed),
+    BookingsApi.blogPosts().then((l) => _set(() => _blogs = l), onError: _homeFailed),
+  ]);
 
-  Future<void> _loadFeaturedProducts() async {
-    try {
-      final products = await _userApiService.getFeaturedProducts(limit: 6);
+  Future<void> _loadFeaturedProducts() =>
+      _userApiService.getFeaturedProducts(limit: 6).then((l) => _set(() => _featuredProducts = l), onError: _homeFailed);
 
-      setState(() {
-        _featuredProducts = products;
-      });
-    } catch (_) {}
+  void _set(VoidCallback f) {
+    if (mounted) setState(f);
   }
 
   @override
@@ -730,7 +571,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     }
 
     return Scaffold(
-      backgroundColor: AD.white,
+      backgroundColor: B.bg,
       body: _buildSelectedScreen(),
       bottomNavigationBar: _buildBottomNavigationBar(),
     );
@@ -744,12 +585,20 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             : _buildHomeContent();
       case 1:
         return _currentUser?.isAstrologer == true
-            ? _buildConsultationsScreen()
-            : _buildCallScreen();
+            ? const AstrologerConsultationsScreen()
+            : _withReturnToCall(AstrologersCallScreen(
+                userApiService: _userApiService,
+                onAstrologerTap: _navigateToAstrologerDetails,
+                onStartCall: _startCallWithAstrologer,
+              ));
       case 2:
         return _currentUser?.isAstrologer == true
             ? const WalletScreen()
-            : _buildChatScreen();
+            : _withReturnToCall(AstrologersChatScreen(
+                userApiService: _userApiService,
+                onAstrologerTap: _navigateToAstrologerDetails,
+                onStartChat: _startChatWithAstrologer,
+              ));
       case 3:
         return _currentUser?.isAstrologer == true
             ? _buildProfileScreen()
@@ -771,6 +620,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       walletBalance: _walletService.loaded ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
       astrologers: _featuredAstrologers,
       products: _featuredProducts,
+      loadFailed: _homeLoadFailed,
       plans: _plans,
       pujas: _pujas,
       mantras: _mantras,
@@ -797,76 +647,36 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildCallScreen() {
-    return Scaffold(
-      body: AstrologersCallScreen(
-        userApiService: _userApiService,
-        onAstrologerTap: _navigateToAstrologerDetails,
-        onStartCall: _startCallWithAstrologer,
-      ),
-      floatingActionButton: ListenableBuilder(
-        listenable: _callService,
-        builder: (context, _) {
-          if (_callService.hasActiveCallToReturn) {
-            // Show "Return to Call" button when there's an active call
-            return FloatingActionButton.extended(
+  /// Call / Chat tab with a "Return to Call" button while a call is running (history lives in Profile → History).
+  Widget _withReturnToCall(Widget body) => Scaffold(
+    body: body,
+    floatingActionButton: ListenableBuilder(
+      listenable: _callService,
+      builder: (context, _) => _callService.hasActiveCallToReturn
+          ? FloatingActionButton.extended(
               onPressed: _returnToActiveCall,
               icon: const Icon(Icons.phone, color: Colors.white),
-              label: Text('Return to Call', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              label: const Text('Return to Call', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               backgroundColor: B.success,
-            );
-          }
-          // History lives in Profile → History; only the active-call shortcut floats here
-          return const SizedBox.shrink();
-        },
-      ),
-    );
-  }
-
-  Widget _buildChatScreen() {
-    return Scaffold(
-      body: AstrologersChatScreen(
-        userApiService: _userApiService,
-        onAstrologerTap: _navigateToAstrologerDetails,
-        onStartChat: _startChatWithAstrologer,
-      ),
-      floatingActionButton: ListenableBuilder(
-        listenable: _callService,
-        builder: (context, _) {
-          if (_callService.hasActiveCallToReturn) {
-            // Show "Return to Call" button when there's an active call
-            return FloatingActionButton.extended(
-              onPressed: _returnToActiveCall,
-              icon: const Icon(Icons.phone, color: Colors.white),
-              label: Text('Return to Call', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-              backgroundColor: B.success,
-            );
-          }
-          // History lives in Profile → History; only the active-call shortcut floats here
-          return const SizedBox.shrink();
-        },
-      ),
-    );
-  }
+            )
+          : const SizedBox.shrink(),
+    ),
+  );
 
   Widget _buildCustomerProfile() {
     return CustomerProfileView(
       user: _currentUser,
       walletBalance: _walletService.loaded ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0),
-      onAddFund: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
+      onWallet: () => _openWallet(),
       onEditProfile: () async {
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerEditProfileScreen()));
-        if (mounted) await refreshUserData();
+        if (mounted) await _loadUserData();
       },
       onOrders: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersListScreen())),
       onHistory: _viewConsultationHistory,
       onBookings: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBookingsScreen())),
       onDeleteAccount: () => confirmAndDeleteAccount(context),
-      onLogout: () async {
-        // Design: confirm before logging out
-        final ok = await amConfirm(context, title: 'Log out?', message: 'You can log in again to come back.', confirm: 'Log out', icon: Icons.logout_rounded);
-        if (ok) _handleLogout();
-      },
+      onLogout: _handleLogout,
     );
   }
 
@@ -875,7 +685,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     Future<void> editProfile() async {
       await Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
       // Always refresh user data when returning from profile screen
-      if (mounted) await refreshUserData();
+      if (mounted) await _loadUserData();
     }
 
     final contact = _currentUser?.email?.isNotEmpty == true ? _currentUser!.email! : (_currentUser?.phone ?? '');
@@ -890,7 +700,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+              decoration: B.card(B.rCard),
               child: Row(
                 children: [
                   Container(
@@ -1025,193 +835,127 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Confirm, then log out (customer and astrologer profile tabs).
   Future<void> _handleLogout() async {
+    final ok = await amConfirm(context, title: 'Log out?', message: 'You can log in again to come back.', confirm: 'Log out', icon: Icons.logout_rounded);
+    if (!ok) return;
     try {
       await _authService.signOut();
-      if (mounted) {
-        Navigator.of(
-          context,
-        ).pushNamedAndRemoveUntil('/onboarding', (route) => false);
-      }
-    } catch (e) {
-      // Handle logout error silently
+      if (mounted) Navigator.of(context).pushNamedAndRemoveUntil('/welcome', (route) => false);
+    } catch (_) {
+      if (mounted) showAmToast(context, 'Could not log out. Please try again.', tone: AmTone.danger);
     }
   }
 
-  void _startChatWithAstrologer(Astrologer astrologer) async {
-    // Check if user needs to update their name from "Guest"
-    if (_currentUser?.name == 'Guest') {
-      final updated = await _showUpdateNameDialog();
-      if (!updated) return; // User cancelled or didn't update
+  /// Runs one Call/Chat start at a time: taps while one is in progress (sheets, API call) are ignored.
+  Future<void> _once(Future<void> Function() start) async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      await start();
+    } finally {
+      _starting = false;
     }
+  }
 
-    // Check if astrologer is online and available for chats
+  /// Checks shared by Call and Chat: a real name, the astrologer online, the wallet loaded.
+  Future<bool> _canStart(Astrologer astrologer) async {
+    if (_currentUser?.name == 'Guest' && !await _showUpdateNameDialog()) return false;
+    if (!mounted) return false;
     if (!astrologer.isOnline || !astrologer.isAvailable) {
-      if (mounted) {
-        showAmToast(context, '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Try again later.', tone: AmTone.warn, duration: const Duration(seconds: 3));
-      }
-      return;
+      showAmToast(context, '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Try again later.', tone: AmTone.warn);
+      return false;
     }
-
-    // Initialize wallet service if needed for chat balance check
     try {
       await _walletService.initialize();
-    } catch (e) {
-      debugPrint('⚠️ Wallet service initialization failed: $e');
-      // Continue anyway, user might not need wallet features
+    } catch (_) {
+      // the balance check then uses the last known balance
     }
+    return mounted;
+  }
 
-    // Check wallet balance for chat
-    final hasSufficientBalance = _walletService.hasSufficientBalanceForChat(
-      astrologer,
+  /// Not enough balance: offer to top up the shortfall. Returns whether the start can go ahead.
+  Future<bool> _hasBalance(bool enough, String message, double minimum) async {
+    if (enough) return true;
+    if (await _showInsufficientBalanceDialog(message) == true && mounted) {
+      final short = (minimum - _walletService.currentBalance).ceilToDouble();
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => WalletScreen(topUpAmount: short > 0 ? short : null)));
+    }
+    return false;
+  }
+
+  /// The server refused a start. Its low-balance error (its minimum can differ from the app's estimate)
+  /// opens the top-up flow; anything else is a plain toast.
+  Future<void> _startFailed(String? server, String what, double minimum) async {
+    final msg = (server ?? '').trim();
+    if (msg.toLowerCase().contains('insufficient')) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      await _hasBalance(false, msg, minimum);
+      return;
+    }
+    showAmToast(context, msg.isNotEmpty ? msg : "Couldn't start the $what. Please try again.", tone: AmTone.danger);
+  }
+
+  void _startChatWithAstrologer(Astrologer astrologer) => _once(() async {
+    if (!await _canStart(astrologer)) return;
+    final ok = await _hasBalance(
+      _walletService.hasSufficientBalanceForChat(astrologer),
+      _walletService.getInsufficientChatBalanceMessage(astrologer),
+      _walletService.calculateMinimumChatAmount(astrologer),
     );
-
-    if (!hasSufficientBalance) {
-      final message = _walletService.getInsufficientChatBalanceMessage(
-        astrologer,
-      );
-
-      // Show insufficient balance dialog with recharge option
-      final shouldRecharge = await _showInsufficientBalanceDialog(message);
-      if (shouldRecharge == true && mounted) {
-        // Navigate to wallet screen for recharge
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (context) => WalletScreen(topUpAmount: (_walletService.calculateMinimumChatAmount(astrologer) - _walletService.currentBalance).ceilToDouble())));
-      }
-      return;
-    }
-
+    if (!ok) return;
     try {
-      // Initialize socket service if needed
-      if (!_socketService.isConnected) {
-        await _socketService.connect();
-      }
-
-      // Show waiting indicator
-      if (mounted) {
-        showAmToast(context, 'Requesting chat with ${astrologer.displayName}…', duration: const Duration(seconds: 5));
-      }
-
-      // Send chat initiation request via socket
-      // The astrologer will receive an incoming_chat event
-      // We'll receive chat_accepted or chat_rejected events (handled in _setupCallListeners)
-      _socketService.emit('initiate_chat', {
-        'astrologerId': astrologer.id,
-      });
-
-      debugPrint('💬 Chat request sent to ${astrologer.fullName} (${astrologer.id})');
-    } catch (e) {
-      if (mounted) {
-        showAmToast(context, 'Failed to start chat: $e', tone: AmTone.danger);
-      }
+      if (!_socketService.isConnected) await _socketService.connect();
+      if (!mounted) return;
+      showAmToast(context, 'Requesting chat with ${astrologer.displayName}…', duration: const Duration(seconds: 5));
+      // The astrologer gets incoming_chat; chat_accepted / chat_rejected come back (see _setupCallListeners)
+      _chatRequestedWith = astrologer;
+      _socketService.emit('initiate_chat', {'astrologerId': astrologer.id});
+    } catch (_) {
+      if (mounted) showAmToast(context, 'Could not start the chat. Please try again.', tone: AmTone.danger);
     }
-  }
+  });
 
-  void _startCallWithAstrologer(Astrologer astrologer) async {
-    // Check if user needs to update their name from "Guest"
-    if (_currentUser?.name == 'Guest') {
-      final updated = await _showUpdateNameDialog();
-      if (!updated) return; // User cancelled or didn't update
-    }
-
-    // Check if astrologer is online and available for calls
-    if (!astrologer.isOnline || !astrologer.isAvailable) {
-      if (mounted) {
-        showAmToast(context, '${astrologer.displayName} is currently ${!astrologer.isOnline ? 'offline' : 'unavailable'}. Try again later.', tone: AmTone.warn, duration: const Duration(seconds: 3));
-      }
-      return;
-    }
-
+  void _startCallWithAstrologer(Astrologer astrologer) => _once(() async {
+    if (!await _canStart(astrologer)) return;
+    final callType = await _showCallTypeDialog();
+    if (callType == null) return; // cancelled
+    final callTypeStr = callType == CallType.video ? 'video' : 'voice';
+    final ok = await _hasBalance(
+      _walletService.hasSufficientBalanceForCall(astrologer, callTypeStr),
+      _walletService.getInsufficientCallBalanceMessage(astrologer, callTypeStr),
+      _walletService.calculateMinimumCallAmount(astrologer, callTypeStr),
+    );
+    if (!ok || !mounted || _currentUser == null) return;
+    showAmToast(context, 'Connecting to ${astrologer.displayName}…', duration: const Duration(seconds: 1));
     try {
-      // Show call type selection dialog
-      final callType = await _showCallTypeDialog();
-      if (callType == null) return; // User cancelled
-
-      // Initialize wallet service if needed for call balance check
-      try {
-        await _walletService.initialize();
-      } catch (e) {
-        debugPrint('⚠️ Wallet service initialization failed: $e');
-        // Continue anyway, user might not need wallet features
-      }
-
-      // Check wallet balance for selected call type
-      final callTypeStr = callType == CallType.video ? 'video' : 'voice';
-      final hasSufficientBalance = _walletService.hasSufficientBalanceForCall(
-        astrologer,
-        callTypeStr,
-      );
-
-      if (!hasSufficientBalance) {
-        final message = _walletService.getInsufficientCallBalanceMessage(
-          astrologer,
-          callTypeStr,
-        );
-
-        // Show insufficient balance dialog with recharge option
-        final shouldRecharge = await _showInsufficientBalanceDialog(message);
-        if (shouldRecharge == true && mounted) {
-          // Navigate to wallet screen for recharge
-          Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (context) => WalletScreen(topUpAmount: (_walletService.calculateMinimumCallAmount(astrologer, callTypeStr) - _walletService.currentBalance).ceilToDouble())));
-        }
-        return;
-      }
-
-      // Show brief loading message
-      if (mounted) {
-        showAmToast(context, 'Connecting to ${astrologer.displayName}…', duration: const Duration(seconds: 1));
-      }
-
-      // Basic validation - user should always be available at this point
-      if (_currentUser == null) {
-        throw Exception('User not authenticated. Please log in again.');
-      }
-
-      // Debug log the caller information
-      debugPrint('📞 Initiating call with caller info:');
-      debugPrint('   - userId: ${_currentUser!.id}');
-      debugPrint('   - callerName: "${_currentUser!.name}"');
-      debugPrint('   - astrologerId: ${astrologer.id}');
-      debugPrint('   - callType: ${callType.name}');
-
-      // Create call session via REST API and emit socket event through CallService
-      // This ensures proper backend session creation and notification delivery
+      // REST session + socket event through CallService, so the backend session and push are created
       final session = await _callService.startCallSession(astrologer.id, callType);
-
-      debugPrint(
-        '📞 Call session created with ${astrologer.fullName}, sessionId: ${session.id}',
-      );
-
-      if (mounted) {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => ActiveCallScreen(
-              callData: {
-                'session_id': session.id,
-                'call_type': callType == CallType.video ? 'video' : 'voice',
-                'receiver_id': astrologer.id,
-                'receiver_name': astrologer.displayName,
-                'receiver_profile_image': astrologer.profileImage,
-                'caller_id': _currentUser?.id,
-                'caller_name': _currentUser?.name ?? 'You',
-                'astrologer': astrologer.toJson(),
-              },
-              isIncoming: false,
-            ),
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => ActiveCallScreen(
+            callData: {
+              'session_id': session.id,
+              'call_type': callTypeStr,
+              'receiver_id': astrologer.id,
+              'receiver_name': astrologer.displayName,
+              'receiver_profile_image': astrologer.profileImage,
+              'caller_id': _currentUser?.id,
+              'caller_name': _currentUser?.name ?? 'You',
+              'astrologer': astrologer.toJson(),
+            },
+            isIncoming: false,
           ),
-        );
-      }
+        ),
+      );
     } catch (e) {
-      debugPrint('❌ Failed to start call: $e');
-
-      if (mounted) {
-        showAmToast(context, 'Failed to start call: ${e.toString().replaceAll('Exception: ', '')}', tone: AmTone.danger, duration: const Duration(seconds: 3));
-      }
+      if (!mounted) return;
+      // the services wrap the server's message as Exception('<message>'); ErrorHandler unwraps it
+      final server = ErrorHandler.handleError(e, context: 'call').userMessage;
+      _startFailed(server, 'call', _walletService.calculateMinimumCallAmount(astrologer, callTypeStr));
     }
-  }
+  });
 
   void _returnToActiveCall() {
     final activeCallData = _callService.activeCallData;
@@ -1225,9 +969,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Show dialog to select call type (voice or video)
+  /// Guests add a real name before their first call or chat.
   Future<bool> _showUpdateNameDialog() async {
-    final nameController = TextEditingController();
+    var name = ''; // no controller: the sheet's closing animation would still use it after a dispose
     final formKey = GlobalKey<FormState>();
 
     final result = await showAmSheet<bool>(
@@ -1243,7 +987,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 16),
             AmField(
               label: 'Your name',
-              controller: nameController,
+              onChanged: (v) => name = v,
               autofocus: true,
               hint: 'Full name',
               textCapitalization: TextCapitalization.words,
@@ -1268,7 +1012,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                   return;
                 }
 
-                final newName = nameController.text.trim();
+                final newName = name.trim();
                 final navigator = Navigator.of(dialogContext);
 
                 try {
@@ -1276,20 +1020,12 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                   await _authService.updateUserProfile({'full_name': newName});
                   await _authService.refreshCurrentUser();
 
-                  // Update local user state
-                  setState(() {
-                    _currentUser = _authService.currentUser;
-                  });
-
-                  if (mounted) {
-                    showAmToast(context, 'Name updated to $newName', tone: AmTone.success);
-                  }
-
+                  if (!mounted) return;
+                  setState(() => _currentUser = _authService.currentUser);
+                  showAmToast(context, 'Name updated to $newName', tone: AmTone.success);
                   navigator.pop(true);
-                } catch (e) {
-                  if (mounted) {
-                    showAmToast(context, 'Could not update name: ${e.toString()}', tone: AmTone.danger);
-                  }
+                } catch (_) {
+                  if (mounted) showAmToast(context, 'Could not update your name. Please try again.', tone: AmTone.danger);
                 }
               },
             ),
@@ -1300,7 +1036,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    nameController.dispose();
     return result ?? false;
   }
 
@@ -1416,162 +1151,32 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Own photo (profilePicture is already a full URL), or the initial on pale yellow.
   Widget _buildProfileImage() {
-    // Use profile picture from user model (which now prioritizes social_profile_image)
-    if (_currentUser?.profilePicture?.isNotEmpty == true) {
-      debugPrint(
-        '🖼️ Home: Loading profile image: ${_currentUser!.profilePicture}',
-      );
-
-      String imageUrl = _currentUser!.profilePicture!;
-
-      // Handle server image URLs - construct full URL if needed for non-HTTP URLs
-      if (!imageUrl.startsWith('http')) {
-        final baseUrl = Config.baseUrlSync.replaceAll('/api', '');
-        if (!imageUrl.startsWith('/')) {
-          imageUrl = '/$imageUrl';
-        }
-        imageUrl = baseUrl + imageUrl;
-        debugPrint('🔗 Home: Constructed image URL: $imageUrl');
-      }
-
-      return Image.network(
-        imageUrl,
-        width: 70,
-        height: 70,
-        fit: BoxFit.cover,
-        headers: imageUrl.startsWith('http') ? null : {'Accept': 'image/*'},
-        errorBuilder: (context, error, stackTrace) {
-          debugPrint('❌ Home: Failed to load profile image: $error');
-          return _buildFallbackAvatar();
-        },
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) {
-            return child;
-          }
-          return _buildLoadingAvatar();
-        },
-      );
-    }
-
-    // No profile image available - show fallback avatar
-    debugPrint('📷 Home: No profile image, showing fallback');
-    return _buildFallbackAvatar();
-  }
-
-  Widget _buildFallbackAvatar() {
-    return Container(
+    final url = _currentUser?.profilePicture;
+    final name = _currentUser?.name ?? '';
+    final fallback = Container(
+      color: B.yellow50,
+      alignment: Alignment.center,
+      child: Text(name.isNotEmpty ? name[0].toUpperCase() : 'U',
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.warnInk)),
+    );
+    if (url == null || url.isEmpty) return fallback;
+    return Image.network(
+      url,
       width: 70,
       height: 70,
-      color: Colors.white.withValues(alpha: 0.2),
-      child: Center(
-        child: Text(
-          _currentUser?.name != null && _currentUser!.name.isNotEmpty
-              ? _currentUser!.name.substring(0, 1).toUpperCase()
-              : 'U',
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white),
-        ),
-      ),
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback,
+      loadingBuilder: (_, child, progress) => progress == null
+          ? child
+          : Container(
+              color: B.yellow50,
+              alignment: Alignment.center,
+              child: const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: B.warnInk)),
+            ),
     );
   }
-
-  Widget _buildLoadingAvatar() {
-    return Container(
-      width: 70,
-      height: 70,
-      color: Colors.white.withValues(alpha: 0.2),
-      child: const Center(
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-        ),
-      ),
-    );
-  }
-
-  // Astrologer-specific screens
-
-  /// Show pending verification dialog for astrologers who have completed their profile
-  /// but are waiting for admin approval
-  void _showPendingVerificationDialog() {
-    if (_hasPendingVerificationDialogShown) return;
-    if (_currentUser == null) return;
-    if (!_currentUser!.isAstrologer) return;
-    if (!_currentUser!.isProfileComplete) return;
-    if (_currentUser!.isAdminVerified) return;
-
-    _hasPendingVerificationDialogShown = true;
-
-    // Show the dialog after the widget is built
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-
-      showAmDialog(
-        context,
-        dismissible: false,
-        icon: Icons.hourglass_top_rounded,
-        tone: AmTone.warn,
-        title: 'Verification pending',
-        message: "Our team is reviewing your profile. We'll let you know once it's approved.",
-        body: const AmNote('You can still update your profile while you wait.', icon: Icons.edit_note, tone: AmTone.neutral),
-        primary: 'Continue',
-      );
-    });
-  }
-
-  /// Awaiting approval: profile submitted, admin hasn't verified yet
-  Widget _buildPendingApprovalBanner() => const Padding(
-    padding: EdgeInsets.only(bottom: 14),
-    child: AmNote(
-      'Awaiting approval. Our team is reviewing your profile. You can go online and take consultations once approved. Pull down to refresh.',
-      icon: Icons.hourglass_top_rounded,
-    ),
-  );
-
-  /// Rejected profile: reviewer's reason quoted, button opens the wizard
-  Widget _buildRejectionBanner() => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: AmNote(
-      '',
-      icon: Icons.error_outline,
-      tone: AmTone.danger,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Changes needed', style: TextStyle(fontWeight: FontWeight.w700, color: B.red700)),
-          const SizedBox(height: 2),
-          Text('"${_currentUser?.rejectionReason ?? 'No reason provided'}"',
-              style: const TextStyle(fontSize: 13, color: B.red700, height: 1.4)),
-          const SizedBox(height: 10),
-          AmButton('Update profile',
-              small: true,
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()))),
-        ],
-      ),
-    ),
-  );
-
-  Widget _buildProfileCompletionBanner() => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: AmNote(
-      '',
-      icon: Icons.person_outline,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Complete your profile', style: TextStyle(fontWeight: FontWeight.w700, color: B.warnInk)),
-          const SizedBox(height: 2),
-          const Text('Add your professional details to get approved and start consultations',
-              style: TextStyle(fontSize: 13, color: B.warnInk, height: 1.4)),
-          const SizedBox(height: 10),
-          // There is no '/profile' route; the wizard walks the astrologer through every missing step
-          AmButton('Complete profile',
-              small: true,
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()))),
-        ],
-      ),
-    ),
-  );
 
   Widget _buildAstrologerHomeContent() {
     return Scaffold(
@@ -1580,7 +1185,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       body: _isLoadingDashboard
           ? const Center(child: CircularProgressIndicator(color: B.red))
           : RefreshIndicator(
-              onRefresh: _loadAstrologerDashboard,
+              onRefresh: _onRefresh,
               color: B.red,
               child: SafeArea(
                 bottom: false,
@@ -1590,31 +1195,16 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                   children: [
                     _buildWelcomeSection(),
                     const SizedBox(height: 14),
-                    if (_currentUser != null && !_currentUser!.isProfileComplete) _buildProfileCompletionBanner(),
-                    if (_currentUser != null &&
-                        _currentUser!.isProfileComplete &&
-                        _currentUser!.verificationStatus == VerificationStatus.pending)
-                      _buildPendingApprovalBanner(),
-                    if (_currentUser != null &&
-                        _currentUser!.verificationStatus == VerificationStatus.rejected &&
-                        _currentUser!.rejectionReason != null)
-                      _buildRejectionBanner(),
                     _buildOnlineStatusSection(),
                     const SizedBox(height: 14),
                     _buildStatsSection(),
                     const SizedBox(height: 22),
                     _buildQuickActionsSection(),
-                    const SizedBox(height: 22),
-                    _buildRecentActivitySection(),
                   ],
                 ),
               ),
             ),
     );
-  }
-
-  Widget _buildConsultationsScreen() {
-    return const AstrologerConsultationsScreen();
   }
 
   Widget _buildAstrologerDrawer() {
@@ -1785,11 +1375,11 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     final wallet = _walletService.loaded ? _walletService.currentBalance : (_currentUser?.walletBalance ?? 0);
     final rating = _currentUser?.rating;
     final stats = [
-      ('Today', '₹${_todaysEarnings.toStringAsFixed(0)}'),
+      ('Today', rupees(_todaysEarnings)),
       ('Sessions today', '$_todaysConsultations'),
       ('Rating', rating != null && rating > 0 ? '${rating.toStringAsFixed(1)} ★' : 'New'),
-      ('Total earnings', '₹${_totalEarnings.toStringAsFixed(0)}'),
-      ('Wallet', '₹${wallet.toStringAsFixed(0)}'),
+      ('Total earnings', rupees(_totalEarnings)),
+      ('Wallet', rupees(wallet)),
       ('All sessions', '$_totalConsultations'),
     ];
     return GridView.count(
@@ -1806,7 +1396,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   Widget _buildStatCard(String label, String value) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+    decoration: B.card(),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -1827,25 +1417,25 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       header: 'Quick actions',
       children: [
         AmRow(
-          icon: Icons.chat_bubble_outline,
-          iconTone: AmTone.danger,
+          icon: AmTopic.chat.$1,
+          iconTone: AmTopic.chat.$2,
           title: 'Consultations',
           subtitle: 'Manage your consultations',
           onTap: () => setState(() => _selectedBottomNavIndex = 1),
         ),
         AmRow(
-          icon: Icons.event_note_outlined,
-          iconTone: AmTone.warn,
+          icon: AmTopic.bookings.$1,
+          iconTone: AmTopic.bookings.$2,
           title: 'Bookings',
           subtitle: 'Price plan consultations assigned to you',
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => AstrologerBookingsScreen(name: _currentUser?.publicName ?? _currentUser?.name ?? '')),
+            MaterialPageRoute(builder: (_) => const AstrologerBookingsScreen()),
           ),
         ),
         AmRow(
-          icon: Icons.account_balance_wallet_outlined,
-          iconTone: AmTone.success,
+          icon: AmTopic.wallet.$1,
+          iconTone: AmTopic.wallet.$2,
           title: 'Wallet',
           subtitle: 'Check your wallet and earnings',
           onTap: () => setState(() => _selectedBottomNavIndex = 2),
@@ -1856,46 +1446,15 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
           subtitle: 'Update your profile',
           onTap: () async {
             await Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
-            if (mounted) await refreshUserData();
+            if (mounted) await _loadUserData();
           },
         ),
       ],
     );
   }
 
-  Widget _buildRecentActivitySection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const Expanded(child: Text('Recent', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-            TextButton(
-              onPressed: () => setState(() => _selectedBottomNavIndex = 1),
-              style: TextButton.styleFrom(foregroundColor: B.red),
-              child: const Text('All sessions', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
-            ),
-          ],
-        ),
-        Container(
-          decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(18), boxShadow: B.sh1),
-          child: const AmEmpty(
-            icon: Icons.history,
-            title: 'No recent activity',
-            text: 'Your recent consultations will appear here',
-          ),
-        ),
-      ],
-    );
-  }
-
   Future<void> _toggleOnlineStatus() async {
-    final token = _authService.authToken;
-    if (token == null) return;
-    if (_currentUser?.verificationStatus != VerificationStatus.verified && !(_currentUser?.isOnline ?? false)) {
-      showAmToast(context, _currentUser?.isProfileComplete == true ? 'You can go online once your profile is approved' : 'Complete your profile and get approved to go online');
-      return;
-    }
+    if (_authService.authToken == null) return;
 
     setState(() {
       _isOnlineToggleLoading = true;
@@ -1906,39 +1465,21 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       final newStatus = !currentStatus;
 
       // API call to toggle online status in database
-      final result = await _userApiService.updateAstrologerOnlineStatus(token, newStatus);
-
+      final result = await _userApiService.updateAstrologerOnlineStatus(newStatus);
+      if (!mounted) return;
+      setState(() => _isOnlineToggleLoading = false);
       if (result['success'] == true) {
-        // Update local state
         _currentUser = _currentUser?.copyWith(isOnline: newStatus);
-
         // Also update AuthService so it persists across screen navigation
         _authService.updateOnlineStatus(newStatus);
-
-        setState(() {
-          _isOnlineToggleLoading = false;
-        });
-
-        if (mounted) {
-          showAmToast(context, newStatus ? 'You are now online' : 'You are now offline', tone: AmTone.success);
-        }
+        showAmToast(context, newStatus ? 'You are now online' : 'You are now offline', tone: AmTone.success);
       } else {
-        setState(() {
-          _isOnlineToggleLoading = false;
-        });
-
-        if (mounted) {
-          showAmToast(context, result['message'] ?? 'Failed to update status', tone: AmTone.danger);
-        }
+        showAmToast(context, result['message'] ?? 'Could not update your status. Please try again.', tone: AmTone.danger);
       }
-    } catch (e) {
-      setState(() {
-        _isOnlineToggleLoading = false;
-      });
-
-      if (mounted) {
-        showAmToast(context, 'Failed to update status: $e', tone: AmTone.danger);
-      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isOnlineToggleLoading = false);
+      showAmToast(context, 'Could not update your status. Please try again.', tone: AmTone.danger);
     }
   }
 
@@ -1951,19 +1492,18 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Handle incoming call notifications
-  void _handleIncomingCallNotification(Map<String, dynamic> data) => _showIncomingCallDialog(data);
-
   /// Handle incoming message notifications
   void _handleIncomingMessageNotification(Map<String, dynamic> data) {
     if (!mounted) return;
 
     // Show snackbar for new message when app is in foreground
     showAmToast(context, 'New message from ${data['sender_name'] ?? 'someone'}',
-        actionLabel: 'View', onAction: () => setState(() => _selectedBottomNavIndex = 2)); // Chat tab
+        actionLabel: 'View', onAction: () => setState(() => _selectedBottomNavIndex = _chatTab));
   }
 
-  /// Handle notification taps
+  /// Chat tab index: 1 for astrologers (their tab 2 is Wallet), 2 for customers
+  int get _chatTab => _currentUser?.isAstrologer == true ? 1 : 2;
+
   void _handleNotificationTapped(Map<String, dynamic> data) {
     if (!mounted) return;
 
@@ -1971,27 +1511,22 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
     switch (type) {
       case 'incoming_call':
-        _handleIncomingCallNotification(data);
+        _showIncomingCallDialog(data);
         break;
       case 'new_message':
       case 'chat_accepted':
         // Open that conversation; without a session id fall back to the Chat tab
         final sessionId = data['session_id']?.toString();
         if (sessionId != null && sessionId.isNotEmpty) {
-          _navigateToChatScreen(sessionId, data);
+          _navigateToChatScreen(sessionId);
         } else {
-          setState(() => _selectedBottomNavIndex = 2);
+          setState(() => _selectedBottomNavIndex = _chatTab);
         }
         break;
       case 'call_ended':
       case 'call_missed':
-        // Navigate to call history
-        setState(() {
-          _selectedBottomNavIndex = 1; // Switch to call tab
-        });
+        Navigator.of(context).push(MaterialPageRoute(builder: (context) => const HistoryScreen()));
         break;
-      default:
-        debugPrint('Unknown notification type: $type');
     }
   }
 }

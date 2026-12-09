@@ -58,12 +58,13 @@ Future<void> confirmAndDeleteAccount(BuildContext context) async {
       ),
     ),
   );
+  Future.delayed(const Duration(seconds: 1), typed.dispose); // after the dialog's exit animation, which still builds the field
   if (ok != true || !context.mounted) return;
   final nav = Navigator.of(context);
   try {
     await getIt<AuthService>().deleteAccount();
     if (context.mounted) showAmToast(context, 'Your account has been deleted.', tone: AmTone.success);
-    nav.pushNamedAndRemoveUntil('/onboarding', (r) => false);
+    nav.pushNamedAndRemoveUntil('/welcome', (r) => false);
   } catch (e) {
     if (context.mounted) showAmToast(context, 'Could not delete your account. Try again or contact support.', tone: AmTone.danger);
   }

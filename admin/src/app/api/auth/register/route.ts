@@ -649,8 +649,8 @@ export async function POST(request: NextRequest) {
         };
       }
       
-      // Add commission percentage (default or provided)
-      userData.commission_percentage = commission_percentage || {
+      // Commission is set by admins only; a value sent at sign-up is ignored (it could set 0%)
+      userData.commission_percentage = {
         call: 25,
         chat: 25,
         video: 25

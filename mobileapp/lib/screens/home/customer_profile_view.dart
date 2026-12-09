@@ -5,18 +5,19 @@ import '../../common/design/astro_design.dart';
 import '../../common/design/brand.dart';
 import '../../models/user.dart' as app_user;
 import '../support/help.dart';
+import '../../common/utils/format.dart';
 
 /// Customer account tab: avatar header, settings as grouped rows, log out at the bottom.
 class CustomerProfileView extends StatelessWidget {
   final app_user.User? user;
   final double walletBalance;
-  final VoidCallback onAddFund, onEditProfile, onOrders, onHistory, onBookings, onLogout, onDeleteAccount;
+  final VoidCallback onWallet, onEditProfile, onOrders, onHistory, onBookings, onLogout, onDeleteAccount;
 
   const CustomerProfileView({
     super.key,
     required this.user,
     required this.walletBalance,
-    required this.onAddFund,
+    required this.onWallet,
     required this.onEditProfile,
     required this.onOrders,
     required this.onHistory,
@@ -36,7 +37,6 @@ class CustomerProfileView extends StatelessWidget {
       if (u?.dateOfBirth != null) DateFormat('d MMM y').format(u!.dateOfBirth!),
       if ((u?.placeOfBirth ?? '').isNotEmpty) u!.placeOfBirth!.split(',').first,
     ].join(' · ');
-    final money = '₹${walletBalance.toStringAsFixed(walletBalance % 1 == 0 ? 0 : 2)}';
 
     return ColoredBox(
       color: B.bg,
@@ -49,11 +49,15 @@ class CustomerProfileView extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(children: [
+                // own photo; the male/female art when there is none or it fails to load
                 CircleAvatar(
                   radius: 32,
                   backgroundColor: B.yellow100,
-                  backgroundImage: photo != null && photo.isNotEmpty ? NetworkImage(photo) : null,
-                  child: photo != null && photo.isNotEmpty ? null : ClipOval(child: DesignImage(female ? 'female' : 'male', width: 64, height: 64)),
+                  child: ClipOval(
+                    child: photo != null && photo.isNotEmpty
+                        ? Image.network(photo, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, _, _) => DesignImage(female ? 'female' : 'male', width: 64, height: 64))
+                        : DesignImage(female ? 'female' : 'male', width: 64, height: 64),
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -68,10 +72,10 @@ class CustomerProfileView extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           AmGroup(children: [
-            AmRow(icon: Icons.account_balance_wallet_outlined, iconTone: AmTone.warn, title: 'Wallet', value: money, onTap: onAddFund),
+            AmRow(icon: AmTopic.wallet.$1, iconTone: AmTopic.wallet.$2, title: 'Wallet', value: rupees(walletBalance), onTap: onWallet),
             AmRow(icon: Icons.calendar_today_outlined, iconTone: AmTone.warn, title: 'Birth details', subtitle: birth.isEmpty ? 'Add for better readings' : birth, onTap: onEditProfile),
-            AmRow(icon: Icons.event_note_outlined, iconTone: AmTone.danger, title: 'My bookings', onTap: onBookings),
-            AmRow(icon: Icons.shopping_bag_outlined, title: 'My orders', onTap: onOrders),
+            AmRow(icon: AmTopic.bookings.$1, iconTone: AmTopic.bookings.$2, title: 'My bookings', onTap: onBookings),
+            AmRow(icon: AmTopic.orders.$1, iconTone: AmTopic.orders.$2, title: 'My orders', onTap: onOrders),
             AmRow(icon: Icons.schedule, title: 'Consultation history', onTap: onHistory),
           ]),
           const SizedBox(height: 16),

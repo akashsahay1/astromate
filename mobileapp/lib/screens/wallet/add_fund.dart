@@ -2,25 +2,25 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
-import 'transaction_history.dart' show AmKv;
+import '../../common/utils/format.dart';
 
 /// Add money sheet body (shown via showAmSheet from the wallet). Returns the chosen amount via Navigator.pop;
 /// the wallet screen runs the Razorpay payment.
-class AddFundScreen extends StatefulWidget {
+class AddFundSheet extends StatefulWidget {
   final double currentBalance;
   final double? initialAmount;
-  const AddFundScreen({super.key, this.currentBalance = 0, this.initialAmount});
+  const AddFundSheet({super.key, this.currentBalance = 0, this.initialAmount});
 
   // Server limits (payments/razorpay/create-order)
   static const min = 10.0, max = 50000.0;
 
   @override
-  State<AddFundScreen> createState() => _AddFundScreenState();
+  State<AddFundSheet> createState() => _AddFundSheetState();
 }
 
-class _AddFundScreenState extends State<AddFundScreen> {
+class _AddFundSheetState extends State<AddFundSheet> {
   late final _amount = TextEditingController(
-      text: '${(widget.initialAmount ?? 500).ceil().clamp(AddFundScreen.min.toInt(), AddFundScreen.max.toInt())}');
+      text: '${(widget.initialAmount ?? 500).ceil().clamp(AddFundSheet.min.toInt(), AddFundSheet.max.toInt())}');
   String? _error;
 
   @override
@@ -31,7 +31,7 @@ class _AddFundScreenState extends State<AddFundScreen> {
 
   void _submit() {
     final v = double.tryParse(_amount.text.trim());
-    if (v == null || v < AddFundScreen.min || v > AddFundScreen.max) {
+    if (v == null || v < AddFundSheet.min || v > AddFundSheet.max) {
       setState(() => _error = 'Enter an amount between ₹10 and ₹50,000');
       return;
     }
@@ -39,19 +39,17 @@ class _AddFundScreenState extends State<AddFundScreen> {
   }
 
   void _add(int by) => setState(() {
-        final next = ((int.tryParse(_amount.text) ?? 0) + by).clamp(0, AddFundScreen.max.toInt());
+        final next = ((int.tryParse(_amount.text) ?? 0) + by).clamp(0, AddFundSheet.max.toInt());
         _amount.text = '$next';
         _error = null;
       });
-
-  static String _f(double v) => v.toStringAsFixed(2);
 
   @override
   Widget build(BuildContext context) {
     final b = widget.currentBalance;
     final v = double.tryParse(_amount.text) ?? 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      Text('Current balance ₹${b.toStringAsFixed(b % 1 == 0 ? 0 : 2)}', style: const TextStyle(fontSize: 12.5, color: B.mute)),
+      Text('Current balance ${rupees(b)}', style: const TextStyle(fontSize: 12.5, color: B.mute)),
       const SizedBox(height: 12),
       AmField(
         label: 'Amount',
@@ -80,9 +78,9 @@ class _AddFundScreenState extends State<AddFundScreen> {
       ]),
       const SizedBox(height: 12),
       // ponytail: no GST line — the Razorpay order is for exactly this amount (no tax is added server-side).
-      AmKv(rows: [('Added to wallet', '₹${_f(v)}')], total: ('You pay', '₹${_f(v)}')),
+      AmKv(rows: [('Added to wallet', rupees(v))], total: ('You pay', rupees(v))),
       const SizedBox(height: 14),
-      AmButton('Pay ₹${v.toStringAsFixed(v % 1 == 0 ? 0 : 2)}', onPressed: _submit),
+      AmButton('Pay ${rupees(v)}', onPressed: _submit),
       const SizedBox(height: 10),
       const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(Icons.shield_outlined, size: 14, color: B.mute),

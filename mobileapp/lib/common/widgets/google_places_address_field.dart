@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
 import '../design/brand.dart';
 import '../../config/config.dart';
 
@@ -53,6 +54,9 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
   Timer? _debounceTimer;
   FocusNode? _internalFocusNode;
   bool _isSelecting = false;
+  // One Places session per search-and-pick, so the keystrokes and the details call are billed as one session.
+  String _session = const Uuid().v4();
+  int _reqId = 0; // drops late autocomplete responses
 
   FocusNode get _focusNode => widget.focusNode ?? (_internalFocusNode ??= FocusNode());
 
@@ -97,10 +101,13 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
 
   Future<void> _searchPlaces(String query) async {
     if (query.length < 3 || !Config.enableGooglePlaces || Config.googleMapsApiKey.isEmpty) {
+      _reqId++;
+      if (_isLoading) setState(() => _isLoading = false);
       _removeOverlay();
       return;
     }
 
+    final reqId = ++_reqId;
     setState(() {
       _isLoading = true;
     });
@@ -112,11 +119,13 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
         headers: {'Content-Type': 'application/json', 'X-Goog-Api-Key': Config.googleMapsApiKey},
         body: json.encode({
           'input': query,
+          'sessionToken': _session,
           if (widget.restrictToCountry) 'includedRegionCodes': [widget.countryCode],
         }),
       );
       debugPrint('📍 Places API response status: ${response.statusCode}');
 
+      if (reqId != _reqId) return; // a newer search is running
       final data = json.decode(response.body);
       if (response.statusCode == 200) {
         // Map to the legacy shape the rest of this widget uses: {description, place_id}
@@ -145,11 +154,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     } catch (e) {
       debugPrint('📍 Error searching places: $e');
     } finally {
-      if (mounted) {
-        setState(() {
-        _isLoading = false;
-      });
-      }
+      if (mounted && reqId == _reqId) setState(() => _isLoading = false);
     }
   }
 
@@ -254,6 +259,8 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
 
   Future<void> _selectPrediction(Map<String, dynamic> prediction) async {
     _isSelecting = true;
+    _reqId++; // ignore any search still in flight
+    if (_isLoading) setState(() => _isLoading = false);
     _removeOverlay();
 
     final description = prediction['description'] ?? '';
@@ -275,7 +282,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
   Future<void> _fetchPlaceDetails(String placeId) async {
     try {
       final response = await http.get(
-        Uri.parse('https://places.googleapis.com/v1/places/$placeId'),
+        Uri.parse('https://places.googleapis.com/v1/places/$placeId?sessionToken=$_session'),
         headers: {'X-Goog-Api-Key': Config.googleMapsApiKey, 'X-Goog-FieldMask': 'addressComponents'},
       );
 
@@ -292,6 +299,8 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
       }
     } catch (e) {
       debugPrint('Error fetching place details: $e');
+    } finally {
+      _session = const Uuid().v4(); // the details call ends the session
     }
   }
 
@@ -387,7 +396,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Padding(
         padding: const EdgeInsets.only(left: 2, bottom: 6),
-        child: Text(widget.label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
+        child: Text(widget.label, style: B.label),
       ),
       field,
     ]);

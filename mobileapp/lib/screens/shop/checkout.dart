@@ -3,6 +3,7 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../models/cart.dart';
+import 'cart.dart' show cartItemImage, cartSummaryRows;
 import '../../models/order.dart';
 import '../../models/address.dart';
 import '../../services/cart/cart_service.dart';
@@ -12,16 +13,14 @@ import '../../services/api/orders_api_service.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/wallet/wallet_service.dart';
 import '../../services/payment/razorpay_service.dart';
-import '../../services/email/email_service.dart';
 import '../../config/payment_config.dart';
 import '../../models/user.dart' as app_user;
 import '../../common/utils/validation_patterns.dart';
 import 'order_success.dart';
+import '../../common/utils/format.dart' show rupees;
 
 class CheckoutScreen extends StatefulWidget {
-  final Cart cart;
-
-  const CheckoutScreen({super.key, required this.cart});
+  const CheckoutScreen({super.key});
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -33,16 +32,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   late final OrdersApiService _ordersApiService;
   late final WalletService _walletService;
   late final RazorpayService _razorpayService;
-  late final EmailService _emailService;
 
   final _formKey = GlobalKey<FormState>();
   bool _isProcessing = false;
+  bool _razorpayOpen = false; // keeps Place order busy until the Razorpay sheet reports back
   app_user.User? _currentUser;
   PaymentMethod _selectedPaymentMethod = PaymentMethod.wallet;
 
   // Form controllers
   final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
   final _cityController = TextEditingController();
@@ -57,45 +55,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _ordersApiService = getIt<OrdersApiService>();
     _walletService = WalletService.instance;
     _razorpayService = getIt<RazorpayService>();
-    _emailService = EmailService.instance;
     _loadUserData();
-    _loadWalletBalance();
-  }
-
-  Future<void> _loadWalletBalance() async {
-    await _walletService.loadWalletBalance();
+    _walletService.loadWalletBalance(); // the screen listens to _walletService
   }
 
   void _loadUserData() {
-    _currentUser = _authService.currentUser;
-    if (_currentUser != null) {
-      _nameController.text = _currentUser!.name;
-      if (_currentUser!.email != null) {
-        _emailController.text = _currentUser!.email!;
-      }
-      if (_currentUser!.phone != null) {
-        _phoneController.text = _currentUser!.phone!;
-      }
-      // Pre-fill address fields if available
-      if (_currentUser!.address != null) {
-        _addressController.text = _currentUser!.address!;
-      }
-      if (_currentUser!.city != null) {
-        _cityController.text = _currentUser!.city!;
-      }
-      if (_currentUser!.state != null) {
-        _stateController.text = _currentUser!.state!;
-      }
-      if (_currentUser!.zip != null) {
-        _pincodeController.text = _currentUser!.zip!;
-      }
-    }
+    final u = _currentUser = _authService.currentUser;
+    if (u == null) return;
+    _nameController.text = u.name;
+    _phoneController.text = u.phone ?? '';
+    _addressController.text = u.address ?? '';
+    _cityController.text = u.city ?? '';
+    _stateController.text = u.state ?? '';
+    _pincodeController.text = u.zip ?? '';
   }
 
   @override
   void dispose() {
     _nameController.dispose();
-    _emailController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
     _cityController.dispose();
@@ -103,6 +80,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _pincodeController.dispose();
     super.dispose();
   }
+
+  double get _total => _cartService.getCartSummary()['total'] as double;
+  bool get _walletEnough => _walletService.currentBalance >= _total;
+  // Wallet is the default, but not when it cannot cover the order
+  PaymentMethod get _method => _selectedPaymentMethod == PaymentMethod.wallet && !_walletEnough ? PaymentMethod.razorpay : _selectedPaymentMethod;
 
   Future<void> _placeOrder() async {
     if (!_formKey.currentState!.validate()) {
@@ -114,10 +96,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
 
     try {
-      final summary = _cartService.getCartSummary();
-      final totalAmount = summary['total'] as double;
-
-      // Create shipping address
       final shippingAddress = Address(
         fullName: _nameController.text.trim(),
         phoneNumber: _phoneController.text.trim(),
@@ -131,18 +109,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         addressType: 'home',
       );
 
-      // Process payment based on selected method
-      if (_selectedPaymentMethod == PaymentMethod.wallet) {
-        await _processWalletPayment(totalAmount, shippingAddress);
-      } else if (_selectedPaymentMethod == PaymentMethod.razorpay) {
-        await _processRazorpayPayment(totalAmount, shippingAddress);
+      if (_method == PaymentMethod.wallet) {
+        await _processWalletPayment(shippingAddress);
+      } else {
+        await _processRazorpayPayment(shippingAddress);
       }
     } catch (e) {
       if (mounted) {
         showAmResult(context, success: false, title: 'Order not placed', message: _plainError(e), button: 'OK');
       }
     } finally {
-      if (mounted) {
+      if (mounted && !_razorpayOpen) {
         setState(() {
           _isProcessing = false;
         });
@@ -150,201 +127,114 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  /// "Exception: Payment setup failed: Exception: X" -> "X"
+  /// Only our own `Exception('…')` messages are meant for the user; anything else gets a plain sentence.
   static String _plainError(Object e) {
-    final msg = e.toString().replaceAll('Exception: ', '').replaceAll('Payment setup failed: ', '').trim();
-    return msg.isEmpty ? 'Something went wrong. Please try again.' : msg;
+    final msg = e.toString();
+    return e is Exception && msg.startsWith('Exception: ') ? msg.substring(11) : 'Something went wrong. Please try again.';
   }
 
-  Future<void> _processWalletPayment(double totalAmount, Address shippingAddress) async {
-    // Check wallet balance
-    if (_walletService.currentBalance < totalAmount) {
-      _showInsufficientBalanceDialog(totalAmount);
-      return;
-    }
-
+  Future<void> _processWalletPayment(Address shippingAddress) async {
     showAmLoading(context, 'Placing your order…');
     Order? orderResult;
     Order? completeOrder;
     try {
-      // Create order
       orderResult = await _createOrder(shippingAddress, PaymentMethod.wallet);
-      if (orderResult != null) {
-        // Fetch the complete order with resolved product details for success screen
-        completeOrder = await _fetchCompleteOrderDetails(orderResult.id ?? '');
-      }
+      // The list endpoint resolves product names and images for the success screen
+      completeOrder = await _fetchCompleteOrderDetails(orderResult.id ?? '');
     } finally {
       // Closed once on success and on error (the error is shown by _placeOrder)
       if (mounted) hideAmLoading(context);
     }
-    // Payment successful, navigate to success screen
-    if (orderResult != null && mounted) _navigateToOrderSuccess(completeOrder ?? orderResult);
+    if (mounted) _navigateToOrderSuccess(completeOrder ?? orderResult);
   }
 
-  Future<void> _processRazorpayPayment(double totalAmount, Address shippingAddress) async {
-    Order? pendingOrder;
+  Future<void> _processRazorpayPayment(Address shippingAddress) async {
+    if (PaymentConfig.instance.razorpayKeyId?.isEmpty ?? true) {
+      await PaymentConfig.instance.initialize();
+    }
+
+    // Step 1: the order is created first (awaiting payment); the server prices it
+    final pendingOrder = await _createOrder(shippingAddress, PaymentMethod.razorpay);
+    final orderId = pendingOrder.id;
+    if (orderId == null) throw Exception('Could not place the order. Please try again.');
+    final orderNumber = pendingOrder.orderNumber ?? '';
+
     try {
-      // Ensure PaymentConfig is initialized
-      if (PaymentConfig.instance.razorpayKeyId?.isEmpty ?? true) {
-        debugPrint('⚠️ PaymentConfig not initialized, initializing now...');
-        await PaymentConfig.instance.initialize();
-      }
+      if (_authService.authToken == null) throw Exception('Please sign in again.');
 
-      // Step 1: Create order in database with 'pending' status FIRST
-      debugPrint('📝 Creating pending order in database before payment...');
-      pendingOrder = await _createOrder(shippingAddress, PaymentMethod.razorpay, paymentDetails: {'status': 'pending_payment', 'amount': totalAmount});
-
-      if (pendingOrder == null) {
-        throw Exception('Failed to create order. Please try again.');
-      }
-
-      // Always use orderNumber for user-facing displays, use id only for API calls
-      final orderNumber = pendingOrder.orderNumber ?? 'PENDING';
-      final orderId = pendingOrder.id ?? pendingOrder.orderNumber ?? 'unknown'; // For API calls
-      debugPrint('✅ Pending order created with number: $orderNumber (ID: $orderId)');
-
-      // Step 2: Create Razorpay payment order
-      debugPrint('🔄 Creating Razorpay payment order for ₹$totalAmount');
-
-      final authService = getIt<AuthService>();
-      final userApiService = getIt<UserApiService>();
-      final token = authService.authToken;
-
-      if (token == null) {
-        throw Exception('Authentication required');
-      }
-
-      // Use order number in receipt for tracking
-      final receipt = 'order_$orderNumber'.length > 40 ? 'order_$orderNumber'.substring(0, 40) : 'order_$orderNumber';
-
-      final orderData = await userApiService.createRazorpayOrder(
-        token,
-        amount: totalAmount,
-        receipt: receipt,
+      // Step 2: Razorpay order for this order's own total
+      final receipt = 'order_$orderNumber';
+      final orderData = await getIt<UserApiService>().createRazorpayOrder(
+        amount: pendingOrder.totalAmount,
+        receipt: receipt.length > 40 ? receipt.substring(0, 40) : receipt,
         purpose: 'product_purchase',
         orderType: 'order',
         orderId: orderId, // server charges this order's own total and links it
       );
-
       final razorpayOrderId = orderData['id'] as String;
       final payableAmount = (orderData['amount'] as num) / 100; // server-computed, in paise
-      debugPrint('✅ Razorpay order created: $razorpayOrderId');
 
-      // Store the pending order ID and number for use in callbacks
-      final capturedOrderId = orderId; // For API calls
-      final capturedOrderNumber = orderNumber; // For user display
-      final capturedOrder = pendingOrder;
-
-      // Initialize Razorpay with callbacks
       _razorpayService.initializeRazorpay(
         onPaymentSuccess: (PaymentSuccessResponse response) async {
-          debugPrint('🎉 Payment successful: ${response.paymentId}');
+          // Verify even if this screen was closed meanwhile; only the UI below needs it mounted
+          final loading = mounted;
+          if (loading) showAmLoading(context, 'Confirming payment…');
+          final verified = await _verifyPayment(response);
+          final completeOrder = await _fetchCompleteOrderDetails(orderId);
+          await _cartService.clearCart();
+          _razorpayOpen = false;
           if (!mounted) return;
-          showAmLoading(context, 'Confirming payment…');
-          var loadingOpen = true;
-          void closeLoading() {
-            if (loadingOpen && mounted) hideAmLoading(context);
-            loadingOpen = false;
-          }
-
-          try {
-            // Step 3: Verify payment with backend
-            final updateResult = await _verifyPayment(response);
-
-            if (updateResult) {
-              debugPrint('✅ Order payment status updated successfully');
-
-              // Fetch the complete order with resolved product details
-              final completeOrder = await _fetchCompleteOrderDetails(capturedOrder.id ?? '');
-
-              // Send order confirmation email after successful payment (use complete order data)
-              if (_currentUser?.email?.isNotEmpty == true) {
-                _sendOrderConfirmationEmail(completeOrder ?? capturedOrder);
-              }
-
-              // Clear cart after successful payment
-              await _cartService.clearCart();
-              closeLoading();
-              if (mounted) _navigateToOrderSuccess(completeOrder ?? capturedOrder);
-            } else {
-              // Payment succeeded but order update failed - needs manual intervention
-              debugPrint('⚠️ Payment succeeded but order update failed');
-
-              // Fetch the complete order with resolved product details for success screen
-              final completeOrder = await _fetchCompleteOrderDetails(capturedOrder.id ?? '');
-
-              // Still send email since payment was successful (use complete order data)
-              if (_currentUser?.email?.isNotEmpty == true) {
-                _sendOrderConfirmationEmail(completeOrder ?? capturedOrder);
-              }
-
-              // Still clear cart and navigate to success as payment was successful
-              await _cartService.clearCart();
-              closeLoading();
-              if (mounted) {
-                showAmToast(
-                  context,
-                  'Payment received for order #$capturedOrderNumber. If anything looks wrong, contact support with this number.',
-                  tone: AmTone.warn,
-                  duration: const Duration(seconds: 10),
-                );
-                _navigateToOrderSuccess(completeOrder ?? capturedOrder);
-              }
-            }
-          } finally {
-            closeLoading();
-          }
-        },
-        onPaymentError: (PaymentFailureResponse response) {
-          debugPrint('❌ Payment failed: ${response.message}');
-          // Update order status to payment_failed
-          _updateOrderStatusForFailure(capturedOrderId, response.message ?? 'Unknown error');
-
-          if (mounted) {
-            final cancelled = (response.message ?? '').toLowerCase().contains('cancel');
-            showAmResult(
+          if (loading) hideAmLoading(context);
+          setState(() => _isProcessing = false);
+          if (!verified) {
+            showAmToast(
               context,
-              success: false,
-              title: cancelled ? 'Payment cancelled' : 'Payment failed',
-              message: cancelled ? 'No money was taken. Your cart is still here.' : (response.message?.isNotEmpty == true ? response.message! : 'Something went wrong. Please try again.'),
-              button: 'Try again',
-              onButton: () {
-                if (mounted && !_isProcessing) _placeOrder();
-              },
-              secondary: 'Close',
+              'Payment received for order #$orderNumber. If anything looks wrong, contact support with this number.',
+              tone: AmTone.warn,
+              duration: const Duration(seconds: 10),
             );
           }
+          _navigateToOrderSuccess(completeOrder ?? pendingOrder, confirmed: verified);
         },
-        onExternalWallet: (ExternalWalletResponse response) {
-          debugPrint('📱 External wallet: ${response.walletName}');
+        onPaymentError: (PaymentFailureResponse response) {
+          _ordersApiService.markPaymentFailed(orderId);
+          _razorpayOpen = false;
+          if (!mounted) return;
+          setState(() => _isProcessing = false);
+          final cancelled = response.code == Razorpay.PAYMENT_CANCELLED;
+          showAmResult(
+            context,
+            success: false,
+            title: cancelled ? 'Payment cancelled' : 'Payment failed',
+            message: cancelled ? 'No money was taken. Your cart is still here.' : 'The payment did not go through. No money was taken.',
+            button: 'Try again',
+            onButton: () {
+              if (mounted && !_isProcessing) _placeOrder();
+            },
+            secondary: 'Close',
+          );
         },
+        onExternalWallet: (ExternalWalletResponse response) {},
       );
 
-      // Create payment options with real Razorpay order ID
-      final options = _razorpayService.createPaymentOptions(
-        amount: payableAmount,
-        orderId: razorpayOrderId, // Use real Razorpay order ID
-        userEmail: _currentUser?.email ?? '',
-        userContact: _currentUser?.phone ?? '',
-        customerName: _currentUser?.name ?? 'Customer',
-        description: 'Order #$orderNumber - ${widget.cart.items.length} items',
-      );
-
-      // Open checkout
-      debugPrint('🚀 Opening Razorpay checkout with order: $razorpayOrderId');
-      _razorpayService.openCheckout(options);
-    } catch (e) {
-      debugPrint('❌ Razorpay payment setup failed: $e');
-
-      // If order was created but payment setup failed, update its status
-      if (pendingOrder != null) {
-        final failedOrderId = pendingOrder.id ?? ''; // Use internal ID for API call
-        if (failedOrderId.isNotEmpty) {
-          _updateOrderStatusForFailure(failedOrderId, e.toString());
-        }
+      // Prices may have changed since the item was added to the cart; the server's amount wins
+      if ((payableAmount - _total).abs() >= 0.01 && mounted) {
+        showAmToast(context, 'Prices have changed. You will pay ${rupees(payableAmount)}.', tone: AmTone.warn);
       }
 
-      throw Exception('Payment setup failed: $e');
+      _razorpayService.openCheckout(_razorpayService.createPaymentOptions(
+        amount: payableAmount,
+        orderId: razorpayOrderId,
+        userEmail: _currentUser?.email ?? '',
+        userContact: _phoneController.text.trim(),
+        customerName: _nameController.text.trim(),
+        description: 'Order #$orderNumber - ${_cartService.items.length} items',
+      ));
+      _razorpayOpen = true;
+    } catch (e) {
+      _ordersApiService.markPaymentFailed(orderId);
+      if (e is Exception && e.toString().startsWith('Exception: Please sign in')) rethrow;
+      throw Exception('Could not start the payment. Please try again.');
     }
   }
 
@@ -352,111 +242,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     try {
       await getIt<UserApiService>().verifyRazorpayPayment(orderId: response.orderId ?? '', paymentId: response.paymentId ?? '', signature: response.signature ?? '');
       return true;
-    } catch (e) {
-      debugPrint('❌ Payment verification error: $e');
+    } catch (_) {
       return false;
     }
   }
 
-  Future<void> _updateOrderStatusForFailure(String orderId, String error) async {
-    try {
-      await _ordersApiService.updateOrderStatus(orderId: orderId, status: 'payment_failed');
-    } catch (e) {
-      debugPrint('❌ Failed to update order status for failure: $e');
-    }
-  }
+  Future<Order> _createOrder(Address shippingAddress, PaymentMethod paymentMethod) async {
+    final result = await _ordersApiService.createOrder(
+      items: [for (final item in _cartService.items) {'product_id': item.productId, 'quantity': item.quantity}],
+      shippingAddress: shippingAddress,
+      paymentMethod: paymentMethod.name,
+    );
 
-  Future<Order?> _createOrder(Address shippingAddress, PaymentMethod paymentMethod, {Map<String, dynamic>? paymentDetails}) async {
-    try {
-      // Prepare order items
-      final orderItems = widget.cart.items.map((item) => item.toJson()).toList();
-
-      // Create order via API - use custom user_id, not MongoDB ObjectId
-      final userId = _currentUser!.id; // Use the id field which contains custom user_id
-      debugPrint('🛒 Creating order for user_id: $userId');
-      final result = await _ordersApiService.createOrder(userId: userId, items: orderItems, shippingAddress: shippingAddress, paymentMethod: paymentMethod.name, paymentDetails: paymentDetails);
-
-      if (result['success']) {
-        final order = result['order'] as Order;
-
-        // For wallet payments, get complete order details and send email immediately since payment is instant
-        if (paymentMethod.name == 'wallet' && _currentUser?.email?.isNotEmpty == true) {
-          // Fetch complete order with resolved product details for email
-          final completeOrder = await _fetchCompleteOrderDetails(order.id ?? '');
-          _sendOrderConfirmationEmail(completeOrder ?? order);
-        }
-        // For Razorpay payments, don't send email here - send it after payment success
-        // Wallet orders are paid on creation; Razorpay orders clear the cart after payment succeeds
-        if (paymentMethod == PaymentMethod.wallet) {
-          await _cartService.clearCart();
-          await _walletService.refreshBalance();
-        }
-        return order;
-      } else {
-        // Check if it's a product not found error
-        final errorMessage = result['error'] ?? 'Failed to create order';
-        if (errorMessage.contains('Product') && errorMessage.contains('not found')) {
-          // Remove invalid products from cart and show a more user-friendly error
-          debugPrint('⚠️ Some products in cart are no longer available');
-
-          // Extract product ID from error message if possible
-          final invalidProductId = ValidationPatterns.extractProductId(errorMessage);
-          if (invalidProductId != null) {
-            debugPrint('🗑️ Removing invalid product: $invalidProductId');
-            await _cartService.removeFromCart(invalidProductId);
-          }
-
-          throw Exception('Some items in your cart are no longer available. Please review your cart and try again.');
-        }
-        throw Exception(errorMessage);
+    if (result['success'] != true) {
+      final String errorMessage = result['error'] ?? 'Could not place the order';
+      if (errorMessage.contains('Product') && errorMessage.contains('not found')) {
+        // Drop the product that is no longer sold so the next try can go through
+        final invalidProductId = ValidationPatterns.extractProductId(errorMessage);
+        if (invalidProductId != null) await _cartService.removeFromCart(invalidProductId);
+        throw Exception('Some items in your cart are no longer available. Please review your cart and try again.');
       }
-    } catch (e) {
-      debugPrint('❌ Error creating order: $e');
-      rethrow;
+      throw Exception(errorMessage);
     }
+
+    // Wallet orders are paid on creation; Razorpay orders clear the cart after payment succeeds
+    if (paymentMethod == PaymentMethod.wallet) {
+      await _cartService.clearCart();
+      await _walletService.loadWalletBalance();
+    }
+    return result['order'] as Order;
   }
 
+  /// The new order as the list endpoint returns it (product names and images resolved), or null.
   Future<Order?> _fetchCompleteOrderDetails(String orderId) async {
-    try {
-      debugPrint('🔍 Fetching complete order details for order ID: $orderId');
-      final userId = _currentUser!.id;
-      final result = await _ordersApiService.getOrders(userId: userId);
-
-      if (result['success'] && result['orders'] is List<Order>) {
-        final orders = result['orders'] as List<Order>;
-        // Find the order by ID
-        final completeOrder = orders.firstWhere(
-          (order) => order.id == orderId || order.orderNumber == orderId,
-          orElse: () => orders.first, // Fallback to most recent order
-        );
-        debugPrint('✅ Complete order details fetched with ${completeOrder.items.length} items');
-        return completeOrder;
-      } else {
-        debugPrint('❌ Failed to fetch complete order details');
-        return null;
-      }
-    } catch (e) {
-      debugPrint('❌ Error fetching complete order details: $e');
-      return null;
-    }
-  }
-
-  void _sendOrderConfirmationEmail(Order order) async {
-    try {
-      final token = _authService.authToken;
-      if (token != null && _currentUser != null) {
-        debugPrint('📧 Sending order confirmation email...');
-        final result = await _emailService.sendOrderConfirmationEmail(order: order, user: _currentUser!, authToken: token);
-
-        if (result.isSuccess) {
-          debugPrint('✅ Order confirmation email sent successfully');
-        } else {
-          debugPrint('❌ Failed to send order confirmation email: ${result.message}');
-        }
-      }
-    } catch (e) {
-      debugPrint('❌ Error sending order confirmation email: $e');
-    }
+    final result = await _ordersApiService.getOrders();
+    if (result['success'] != true) return null;
+    // null if not found: the caller falls back to the order it already has
+    return (result['orders'] as List<Order>).where((order) => order.id == orderId).firstOrNull;
   }
 
   Future<void> _showInsufficientBalanceDialog(double requiredAmount) async {
@@ -466,28 +288,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       icon: Icons.account_balance_wallet_outlined,
       tone: AmTone.warn,
       title: 'Not enough balance',
-      message: 'This order costs ₹${requiredAmount.toStringAsFixed(2)}. Your balance is ₹${_walletService.currentBalance.toStringAsFixed(2)}. Add ₹${shortfall.toStringAsFixed(2)} to continue.',
+      message: 'This order costs ${rupees(requiredAmount)}. Your balance is ${rupees(_walletService.currentBalance)}. Add ${rupees(shortfall)} to continue.',
       primary: 'Add money',
       secondary: 'Cancel',
     );
-    // Navigate to wallet screen to add money
-    if (addMoney == true && mounted) Navigator.of(context).pushReplacementNamed('/wallet');
+    // Top up and come back to this checkout; the balance updates through the listener
+    if (addMoney == true && mounted) {
+      await Navigator.of(context).pushNamed('/wallet');
+      _walletService.loadWalletBalance();
+    }
   }
 
-  void _navigateToOrderSuccess(Order order) {
-    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (context) => OrderSuccessScreen(order: order)));
+  void _navigateToOrderSuccess(Order order, {bool confirmed = true}) {
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (context) => OrderSuccessScreen(order: order, confirmed: confirmed)));
   }
 
   static const _over = TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute);
 
-  Widget _card({required Widget child, EdgeInsets padding = const EdgeInsets.all(14)}) => Container(
-    padding: padding,
-    decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
-    child: child,
-  );
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: _walletService, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
     final summary = _cartService.getCartSummary();
 
     return Scaffold(
@@ -534,15 +355,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildOrderSummary(Map<String, dynamic> summary) {
-    return _card(
+    return AmCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ...widget.cart.items.map((item) => _buildOrderItem(item)),
-          _buildSummaryRow('Items', summary['formatted_subtotal']),
-          _buildSummaryRow('Delivery', summary['formatted_shipping']),
-          _buildSummaryRow('GST (${summary['gst_rate']?.toStringAsFixed(0) ?? '18'}%)', summary['formatted_tax']),
-          _buildSummaryRow('Total', summary['formatted_total'], isTotal: true),
+          ..._cartService.items.map(_buildOrderItem),
+          ...cartSummaryRows(summary),
         ],
       ),
     );
@@ -558,7 +376,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             height: 46,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(color: B.yellow50, borderRadius: BorderRadius.circular(12)),
-            child: _buildProductImage(item),
+            child: cartItemImage(item),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -584,30 +402,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _buildSummaryRow(String label, String value, {bool isTotal = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: B.line)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 13, color: isTotal ? B.ink : B.mute, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w400),
-          ),
-          Text(
-            value,
-            style: TextStyle(fontSize: 13, color: B.ink, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildDeliveryAddressSection() {
-    return _card(
+    return AmCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -621,23 +417,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
           const SizedBox(height: 12),
           _buildTextField(
-            controller: _emailController,
-            label: 'Email',
-            keyboardType: TextInputType.emailAddress,
-            validator: (value) {
-              if (value?.isEmpty ?? true) return 'Please enter your email';
-              if (!value!.contains('@')) return 'Please enter a valid email';
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-          _buildTextField(
             controller: _phoneController,
             label: 'Phone number',
             keyboardType: TextInputType.phone,
             validator: (value) {
               if (value?.isEmpty ?? true) return 'Please enter your phone number';
-              if (value!.length < 10) return 'Please enter a valid phone number';
+              if (value!.replaceAll(ValidationPatterns.nonDigitsPattern, '').length < 10) return 'Please enter a valid phone number';
               return null;
             },
           ),
@@ -685,7 +470,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             keyboardType: TextInputType.number,
             validator: (value) {
               if (value?.isEmpty ?? true) return 'Please enter pincode';
-              if (value!.length != 6) return 'PIN code has 6 digits';
+              if (value!.length != 6 || !ValidationPatterns.isDigitsOnly(value)) return 'PIN code has 6 digits';
               return null;
             },
           ),
@@ -705,23 +490,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildPaymentOption(PaymentMethod method, String title, IconData icon) {
-    final isSelected = _selectedPaymentMethod == method;
-    final summary = _cartService.getCartSummary();
-    final totalAmount = summary['total'] as double;
-    final hasEnoughBalance = method == PaymentMethod.wallet ? _walletService.currentBalance >= totalAmount : true;
-    final subtitle = method == PaymentMethod.wallet ? 'Balance ₹${_walletService.currentBalance.toStringAsFixed(0)}${hasEnoughBalance ? '' : ' · not enough'}' : 'Razorpay';
+    final isSelected = _method == method;
+    final hasEnoughBalance = method != PaymentMethod.wallet || _walletEnough;
+    final subtitle = method == PaymentMethod.wallet ? 'Balance ${rupees(_walletService.currentBalance)}${hasEnoughBalance ? '' : ' · not enough'}' : 'Razorpay';
 
     return Semantics(
       selected: isSelected,
       button: true,
       child: InkWell(
-        onTap: hasEnoughBalance
-            ? () {
-                setState(() {
-                  _selectedPaymentMethod = method;
-                });
-              }
-            : null,
+        onTap: hasEnoughBalance ? () => setState(() => _selectedPaymentMethod = method) : () => _showInsufficientBalanceDialog(_total),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
@@ -775,38 +552,5 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         AmButton('Place order', loading: _isProcessing, onPressed: _placeOrder),
       ],
     );
-  }
-
-  Widget _buildProductImage(CartItem item) {
-    debugPrint('🖼️ Checkout image URL: ${item.productImage}');
-
-    // If cart item doesn't have an image, show placeholder
-    if (item.productImage == null || item.productImage!.isEmpty) {
-      debugPrint('🖼️ No image URL for checkout item ${item.productName}, showing placeholder');
-      return _buildPlaceholderImage();
-    }
-
-    return Image.network(
-      item.productImage!,
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) {
-        debugPrint('❌ Failed to load checkout image: $error for URL: ${item.productImage}');
-        return _buildPlaceholderImage();
-      },
-      loadingBuilder: (context, child, loadingProgress) {
-        if (loadingProgress == null) return child;
-        return Center(
-          child: CircularProgressIndicator(
-            value: loadingProgress.expectedTotalBytes != null ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes! : null,
-            strokeWidth: 2,
-            color: B.red,
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPlaceholderImage() {
-    return const Center(child: Icon(Icons.shopping_bag_outlined, size: 20, color: B.warnInk));
   }
 }

@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 
 /// Top of the Call / Chat tabs (approved design): left title + search toggle, then a row of
-/// category chips (All, skills…, Filter). Selected chip = near-black, as in AmChips.
+/// category chips (All, skills…, Filter) in AmChips style.
 class ExpertListTop extends StatefulWidget {
   final String title;
   final TextEditingController searchController;
@@ -29,26 +30,6 @@ class ExpertListTop extends StatefulWidget {
 
 class _ExpertListTopState extends State<ExpertListTop> {
   late bool _searching = widget.searchController.text.isNotEmpty;
-
-  Widget _chip(String label, bool on, VoidCallback onTap, {IconData? icon}) => Padding(
-    padding: const EdgeInsets.only(right: 6),
-    child: Semantics(
-      selected: on,
-      button: true,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(color: on ? B.ink : B.surface, borderRadius: BorderRadius.circular(99), border: Border.all(color: on ? B.ink : B.line)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (icon != null) ...[Icon(icon, size: 15, color: on ? Colors.white : B.ink), const SizedBox(width: 4)],
-            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: on ? Colors.white : B.ink)),
-          ]),
-        ),
-      ),
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -96,16 +77,21 @@ class _ExpertListTopState extends State<ExpertListTop> {
             ),
           ]),
         ),
-        SizedBox(
-          height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 6, 10, 4),
-            children: [
-              _chip('All', w.selectedSkill == null && !w.filterActive, () => w.onSkill(null)),
-              for (final s in w.skills) _chip(s, w.selectedSkill == s, () => w.onSkill(w.selectedSkill == s ? null : s)),
-              _chip('Filter', w.filterActive, w.onFilter, icon: Icons.tune),
-            ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 6, 10, 4),
+          child: AmChips(
+            options: ['All', ...w.skills, 'Filter'],
+            selected: {
+              if (w.selectedSkill == null && !w.filterActive) 'All',
+              ?w.selectedSkill,
+              if (w.filterActive) 'Filter',
+            },
+            onToggle: (o) => switch (o) {
+              'All' => w.onSkill(null),
+              'Filter' => w.onFilter(),
+              _ => w.onSkill(w.selectedSkill == o ? null : o),
+            },
           ),
         ),
       ],

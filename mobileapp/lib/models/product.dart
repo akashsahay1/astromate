@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart';
+import '../common/utils/format.dart' show rupees;
+
 
 class Product {
   final String id;
@@ -29,36 +30,43 @@ class Product {
 
   factory Product.fromJson(Map<String, dynamic> json) {
     // Get images array - prefer gallery_images over legacy images field
-    final List<String> imagesList = (json['gallery_images'] as List<dynamic>?)?.map((e) => e.toString()).where((url) => url.isNotEmpty).toList() 
-        ?? (json['images'] as List<dynamic>?)?.map((e) => e.toString()).where((url) => url.isNotEmpty).toList() 
-        ?? [];
+    List<String> urls(dynamic l) => l is List ? [for (final e in l) if (e != null && '$e'.isNotEmpty) '$e'] : [];
+    var imagesList = urls(json['gallery_images']);
+    if (imagesList.isEmpty) imagesList = urls(json['images']);
     
     // Use featured_image if available, otherwise use first image from gallery_images array
-    String? primaryImageUrl = json['featured_image'] ?? json['image_url']; // fallback to old field for compatibility
+    String? primaryImageUrl = (json['featured_image'] ?? json['image_url'])?.toString(); // fallback to old field for compatibility
     if ((primaryImageUrl == null || primaryImageUrl.isEmpty) && imagesList.isNotEmpty) {
       primaryImageUrl = imagesList.first;
     }
     
     // Validate that product_id exists - if not, this is a data integrity issue
-    final productId = json['product_id'] as String?;
+    final productId = json['product_id']?.toString();
     if (productId == null || productId.isEmpty) {
-      throw Exception('Product missing required product_id field. Data: ${json.toString()}');
+      throw const FormatException('Product missing product_id'); // listFromJson skips these
     }
     
     return Product(
       id: productId,
-      name: json['name'] ?? '',
-      description: json['description'] ?? '',
-      price: (json['price'] as num?)?.toDouble() ?? 0.0,
-      category: json['category'] ?? '',
+      name: json['name']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      price: num.tryParse('${json['price']}')?.toDouble() ?? 0.0,
+      category: json['category']?.toString() ?? '',
       imageUrl: primaryImageUrl,
       images: imagesList,
-      stockQuantity: json['stock_quantity'] ?? 0,
-      isActive: json['is_active'] ?? false,
-      createdAt: DateTime.tryParse(json['created_at'] ?? '') ?? DateTime.now(),
-      updatedAt: DateTime.tryParse(json['updated_at'] ?? '') ?? DateTime.now(),
+      stockQuantity: num.tryParse('${json['stock_quantity']}')?.toInt() ?? 0,
+      isActive: json['is_active'] == true,
+      createdAt: DateTime.tryParse('${json['created_at'] ?? ''}') ?? DateTime.now(),
+      updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}') ?? DateTime.now(),
     );
   }
+
+  /// A list from the API; rows without a product_id are skipped so one bad row can't empty the list.
+  static List<Product> listFromJson(dynamic list) => [
+        if (list is List)
+          for (final j in list)
+            if (j is Map<String, dynamic> && '${j['product_id'] ?? ''}'.isNotEmpty) Product.fromJson(j),
+      ];
 
   Map<String, dynamic> toJson() {
     return {
@@ -77,7 +85,7 @@ class Product {
   }
 
   // Helper getters
-  String get formattedPrice => '₹${price.toStringAsFixed(0)}';
+  String get formattedPrice => rupees(price);
   
   String get shortDescription {
     if (description.length <= 100) return description;
@@ -92,22 +100,6 @@ class Product {
     return 'In Stock';
   }
   
-  // Handle server image URLs - return as-is for now
-  String? get fixedImageUrl {
-    if (imageUrl == null || imageUrl!.isEmpty) {
-      debugPrint('🖼️ Product $name: imageUrl is null or empty');
-      debugPrint('🖼️ Product $name: images array = $images');
-      // Try to use first image from images array if available
-      if (images.isNotEmpty) {
-        debugPrint('🖼️ Product $name: Using first image from array: ${images.first}');
-        return images.first;
-      }
-      return null;
-    }
-    
-    debugPrint('🖼️ Product $name: imageUrl = $imageUrl');
-    
-    // Return the image URL as-is - let the server handle the correct URLs
-    return imageUrl;
-  }
+  /// The cover image, else the first gallery image.
+  String? get fixedImageUrl => imageUrl?.isNotEmpty == true ? imageUrl : images.firstOrNull;
 }

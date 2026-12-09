@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
@@ -5,6 +6,7 @@ import '../../common/utils/error_handler.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
+import '../../services/socket/socket_service.dart';
 
 enum ConsultationStatus { active, completed, upcoming, cancelled }
 enum ConsultationType { chat, voiceCall, videoCall }
@@ -36,26 +38,6 @@ class ConsultationItem {
     this.review,
   });
 
-  factory ConsultationItem.fromJson(Map<String, dynamic> json) {
-    // Parse UTC time and convert to local timezone
-    final parsedTime = DateTime.tryParse(json['scheduled_time'] ?? '');
-    final localTime = parsedTime?.toLocal() ?? DateTime.now();
-
-    return ConsultationItem(
-      id: json['id'] ?? '',
-      clientName: json['client_name'] ?? 'Unknown Client',
-      clientImage: json['client_image'] ?? '',
-      type: _parseConsultationType(json['type']),
-      status: _parseConsultationStatus(json['status']),
-      scheduledTime: localTime,
-      duration: Duration(minutes: json['duration_minutes'] ?? 0),
-      amount: (json['amount'] ?? 0).toDouble(),
-      notes: json['notes'],
-      rating: json['rating']?.toDouble(),
-      review: json['review'],
-    );
-  }
-
   factory ConsultationItem.fromApiJson(Map<String, dynamic> json) {
     // Parse UTC time and convert to local timezone
     final parsedTime = DateTime.tryParse(json['scheduled_time'] ?? '');
@@ -85,7 +67,7 @@ class ConsultationItem {
       case 'video_call':
         return ConsultationType.videoCall;
       default:
-        throw ArgumentError('Invalid consultation type: $type. Expected: chat, voice_call, or video_call');
+        return ConsultationType.voiceCall; // an unknown type must not fail the whole list
     }
   }
 
@@ -116,31 +98,22 @@ class AstrologerConsultationsScreen extends StatefulWidget {
 }
 
 class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsScreen> {
-  late final AuthService _authService;
-  late final UserApiService _userApiService;
-  late ScrollController _scrollController;
+  final _userApiService = getIt<UserApiService>();
+  final _scrollController = ScrollController();
 
-  List<ConsultationItem> _allConsultations = [];
-  List<ConsultationItem> _chatConsultations = [];
-  List<ConsultationItem> _audioConsultations = [];
-  List<ConsultationItem> _videoConsultations = [];
-
+  // The server filters by type, so one list is the current tab
+  List<ConsultationItem> _consultations = [];
   bool _isLoading = true;
   bool _isLoadingMore = false;
   int _currentPage = 1;
   bool _hasMore = true;
   int _currentTabIndex = 0;
+  int _request = 0; // a newer load (tab switch, refresh) makes older responses stale
 
   @override
   void initState() {
     super.initState();
-    _scrollController = ScrollController();
-    _authService = getIt<AuthService>();
-    _userApiService = getIt<UserApiService>();
-
-    // Listen to scroll for pagination
     _scrollController.addListener(_onScroll);
-
     _loadConsultations();
   }
 
@@ -151,144 +124,64 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent * 0.9) {
-      if (!_isLoadingMore && _hasMore) {
-        _loadMoreConsultations();
-      }
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent * 0.9 && !_isLoadingMore && _hasMore) {
+      _loadMoreConsultations();
     }
   }
 
-  String? _getCurrentTypeFilter() {
-    switch (_currentTabIndex) {
-      case 0:
-        return null; // All
-      case 1:
-        return 'chat';
-      case 2:
-        return 'voice_call';
-      case 3:
-        return 'video_call';
-      default:
-        return null;
-    }
+  String? get _typeFilter => const [null, 'chat', 'voice_call', 'video_call'][_currentTabIndex];
+
+  Future<(List<ConsultationItem>, bool)> _fetch(int page) async {
+    final response = await _userApiService.getAstrologerConsultations(type: _typeFilter, page: page, limit: 20);
+    if (response['success'] != true) throw Exception(response['message'] ?? 'Failed to load consultations');
+    final items = (response['consultations'] as List<dynamic>? ?? []).map((j) => ConsultationItem.fromApiJson(j as Map<String, dynamic>)).toList();
+    return (items, response['has_more'] == true); // getAstrologerConsultations flattens pagination
   }
 
   Future<void> _loadConsultations() async {
+    final request = ++_request;
     setState(() {
       _isLoading = true;
+      _isLoadingMore = false;
       _currentPage = 1;
-      _allConsultations.clear();
-      _chatConsultations.clear();
-      _audioConsultations.clear();
-      _videoConsultations.clear();
+      _consultations = [];
     });
-
     try {
-      final response = await _userApiService.getAstrologerConsultations(
-        type: _getCurrentTypeFilter(),
-        page: _currentPage,
-        limit: 20,
-      );
-
-      if (response['success'] == true) {
-        // API returns data under 'data' key
-        final data = response['data'] as Map<String, dynamic>? ?? response;
-        final consultations = (data['consultations'] as List<dynamic>? ?? [])
-            .map((json) => ConsultationItem.fromApiJson(json as Map<String, dynamic>))
-            .toList();
-
-        final pagination = data['pagination'] as Map<String, dynamic>? ?? {};
-        final statistics = data['statistics'] as Map<String, dynamic>? ?? {};
-        debugPrint('Loaded ${consultations.length} consultations with stats: $statistics');
-
+      final (items, more) = await _fetch(1);
+      if (mounted && request == _request) {
         setState(() {
-          _allConsultations = consultations;
-          _filterConsultations();
-          _hasMore = pagination['has_next'] == true;
+          _consultations = items;
+          _hasMore = more;
         });
-
-        // Debug pagination info
-        debugPrint('Loaded ${consultations.length} consultations, has more: $_hasMore');
-      } else {
-        throw Exception(response['message'] ?? 'Failed to load consultations');
       }
     } catch (e) {
       final appError = ErrorHandler.handleError(e, context: 'consultation');
       ErrorHandler.logError(appError);
-      if (mounted) {
-        ErrorHandler.showError(context, appError);
-      }
+      if (mounted && request == _request) ErrorHandler.showError(context, appError);
     }
-
-    setState(() {
-      _isLoading = false;
-    });
+    if (mounted && request == _request) setState(() => _isLoading = false);
   }
 
   Future<void> _loadMoreConsultations() async {
     if (_isLoadingMore || !_hasMore) return;
-
-    setState(() {
-      _isLoadingMore = true;
-      _currentPage++;
-    });
-
+    final request = _request;
+    setState(() => _isLoadingMore = true);
     try {
-      final response = await _userApiService.getAstrologerConsultations(
-        type: _getCurrentTypeFilter(),
-        page: _currentPage,
-        limit: 20,
-      );
-
-      if (response['success'] == true) {
-        final data = response['data'] as Map<String, dynamic>? ?? response;
-        final newConsultations = (data['consultations'] as List<dynamic>? ?? [])
-            .map((json) => ConsultationItem.fromApiJson(json as Map<String, dynamic>))
-            .toList();
-
-        final pagination = data['pagination'] as Map<String, dynamic>? ?? {};
-
+      final (items, more) = await _fetch(_currentPage + 1);
+      if (mounted && request == _request) {
         setState(() {
-          _allConsultations.addAll(newConsultations);
-          _filterConsultations();
-          _hasMore = pagination['has_next'] == true;
+          _currentPage++;
+          _consultations.addAll(items);
+          _hasMore = more;
         });
-
-        debugPrint('Loaded ${newConsultations.length} more consultations, total: ${_allConsultations.length}');
       }
-    } catch (e) {
-      setState(() {
-        _currentPage--; // Revert page increment on error
-      });
-      debugPrint('Error loading more consultations: $e');
-    }
-
-    setState(() {
-      _isLoadingMore = false;
-    });
-  }
-
-  void _filterConsultations() {
-    _chatConsultations = _allConsultations
-        .where((c) => c.type == ConsultationType.chat)
-        .toList();
-
-    _audioConsultations = _allConsultations
-        .where((c) => c.type == ConsultationType.voiceCall)
-        .toList();
-
-    _videoConsultations = _allConsultations
-        .where((c) => c.type == ConsultationType.videoCall)
-        .toList();
+    } catch (_) {/* the next scroll retries */}
+    if (mounted && request == _request) setState(() => _isLoadingMore = false);
   }
 
   void _selectFilter(int i) {
     if (i == _currentTabIndex) return;
-    setState(() {
-      _currentTabIndex = i;
-      _currentPage = 1;
-      _hasMore = true;
-    });
+    _currentTabIndex = i;
     _loadConsultations();
   }
 
@@ -303,11 +196,8 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
     );
   }
 
-  // Demo data generation method removed - now using real API data
-
   @override
   Widget build(BuildContext context) {
-    final list = [_allConsultations, _chatConsultations, _audioConsultations, _videoConsultations][_currentTabIndex];
     return Scaffold(
       backgroundColor: B.bg,
       appBar: AppBar(
@@ -332,7 +222,7 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
             ),
           ),
           Expanded(
-            child: _isLoading ? const Center(child: CircularProgressIndicator(color: B.red)) : _buildConsultationsList(list),
+            child: _isLoading ? const Center(child: CircularProgressIndicator(color: B.red)) : _buildConsultationsList(_consultations),
           ),
         ],
       ),
@@ -395,11 +285,7 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
       if (c.status == ConsultationStatus.active)
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          child: Row(children: [
-            Expanded(child: AmButton('Join', small: true, icon: Icon(_getTypeIcon(c.type)), onPressed: () => _joinConsultation(c))),
-            const SizedBox(width: 8),
-            Expanded(child: AmButton('End', small: true, kind: AmButtonKind.danger, onPressed: () => _endConsultation(c))),
-          ]),
+          child: AmButton('End', small: true, kind: AmButtonKind.danger, onPressed: () => _endConsultation(c)),
         ),
     ]);
   }
@@ -449,72 +335,15 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
 
   String _formatDateTime(DateTime dateTime) {
     final now = DateTime.now();
-    final difference = now.difference(dateTime);
-    
-    if (difference.inDays == 0) {
-      // Today
-      return 'Today ${_formatTime(dateTime)}';
-    } else if (difference.inDays == 1) {
-      // Yesterday
-      return 'Yesterday ${_formatTime(dateTime)}';
-    } else if (difference.inDays == -1) {
-      // Tomorrow
-      return 'Tomorrow ${_formatTime(dateTime)}';
-    } else if (difference.inDays > 0) {
-      // Past
-      return '${difference.inDays} days ago';
-    } else {
-      // Future
-      return 'In ${(-difference.inDays)} days';
-    }
-  }
-
-  String _formatTime(DateTime dateTime) {
-    final hour = dateTime.hour;
-    final minute = dateTime.minute.toString().padLeft(2, '0');
-    final period = hour >= 12 ? 'PM' : 'AM';
-    final displayHour = hour > 12 ? hour - 12 : (hour == 0 ? 12 : hour);
-    return '$displayHour:$minute $period';
-  }
-
-  void _joinConsultation(ConsultationItem consultation) async {
-    try {
-      final token = _authService.authToken;
-      if (token == null) {
-        throw Exception('Authentication token not found');
-      }
-
-      final sessionType = consultation.type == ConsultationType.chat ? 'chat' : 
-                         consultation.type == ConsultationType.voiceCall ? 'voice_call' : 'video_call';
-
-      final response = await _userApiService.updateConsultation(
-        token,
-        consultationId: consultation.id,
-        action: 'join',
-        sessionType: sessionType,
-      );
-
-      if (response['success'] == true) {
-        if (mounted) {
-          showAmToast(context, 'Joining ${_getTypeLabel(consultation.type).toLowerCase()} with ${consultation.clientName}', tone: AmTone.success);
-        }
-        
-        // Refresh consultations to show updated status
-        _currentPage = 1;
-        _loadConsultations();
-
-        // Navigate to consultation details screen
-        _navigateToConsultationDetails(consultation);
-      } else {
-        throw Exception(response['message'] ?? 'Failed to join consultation');
-      }
-    } catch (e) {
-      if (mounted) {
-        final appError = ErrorHandler.handleError(e, context: 'consultation');
-        ErrorHandler.logError(appError);
-        ErrorHandler.showError(context, appError);
-      }
-    }
+    final days = DateTime(now.year, now.month, now.day).difference(DateTime(dateTime.year, dateTime.month, dateTime.day)).inDays; // calendar days
+    final time = DateFormat('h:mm a').format(dateTime);
+    return switch (days) {
+      0 => 'Today $time',
+      1 => 'Yesterday $time',
+      -1 => 'Tomorrow $time',
+      > 0 => '$days days ago',
+      _ => 'In ${-days} days',
+    };
   }
 
   Future<void> _endConsultation(ConsultationItem consultation) async {
@@ -522,16 +351,19 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
         title: 'End consultation?', message: 'This ends the session with ${consultation.clientName}.', confirm: 'End', destructive: true);
     if (!ok || !mounted) return;
     try {
-      final token = _authService.authToken;
-      if (token == null) {
+      if (getIt<AuthService>().authToken == null) {
         throw Exception('Authentication token not found');
       }
 
       final sessionType = consultation.type == ConsultationType.chat ? 'chat' :
                          consultation.type == ConsultationType.voiceCall ? 'voice_call' : 'video_call';
 
+      // End it live first: the socket end tells the customer and closes their billing. Only updating
+      // the record left the customer's chat/call running.
+      getIt<SocketService>().emit(sessionType == 'chat' ? 'end_chat_session' : 'end_call',
+          sessionType == 'chat' ? {'chatSessionId': consultation.id} : {'session_id': consultation.id});
+
       final response = await _userApiService.updateConsultation(
-        token,
         consultationId: consultation.id,
         action: 'end',
         sessionType: sessionType,
@@ -540,9 +372,7 @@ class _AstrologerConsultationsScreenState extends State<AstrologerConsultationsS
       if (response['success'] == true) {
         if (mounted) showAmToast(context, 'Consultation ended', tone: AmTone.success);
 
-        // Refresh consultations to show updated status
-        _currentPage = 1;
-        _loadConsultations();
+        if (mounted) _loadConsultations();
       } else {
         throw Exception(response['message'] ?? 'Failed to end consultation');
       }

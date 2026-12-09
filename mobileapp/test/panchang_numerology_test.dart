@@ -75,6 +75,30 @@ void main() {
     }
   });
 
+  test('festival tithis', () {
+    var diwalis = 0;
+    for (var d = DateTime(2020); d.year < 2030; d = d.add(const Duration(days: 1))) {
+      final p = getPanchang(d.year, d.month, d.day);
+      expect(p.fests.contains('Ekadashi Vrat'), p.tNum == 10 || p.tNum == 25, reason: '$d');
+      if (p.fests.contains('Soma Pradosh Vrat')) expect(p.vaar, 'Monday');
+      if (p.fests.contains('Pradosh Vrat') || p.fests.contains('Soma Pradosh Vrat')) expect(p.tithi, 'Trayodashi');
+      if (p.fests.contains('Janmashtami')) expect([p.tithi, p.paksha], ['Ashtami', 'Krishna']);
+      if (p.fests.contains('Maha Shivaratri')) expect([p.tithi, p.paksha], ['Chaturdashi', 'Krishna']);
+      if (p.fests.contains('Karwa Chauth')) expect([p.tithi, p.paksha], ['Chaturthi', 'Krishna']);
+      if (p.fests.contains('Dussehra')) expect([p.tithi, p.paksha], ['Dashami', 'Shukla']);
+      if (p.fests.contains('Holika Dahan') || p.fests.contains('Holi')) expect(p.masa, 'Phalguna');
+      expect(p.fests.contains('Dhanteras') && p.fests.contains('Chhath Puja'), isFalse);
+      if (p.fests.contains('Diwali')) {
+        diwalis++;
+        expect(p.tithi, 'Amavasya');
+        final n = d.add(const Duration(days: 1));
+        expect(getPanchang(n.year, n.month, n.day).fests, contains('Govardhan Puja'));
+      }
+      expect(p.fests.where((f) => f.contains('approx')), isEmpty);
+    }
+    expect(diwalis, greaterThan(5));
+  });
+
   test('lo shu matches website', () {
     // name, dob, male, driver, conductor, conductorSum, kua, kuaCalc, nameNumber, nameSum, frequency 1..9
     final cases = [
@@ -167,9 +191,6 @@ void main() {
     expect(luckyNumber(DateTime(1977, 3, 15)), (1, 7));
     expect(luckyNumber(DateTime(2000, 12, 5)), (5, 0));
     expect(luckyNumber(DateTime(1988, 7, 31)), (3, 8));
-    // 9876543210: 45 -> 9; 31/7/1988: birth 3+1=4, destiny 3+1+7+1+9+8+8=37 -> 1
-    expect(luckyMobile('+91 98765 43210', DateTime(1988, 7, 31)), (total: 45, root: 9, birth: 4, destiny: 1));
-    expect(luckyMobile('12345', DateTime(1988, 7, 31)), isNull);
     expect(luckyNumber(DateTime(2024, 1, 9)), (9, 4));
   });
 }

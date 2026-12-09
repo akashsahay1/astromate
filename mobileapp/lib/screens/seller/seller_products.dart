@@ -4,8 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../services/api/seller_api_service.dart';
-import '../bookings/puja_services.dart' show BookingsTopBar, rupees;
-import 'seller_home.dart' show SellerHeader, sellerErrorView;
+import '../../common/widgets/role_widgets.dart';
+import '../../common/utils/format.dart';
 
 /// Review state of a seller product as a badge: In review / Live / Not approved / Hidden.
 AmBadge _productStatus(Map<String, dynamic> p) {
@@ -31,12 +31,14 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
   String _filter = 'all';
 
   Future<void> _refresh() async {
+    if (!mounted) return;
     setState(() => _future = SellerApi.products());
     await _future.catchError((_) => <Map<String, dynamic>>[]);
   }
 
-  void _snack(String m, {bool error = false}) =>
-      showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
+  void _snack(String m, {bool error = false}) {
+    if (mounted) showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
+  }
 
   Future<void> _edit([Map<String, dynamic>? p]) async {
     final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => SellerProductForm(product: p)));
@@ -150,7 +152,7 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
     final hidden = p['is_active'] == false;
     return Material(
       color: B.surface,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(B.rCard),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: busy ? null : () => _edit(p),
@@ -159,7 +161,7 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(B.rField),
                 child: SizedBox(
                   width: 56,
                   height: 56,
@@ -250,17 +252,17 @@ class _SellerProductFormState extends State<SellerProductForm> {
 
   static String _num(dynamic v) => v == null ? '' : (v is num && v % 1 == 0 ? '${v.toInt()}' : '$v');
 
+  /// (media_id, url) pairs, cover first. `gallery_images` is aligned with `images` (null where the file is
+  /// missing): such ids are kept with no URL (a broken thumbnail) rather than silently deleted on the next
+  /// save. A legacy product with only `image_url` gets an id-less cover.
   List<(String, String)> _initialImages() {
-    final out = <(String, String)>[];
-    final main = _p['image_id'], mainUrl = _p['featured_image'];
-    if (main != null && mainUrl != null) out.add(('$main', '$mainUrl'));
-    final ids = (_p['images'] as List?) ?? [], urls = (_p['gallery_images'] as List?) ?? [];
-    if (ids.length == urls.length) {
-      for (var i = 0; i < ids.length; i++) {
-        out.add(('${ids[i]}', '${urls[i]}'));
-      }
-    }
-    return out;
+    final mainId = _p['image_id'], mainUrl = _p['featured_image'];
+    final ids = [for (final i in (_p['images'] as List?) ?? []) '$i'];
+    final urls = [for (final u in (_p['gallery_images'] as List?) ?? []) '${u ?? ''}'];
+    return [
+      if (mainId != null || mainUrl != null) ('${mainId ?? ''}', '${mainUrl ?? ''}'),
+      for (var i = 0; i < ids.length; i++) (ids[i], ids.length == urls.length ? urls[i] : ''),
+    ];
   }
 
   @override
@@ -287,8 +289,9 @@ class _SellerProductFormState extends State<SellerProductForm> {
     super.dispose();
   }
 
-  void _snack(String m, {bool error = false}) =>
-      showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
+  void _snack(String m, {bool error = false}) {
+    if (mounted) showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
+  }
 
   Future<void> _addImage() async {
     final XFile? f;
@@ -331,8 +334,8 @@ class _SellerProductFormState extends State<SellerProductForm> {
       'brand': opt(_brand),
       'sku': opt(_sku),
       if (_imagesTouched || !_isEdit) ...{
-        'image_id': _images.isEmpty ? null : _images.first.$1,
-        'images': [for (final i in _images.skip(1)) i.$1],
+        'image_id': (_images.firstOrNull?.$1 ?? '').isEmpty ? null : _images.first.$1,
+        'images': [for (final i in _images.skip(1)) if (i.$1.isNotEmpty) i.$1],
       },
     };
     setState(() => _saving = true);
@@ -348,7 +351,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
     }
   }
 
-  static final _money = [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))];
+  static final _decimal = [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))];
 
   @override
   Widget build(BuildContext context) {
@@ -397,7 +400,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
                       hint: '0',
                       prefix: const AmPrefixText('₹'),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: _money,
+                      inputFormatters: _decimal,
                       validator: (v) => (double.tryParse((v ?? '').trim()) ?? 0) > 0 ? null : 'Enter a price',
                     ),
                   ),
@@ -409,7 +412,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
                       hint: '0',
                       prefix: const AmPrefixText('₹'),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: _money,
+                      inputFormatters: _decimal,
                       validator: (v) {
                         if ((v ?? '').trim().isEmpty) return null;
                         final mrp = double.tryParse(v!.trim()) ?? 0, price = double.tryParse(_price.text.trim()) ?? 0;
@@ -437,7 +440,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
                       controller: _weight,
                       hint: 'Optional',
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: _money,
+                      inputFormatters: _decimal,
                     ),
                   ),
                 ]),
@@ -469,13 +472,10 @@ class _SellerProductFormState extends State<SellerProductForm> {
 
   Widget _categoryField() {
     if (_categoriesFailed) {
-      return AmNote('Could not load categories.',
-          icon: Icons.wifi_off,
-          tone: AmTone.danger,
-          child: Row(children: [
-            const Expanded(child: Text('Could not load categories.', style: TextStyle(fontSize: 13, color: B.red700))),
-            AmButton('Retry', kind: AmButtonKind.text, small: true, expand: false, onPressed: _loadCategories),
-          ]));
+      return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        const AmNote('Could not load categories.', icon: Icons.wifi_off, tone: AmTone.danger),
+        AmButton('Retry', kind: AmButtonKind.text, small: true, expand: false, onPressed: _loadCategories),
+      ]);
     }
     if (_categories == null) return const LinearProgressIndicator(color: B.red, backgroundColor: B.fill);
     return AmSelect<String>(
@@ -494,11 +494,11 @@ class _SellerProductFormState extends State<SellerProductForm> {
         label: 'Add photo',
         child: InkWell(
           onTap: _uploading ? null : _addImage,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(B.rField),
           child: Container(
             width: 80,
             height: 80,
-            decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: B.line, width: 1.5)),
+            decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rField), border: Border.all(color: B.line, width: 1.5)),
             child: _uploading
                 ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: B.red)))
                 : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -512,7 +512,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
 
   Widget _thumb(int i) => Stack(children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(B.rField),
           child: Image.network(_images[i].$2, width: 80, height: 80, fit: BoxFit.cover,
               errorBuilder: (_, _, _) => Container(width: 80, height: 80, color: B.fill, child: const Icon(Icons.broken_image_outlined, color: B.faint))),
         ),
@@ -536,7 +536,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
               _images.removeAt(i);
               _imagesTouched = true;
             }),
-            icon: const CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 13, color: Colors.white, semanticLabel: 'Remove photo')),
+            icon: CircleAvatar(radius: 11, backgroundColor: B.ink.withValues(alpha: 0.55), child: const Icon(Icons.close, size: 13, color: Colors.white, semanticLabel: 'Remove photo')),
           ),
         ),
       ]);

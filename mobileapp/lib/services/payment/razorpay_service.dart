@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
-import '../../config/config.dart';
 import '../../config/payment_config.dart';
 import '../../models/user.dart';
 import '../api/user_api_service.dart';
@@ -17,11 +16,7 @@ class RazorpayService {
   Razorpay? _razorpay;
   
   /// Initialize Razorpay service
-  void initialize() {
-    debugPrint('🔧 RazorpayService: Creating Razorpay instance...');
-    _razorpay = Razorpay();
-    debugPrint('✅ RazorpayService: Razorpay instance created successfully');
-  }
+  void initialize() => _razorpay ??= Razorpay();
 
   /// Initialize Razorpay for checkout with callbacks
   void initializeRazorpay({
@@ -67,63 +62,35 @@ class RazorpayService {
   }
 
   /// Tell the server the user abandoned this checkout (best effort; the server also expires stale orders).
-  Future<void> cancelOrder(String orderId, String token) async {
+  Future<void> cancelOrder(String orderId) async {
     try {
-      await Dio().post(
-        '${await Config.baseUrl}/payments/razorpay/cancel',
-        data: {'order_id': orderId},
-        options: Options(headers: {'Authorization': 'Bearer $token'}),
-      );
+      await getIt<Dio>().post('/payments/razorpay/cancel', data: {'order_id': orderId});
     } catch (e) {
       debugPrint('Could not mark order $orderId cancelled: $e');
     }
   }
 
-  /// Process wallet recharge payment
-  Future<PaymentResult> processWalletRecharge({
-    required BuildContext context,
+  /// Process wallet recharge payment. Every outcome (including failing to start) arrives via onSuccess/onError.
+  Future<void> processWalletRecharge({
     required double amount,
     required User user,
     required Function(PaymentSuccessResponse response) onSuccess,
     required Function(PaymentFailureResponse response) onError,
   }) async {
     try {
-      debugPrint('🔧 RazorpayService: Checking if _razorpay is initialized...');
-      debugPrint('🔧 RazorpayService: _razorpay is ${_razorpay == null ? "NULL" : "NOT NULL"}');
-      if (_razorpay == null) {
-        throw Exception('Razorpay not configured. Call initialize() first.');
-      }
+      final razorpay = _razorpay;
+      if (razorpay == null) throw Exception('Razorpay not initialized');
+      if (getIt<AuthService>().authToken == null) throw Exception('Authentication token not available');
 
-      // Get services
-      final authService = getIt<AuthService>();
-      final userApiService = getIt<UserApiService>();
-      final token = authService.authToken;
-
-      if (token == null) {
-        throw Exception('Authentication token not available');
-      }
-
-      debugPrint('🔄 Creating Razorpay order for ₹$amount');
-
-      // Create order on backend first
-      // Keep receipt under 40 characters (Razorpay limit)
-      final timestamp = DateTime.now().millisecondsSinceEpoch.toString();
-      final shortUserId = user.id.length > 8 
-          ? user.id.substring(user.id.length - 8) 
-          : user.id; // Use full ID if shorter than 8 chars
-      final receipt = 'w_${shortUserId}_$timestamp';
-      final finalReceipt = receipt.length > 40 ? receipt.substring(0, 40) : receipt;
-      
-      final orderData = await userApiService.createRazorpayOrder(
-        token,
+      // Receipt must stay under 40 characters (Razorpay limit)
+      final shortUserId = user.id.length > 8 ? user.id.substring(user.id.length - 8) : user.id;
+      final receipt = 'w_${shortUserId}_${DateTime.now().millisecondsSinceEpoch}';
+      final orderData = await getIt<UserApiService>().createRazorpayOrder(
         amount: amount,
-        receipt: finalReceipt,
+        receipt: receipt.length > 40 ? receipt.substring(0, 40) : receipt,
       );
-
       final orderId = orderData['id'] as String;
-      debugPrint('✅ Razorpay order created: $orderId');
 
-      // Get Razorpay options with real order ID
       final options = PaymentConfig.instance.getRazorpayOptions(
         amount: amount,
         orderId: orderId,
@@ -132,117 +99,25 @@ class RazorpayService {
         customerPhone: user.phone ?? '',
       );
 
-      // Set up payment callbacks (clear first so earlier checkouts don't fire again)
-      _razorpay!.clear();
-      _razorpay!.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse response) {
-        _handlePaymentSuccess(response, onSuccess);
-      });
-
-      _razorpay!.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse response) {
+      // Clear first so earlier checkouts don't fire again
+      razorpay.clear();
+      razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse r) => onSuccess(r));
+      razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
         // Checkout closed by the user: mark the order cancelled now so it doesn't sit as "Pending"
-        if ((response.message ?? '').toLowerCase().contains('cancel')) {
-          cancelOrder(orderId, token);
-        }
-        _handlePaymentError(response, onError);
+        if (r.code == Razorpay.PAYMENT_CANCELLED) cancelOrder(orderId);
+        onError(r);
       });
-
-      _razorpay!.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse response) {
-        _handleExternalWallet(response);
-      });
-
-      debugPrint('🚀 Opening Razorpay checkout');
-      // Open Razorpay checkout
-      _razorpay!.open(options);
-
-      return PaymentResult.processing();
+      razorpay.open(options);
     } catch (e) {
-      debugPrint('❌ Failed to initialize payment: $e');
-      // Report through onError too: callers show a loading dialog and only close it from the callbacks
-      final message = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
-      onError(PaymentFailureResponse(0, message, null));
-      return PaymentResult.error('Failed to initialize payment: $e');
+      debugPrint('Razorpay start failed: $e');
+      // Callers close their loading dialog from the callbacks; the UI shows fixed copy, never this text
+      onError(PaymentFailureResponse(0, 'Could not start payment', null));
     }
-  }
-
-  void _handlePaymentSuccess(
-    PaymentSuccessResponse response,
-    Function(PaymentSuccessResponse response) onSuccess
-  ) {
-    try {
-      onSuccess(response);
-    } catch (e) {
-      debugPrint('Error handling payment success: $e');
-    }
-  }
-
-  void _handlePaymentError(
-    PaymentFailureResponse response,
-    Function(PaymentFailureResponse response) onError
-  ) {
-    try {
-      debugPrint('🚨 Razorpay Payment Error:');
-      debugPrint('   Code: ${response.code}');
-      debugPrint('   Message: ${response.message}');
-      debugPrint('   Description: ${response.error}');
-      onError(response);
-    } catch (e) {
-      debugPrint('Error handling payment error: $e');
-    }
-  }
-
-  void _handleExternalWallet(ExternalWalletResponse response) {
-    debugPrint('External wallet: ${response.walletName}');
   }
 
   /// Clean up resources
   void dispose() {
     _razorpay?.clear();
     _razorpay = null;
-  }
-}
-
-class PaymentResult {
-  final bool isSuccess;
-  final bool isProcessing;
-  final String? message;
-  final String? paymentId;
-  final String? orderId;
-
-  PaymentResult._({
-    required this.isSuccess,
-    required this.isProcessing,
-    this.message,
-    this.paymentId,
-    this.orderId,
-  });
-
-  factory PaymentResult.success({
-    required String paymentId,
-    required String orderId,
-    String? message,
-  }) {
-    return PaymentResult._(
-      isSuccess: true,
-      isProcessing: false,
-      message: message,
-      paymentId: paymentId,
-      orderId: orderId,
-    );
-  }
-
-  factory PaymentResult.error(String message) {
-    return PaymentResult._(
-      isSuccess: false,
-      isProcessing: false,
-      message: message,
-    );
-  }
-
-  factory PaymentResult.processing() {
-    return PaymentResult._(
-      isSuccess: false,
-      isProcessing: true,
-      message: 'Processing payment...',
-    );
   }
 }

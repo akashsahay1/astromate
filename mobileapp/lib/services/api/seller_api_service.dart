@@ -27,6 +27,11 @@ class SellerApi {
           e.type == DioExceptionType.connectionError || e.type == DioExceptionType.connectionTimeout
               ? 'No internet connection. Please try again.'
               : 'Something went wrong. Please try again.');
+    } on SellerApiError {
+      rethrow;
+    } catch (_) {
+      // e.g. an unexpected response shape: callers only handle SellerApiError
+      throw const SellerApiError('ERROR', 'Something went wrong. Please try again.');
     }
   }
 
@@ -61,6 +66,7 @@ class SellerApi {
       });
 
   /// fulfilment: pending | packed | shipped | delivered
+  // ponytail: newest 50 only; add paging when a seller has more open orders
   static Future<List<Map<String, dynamic>>> orders(String fulfilment) => _run(() async =>
       _list((await _dio.get('/seller/orders', queryParameters: {'fulfilment': fulfilment, 'limit': 50})).data['data']?['orders']));
 

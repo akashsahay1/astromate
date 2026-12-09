@@ -58,7 +58,7 @@ const PersonForm = ({
     </div>
 
     <div className="space-y-1.5">
-      <Label className="text-xs uppercase tracking-wide text-muted-foreground">Birth Place*</Label>
+      <Label className="text-xs uppercase tracking-wide text-muted-foreground">Birth Place</Label>
       <Input value={value.pob} onChange={(e) => onChange({ ...value, pob: e.target.value })} placeholder={t("City, State, Country", "शहर, राज्य, देश")} />
     </div>
   </div>
@@ -74,7 +74,7 @@ const KundliMilan = () => {
   const [result, setResult] = useState<ReturnType<typeof computeMatch> | null>(null);
 
   const handleMatch = () => {
-    const ok = [you, partner].every((p) => p.name.trim() && p.dob && p.pob.trim());
+    const ok = [you, partner].every((p) => p.name.trim() && p.dob);
     if (!ok) {
       setError(true);
       setResult(null);

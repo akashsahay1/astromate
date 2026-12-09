@@ -16,6 +16,7 @@ class Astrologer {
   final List<String> skills;
   final int experienceYears;
   final bool isOnline;
+  final bool isBusy; // on a call or chat (or ringing) right now
   final String? accountStatus;
   final VerificationStatus verificationStatus;
   final bool isAvailable;
@@ -42,6 +43,7 @@ class Astrologer {
     required this.skills,
     required this.experienceYears,
     required this.isOnline,
+    this.isBusy = false,
     required this.accountStatus,
     required this.verificationStatus,
     required this.isAvailable,
@@ -70,6 +72,7 @@ class Astrologer {
       skills: _parseStringList(json['skills']),
       experienceYears: _parseInt(json['experience_years']),
       isOnline: _parseBool(json['is_online']),
+      isBusy: json['status'] == 'busy',
       accountStatus: json['account_status']?.toString(),
       verificationStatus: _parseVerificationStatus(json),
       isAvailable: _parseBool(json['is_available'], true), // Default to available
@@ -110,7 +113,7 @@ class Astrologer {
       'experience_years': experienceYears,
       'is_online': isOnline,
       'account_status': accountStatus,
-      'verification_status': verificationStatus.value,
+      'verification_status': verificationStatus.name,
       'is_available': isAvailable,
       'rating': rating,
       'total_reviews': totalReviews,
@@ -190,6 +193,9 @@ class Astrologer {
   String get experienceText => '$experienceYears+ years';
   String get ratingText => rating.toStringAsFixed(1);
   String get onlineStatusText => isOnline ? 'Online' : 'Offline';
+
+  /// 'online' | 'busy' | 'offline' as loaded; the live value is [SocketService.liveStatus].
+  String get status => !isOnline ? 'offline' : isBusy ? 'busy' : 'online';
 
   @override
   bool operator ==(Object other) {

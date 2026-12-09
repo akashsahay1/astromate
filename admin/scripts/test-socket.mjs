@@ -22,7 +22,8 @@ const waitFor = (s, ev, ms = 1500) => new Promise((r) => { const t = setTimeout(
   const c = await MongoClient.connect('mongodb://127.0.0.1:27017');
   const db = c.db('astromateDB');
   const C = 'test_sock_cust', A = 'test_sock_astro', X = 'test_sock_attacker', A2 = 'test_sock_astro2';
-  const ids = [C, A, X, A2];
+  const G = 'test_sock_gone', A3 = 'test_sock_astro3';
+  const ids = [C, A, X, A2, G, A3];
   const sessions = db.collection('sessions');
   const cleanup = async () => {
     await db.collection('users').deleteMany({ user_id: { $in: ids } });
@@ -33,6 +34,8 @@ const waitFor = (s, ev, ms = 1500) => new Promise((r) => { const t = setTimeout(
   await db.collection('users').insertMany([
     { user_id: C, user_type: 'customer', full_name: 'Sock Cust', account_status: 'active' },
     { user_id: X, user_type: 'customer', full_name: 'Attacker', account_status: 'active' },
+    { user_id: G, user_type: 'customer', full_name: 'Gone Cust', account_status: 'active' },
+    { user_id: A3, user_type: 'astrologer', full_name: 'Sock Astro 3', account_status: 'active', verification_status: 'verified', is_online: true, fcm_token: 'test-token', call_rate: 10, chat_rate: 10 },
     { user_id: A, user_type: 'astrologer', full_name: 'Sock Astro', account_status: 'active', verification_status: 'verified', is_online: true, call_rate: 10 },
     { user_id: A2, user_type: 'astrologer', full_name: 'Sock Astro 2', account_status: 'active', verification_status: 'verified', is_online: true, call_rate: 10 },
   ]);
@@ -82,6 +85,8 @@ const waitFor = (s, ev, ms = 1500) => new Promise((r) => { const t = setTimeout(
     const incChat = waitFor(sa2, 'incoming_chat');
     sc.emit('initiate_chat', { astrologerId: A2 });
     ok('pending chat (profile flow) notifies the astrologer', (await incChat)?.userId === C);
+    // that request now rings on A2, which makes A2 busy; clear it so the call tests below get a free astrologer
+    await sessions.updateMany({ user_id: C, astrologer_id: A2, session_type: 'chat' }, { $set: { status: 'missed' } });
 
     // calls: attacker can't ring, answer, end or relay into someone else's call
     const leakCall = waitFor(sx, 'incoming_call', 1200);
@@ -123,6 +128,16 @@ const waitFor = (s, ev, ms = 1500) => new Promise((r) => { const t = setTimeout(
       ok('unanswered call → caller told "missed"', (await toCaller)?.reason === 'missed');
       ok('unanswered call → astrologer stops ringing', !!(await toAstro));
       ok('unanswered call stored as missed', (await sessions.findOne({ _id: missed })).status === 'missed');
+      // caller's app dies while ringing → astrologer stops ringing within CALLER_GONE_MS (no ghost call to answer)
+      const sg = await connect(tok(G, 'customer'));
+      const gone = (await sessions.insertOne({ session_type: 'voice_call', user_id: G, astrologer_id: A2, status: 'pending', rate_per_minute: 10, created_at: new Date() })).insertedId;
+      const rang = waitFor(sa2, 'incoming_call');
+      sg.emit('initiate_call', { session_id: String(gone), call_type: 'voice' });
+      await rang;
+      const stop = waitFor(sa2, 'call_ended', (Number(process.env.CALLER_GONE_MS) || 8000) + 3000);
+      sg.close();
+      ok('caller app gone while ringing → astrologer stops ringing', (await stop)?.ended_by === 'missed');
+      ok('…stored as missed', (await sessions.findOne({ _id: gone })).status === 'missed');
       const ended = waitFor(sa, 'call_ended', 4000);
       sc.close();
       ok('customer app dies mid-call → astrologer freed', (await ended)?.session_id === call);
@@ -156,6 +171,40 @@ const waitFor = (s, ev, ms = 1500) => new Promise((r) => { const t = setTimeout(
     ok('phone already ringing → third caller told busy', (await waitFor(sx, 'call_rejected'))?.reason === 'busy');
     ok('…no second ring', (await ring5) === null);
     await sessions.deleteOne({ _id: ringing });
+
+    // live status: G on a call with A3 → everyone is told A3 is busy, other customers can't call or chat
+    const statusOf = (s, want, ms = 5000) => new Promise((r) => {
+      const t = setTimeout(() => r(false), ms);
+      const h = (d) => { if (d.astrologer_id === A3 && d.status === want) { clearTimeout(t); s.off('astrologer_status', h); r(true); } };
+      s.on('astrologer_status', h);
+    });
+    const other = await connect(tok(X, 'customer')); socks.push(other);
+    const caller = await connect(tok(G, 'customer')), a3 = await connect(tok(A3, 'astrologer')); socks.push(caller, a3);
+    await new Promise((r) => setTimeout(r, 2500)); // first status sweep
+    // listen before connecting: the snapshot can arrive in the same packet as the connect
+    const late = io(URL, { transports: ['websocket'], auth: { token: tok(X, 'customer') }, reconnection: false, forceNew: true }); socks.push(late);
+    const snap = await waitFor(late, 'astrologer_statuses');
+    ok('snapshot on connect: free astrologer is online', snap?.[A3] === 'online', snap?.[A3]);
+    const busyNow = statusOf(other, 'busy');
+    const live3 = (await sessions.insertOne({ session_type: 'voice_call', user_id: G, astrologer_id: A3, status: 'pending', rate_per_minute: 10, created_at: new Date() })).insertedId.toString();
+    let w = waitFor(a3, 'incoming_call'); caller.emit('initiate_call', { session_id: live3, call_type: 'voice' }); await w;
+    w = waitFor(caller, 'call_answered'); a3.emit('answer_call', { session_id: live3 }); await w;
+    ok('astrologer on a call → other customers told "busy" live', await busyNow);
+    const api = await (await fetch(`${URL}/api/astrologers/available?limit=50&online_only=true&featured=false`)).json();
+    ok('astrologer list API says busy', (api.data?.astrologers || api.astrologers || []).find((x) => x.id === A3)?.status === 'busy');
+    const callX = (await sessions.insertOne({ session_type: 'video_call', user_id: X, astrologer_id: A3, status: 'pending', rate_per_minute: 10, created_at: new Date() })).insertedId.toString();
+    other.emit('initiate_call', { session_id: callX, call_type: 'video' });
+    ok('…their call is refused busy', (await waitFor(other, 'call_rejected'))?.reason === 'busy');
+    const chatRing = waitFor(a3, 'incoming_chat', 1500);
+    other.emit('initiate_chat', { astrologerId: A3 });
+    ok('…their chat is refused busy', (await waitFor(other, 'chat_error'))?.code === 'ASTROLOGER_BUSY');
+    ok('…and the astrologer gets no chat request mid-call', (await chatRing) === null);
+    const post = (path, body) => fetch(`${URL}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok(X, 'customer')}` }, body: JSON.stringify(body) });
+    ok('…starting a call is refused busy before any screen opens', (await post('/api/calls', { astrologer_id: A3, call_type: 'voice' })).status === 409);
+    ok('…starting a chat is refused busy before any screen opens', (await post('/api/chat', { astrologer_id: A3 })).status === 409);
+    const freeAgain = statusOf(other, 'online');
+    caller.emit('end_call', { session_id: live3 });
+    ok('call ends → told "online" again', await freeAgain);
   } finally {
     socks.forEach((s) => s.close());
     await cleanup();

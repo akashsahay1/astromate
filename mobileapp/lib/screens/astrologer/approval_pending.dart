@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
+import '../../config/config.dart';
 import '../../models/enums.dart';
 import '../../models/user.dart' as app_user;
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import '../profile/profile_completion_wizard.dart';
+import 'astrologer_details.dart' show formatRate;
 
 /// The only screen an astrologer sees until the admin approves them: their status, finishing or
 /// fixing the profile, checking again, and logging out. No dashboard, consultations or wallet.
@@ -32,7 +34,7 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
     setState(() => _checking = false);
     final u = _u;
     if (u != null && u.isAdminVerified && u.isActive) {
-      Navigator.pushNamedAndRemoveUntil(context, '/astrologer/dashboard', (r) => false);
+      Navigator.pushNamedAndRemoveUntil(context, '/home', (r) => false);
     } else if (tell) {
       showAmToast(context, 'Still waiting for approval', tone: AmTone.warn);
     }
@@ -54,7 +56,7 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
     final u = _u;
     if (u == null) return;
     String list(List<String>? l) => (l ?? []).where((e) => e.trim().isNotEmpty).join(', ');
-    String rate(double? r) => r == null || r <= 0 ? '—' : '₹${r.toStringAsFixed(0)}/min';
+    String rate(double? r) => r == null || r <= 0 ? '—' : '${formatRate(r)}/min';
     final acct = u.accountNumber ?? '';
     final rows = <(String, String)>[
       ('Name', u.name),
@@ -83,14 +85,15 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
 
   Future<void> _logout() async {
     await _auth.signOut();
-    if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/onboarding', (r) => false);
+    if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/welcome', (r) => false);
   }
 
   @override
   Widget build(BuildContext context) {
     final u = _u;
     final rejected = u?.verificationStatus == VerificationStatus.rejected;
-    final complete = u?.isProfileComplete ?? false;
+    // Only the server's list decides; without it (refresh failed) the local guess could hide "Complete profile"
+    final complete = u?.profileMissing?.isEmpty ?? false;
     final approvedButInactive = u != null && u.isAdminVerified && !u.isActive;
     final missing = u?.profileMissing ?? const <String>[];
     final reason = u?.rejectionReason ?? '';
@@ -117,7 +120,7 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+              decoration: B.card(B.rCard),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(
                   width: 44,
@@ -165,9 +168,9 @@ class _ApprovalPendingScreenState extends State<ApprovalPendingScreen> {
                 kind: AmButtonKind.outline, icon: const Icon(Icons.refresh), loading: _checking, onPressed: () => _refresh(tell: true)),
             const SizedBox(height: 16),
             TextButton(
-              onPressed: () => launchUrl(Uri.parse('mailto:support@astromate.online')),
+              onPressed: () => launchUrl(Uri.parse('mailto:${Config.supportEmail}')),
               style: TextButton.styleFrom(foregroundColor: B.mute),
-              child: const Text('Need help? support@astromate.online', style: TextStyle(fontSize: 13)),
+              child: const Text('Need help? ${Config.supportEmail}', style: TextStyle(fontSize: 13)),
             ),
             TextButton(
               onPressed: _logout,

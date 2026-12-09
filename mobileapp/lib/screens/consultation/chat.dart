@@ -1,12 +1,9 @@
-import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../common/design/brand.dart';
 import '../../common/design/am_widgets.dart';
-import '../../common/constants/dimensions.dart';
 import '../../models/chat.dart';
 import '../../models/enums.dart';
 import '../../services/chat/chat_service.dart';
@@ -17,8 +14,14 @@ import '../../services/wallet/wallet_service.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/api/chat_api_service.dart';
 import '../../services/service_locator.dart';
-import '../../config/config.dart';
+import '../../common/utils/format.dart' show absoluteUrl;
 import '../wallet/wallet.dart';
+
+/// Up to two initials for an avatar without a photo ('?' if there is no name)
+String initialsOf(String name) {
+  final s = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
+  return s.isEmpty ? '?' : s;
+}
 
 class ChatScreen extends StatefulWidget {
   final ChatSession chatSession;
@@ -44,6 +47,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   final BillingService _billingService = BillingService.instance;
   final WalletService _walletService = WalletService.instance;
   final TextEditingController _messageController = TextEditingController();
+  final TextEditingController _reportDetails = TextEditingController(); // the report sheet's
   final ScrollController _scrollController = ScrollController();
   final FocusNode _messageFocusNode = FocusNode();
 
@@ -55,13 +59,12 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   StreamSubscription<Map<String, dynamic>>? _typingSubscription;
 
   // Astrologer timer state
-  bool _isAstrologer = false;
+  late final bool _isAstrologer;
   Timer? _astrologerTimer;
   Duration _elapsedTime = Duration.zero;
-  DateTime? _sessionStartTime;
 
   // Current user ID for message alignment
-  String? _currentUserId;
+  late final String? _currentUserId;
 
   // Attachment state
   final ImagePicker _imagePicker = ImagePicker();
@@ -70,52 +73,23 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    ChatScreen._open.add(widget.chatSession.id); // also when opened without claim()
     CallService.setScreenMode(awake: true); // don't lock while reading/typing in a paid chat
     _typingAnimationController = AnimationController(
       duration: const Duration(milliseconds: 1500),
       vsync: this,
     )..repeat();
 
-    // Detect if current user is astrologer
-    _detectUserType();
+    final me = getIt<AuthService>().currentUser;
+    _isAstrologer = me?.role == UserRole.astrologer;
+    _currentUserId = me?.id;
 
     _initializeChat();
     _setupListeners();
     _setupBillingListeners();
   }
 
-  void _detectUserType() {
-    try {
-      final authService = getIt<AuthService>();
-      // Use role from auth service - more reliable than ID comparison
-      _isAstrologer = authService.currentUser?.role == UserRole.astrologer;
-      // Store current user ID for message alignment
-      _currentUserId = authService.currentUser?.id;
-      debugPrint('💬 Chat screen - isAstrologer: $_isAstrologer (role: ${authService.currentUser?.role}, userId: $_currentUserId)');
-    } catch (e) {
-      debugPrint('❌ Error detecting user type: $e');
-      _isAstrologer = false;
-    }
-  }
-
-  /// Constructs full image URL from relative path
-  /// Works on Android, iOS, local testing, and production
-  String _getFullImageUrl(String? imageUrl) {
-    if (imageUrl == null || imageUrl.isEmpty) return '';
-
-    // If already a full URL, return as is
-    if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
-      return imageUrl;
-    }
-
-    // Construct full URL using server base URL
-    final baseUrl = Config.socketUrlSync;
-    // Ensure no double slashes
-    if (imageUrl.startsWith('/')) {
-      return '$baseUrl$imageUrl';
-    }
-    return '$baseUrl/$imageUrl';
-  }
+  String _getFullImageUrl(String? imageUrl) => imageUrl == null || imageUrl.isEmpty ? '' : absoluteUrl(imageUrl);
 
   @override
   void dispose() {
@@ -123,14 +97,17 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     CallService.setScreenMode();
     _typingSubscription?.cancel();
     _chatEndedSubscription?.cancel();
-    // Leaving the screen any way other than "End chat" (back gesture, app nav) must not keep billing
-    if (!_isAstrologer && _billingService.isSessionActive) {
-      _billingService.stopBilling();
-      _chatService.endChatSession(widget.chatSession.id).catchError((_) {});
-    }
+    // Leaving the screen any way other than "End chat" (back gesture, app nav) must not keep billing.
+    // stopBilling() also cancels a start still in flight; end the chat even if billing never started
+    // (also when the astrologer leaves: the customer must not wait, or pay, for nobody).
+    if (!_isAstrologer) _billingService.stopBilling();
+    if (!_endedHandled) _chatService.endChatSession(widget.chatSession.id).catchError((_) {});
+    if (_billingService.onLowBalance == _showLowBalanceWarning) _billingService.onLowBalance = null;
+    if (_billingService.onInsufficientBalance == _handleInsufficientBalance) _billingService.onInsufficientBalance = null;
     _astrologerTimer?.cancel();
     _typingAnimationController.dispose();
     _messageController.dispose();
+    _reportDetails.dispose();
     _scrollController.dispose();
     _messageFocusNode.dispose();
     _chatService.leaveChatSession();
@@ -144,8 +121,8 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       await _chatService.joinChatSession(widget.chatSession.id, session: widget.chatSession);
       
       // Load messages
-      _messages = _chatService.getMessagesForSession(widget.chatSession.id);
-      setState(() {});
+      if (!mounted) return;
+      setState(() => _messages = List.of(_chatService.getMessagesForSession(widget.chatSession.id)));
       
       // Start billing for chat session
       await _startChatBilling();
@@ -156,8 +133,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       });
       
     } catch (e) {
+      debugPrint('Failed to join chat: $e');
       if (mounted) {
-        showAmToast(context, 'Failed to join chat: $e', tone: AmTone.danger);
+        showAmToast(context, 'Could not open the chat. Check your connection and try again.', tone: AmTone.danger);
       }
     }
   }
@@ -169,10 +147,8 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     // Listen to typing indicators
     _typingSubscription = _socketService.typingStream.listen((data) {
       if (data['chatSessionId'] == widget.chatSession.id && mounted) {
-        // Check if the typing user is different from current user
-        final typingUserId = data['userId']?.toString();
-        final currentUserId = _isAstrologer ? widget.chatSession.astrologer.id : widget.chatSession.user.id;
-        if (typingUserId != currentUserId) {
+        // The server sends our own typing back to us too
+        if (data['userId']?.toString() != _currentUserId) {
           setState(() {
             _otherUserTyping = data['isTyping'] ?? false;
           });
@@ -193,7 +169,6 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     // The server sends "chat_ended" to the chat room and to each user: handle it once
     if (_endedHandled) return;
     _endedHandled = true;
-    debugPrint('🔚 Chat ended by other party: $data');
 
     // Stop billing (customer) and the running timer (expert)
     _billingService.stopBilling();
@@ -207,7 +182,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     // Close the chat right away, then show the summary on the screen underneath. Waiting for
     // "OK" first left the ended chat open on the customer's phone.
     final nav = Navigator.of(context);
-    nav.pop();
+    _closeThisScreen();
     showAmDialog(
       nav.context,
       icon: Icons.chat_bubble_outline_rounded,
@@ -222,38 +197,20 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
   void _onChatServiceUpdate() {
     if (mounted) {
-      final updatedMessages = _chatService.getMessagesForSession(widget.chatSession.id);
-      if (updatedMessages.length != _messages.length) {
-        setState(() {
-          _messages = updatedMessages;
-        });
+      // Copy: the service grows its own list in place, so comparing against it never saw a change
+      final updated = _chatService.getMessagesForSession(widget.chatSession.id);
+      if (updated.length != _messages.length || (updated.isNotEmpty && updated.last.id != _messages.last.id)) {
+        setState(() => _messages = List.of(updated));
         _scrollToBottom();
       }
     }
   }
 
   void _setupBillingListeners() {
-    // Listen to billing service state changes
     _billingService.addListener(_onBillingStateChanged);
-    
-    // Set up billing callbacks
-    _billingService.setLowBalanceCallback((remainingMinutes) {
-      if (mounted) {
-        _showLowBalanceWarning(remainingMinutes);
-      }
-    });
-    
-    _billingService.setInsufficientBalanceCallback(() {
-      if (mounted) {
-        _handleInsufficientBalance();
-      }
-    });
-    
-    _billingService.setBillingCompleteCallback((summary) {
-      if (mounted) {
-        debugPrint('💰 Chat billing completed: ${summary.formattedAmount} for ${summary.formattedDuration}');
-      }
-    });
+    if (_isAstrologer) return;
+    _billingService.onLowBalance = _showLowBalanceWarning;
+    _billingService.onInsufficientBalance = _handleInsufficientBalance;
   }
 
   void _onBillingStateChanged() {
@@ -270,43 +227,26 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         // For astrologers, just start a local timer
         _startAstrologerTimer();
       } else {
-        // For customers, use billing service
-        final success = await _billingService.startChatBilling(
+        // Too low a balance reports itself through onInsufficientBalance; a start cancelled because
+        // the chat closed meanwhile is fine (stopBilling in dispose cancelled it)
+        await _billingService.startChatBilling(
           sessionId: widget.chatSession.id,
           astrologer: widget.chatSession.astrologer,
           userId: widget.chatSession.user.id,
         );
-
-        if (!success) {
-          _handleInsufficientBalance();
-        }
       }
     } catch (e) {
-      debugPrint('❌ Failed to start chat billing: $e');
+      // Never let a chat run unbilled (same rule as calls)
+      debugPrint('Failed to start chat billing: $e');
+      _handleInsufficientBalance('Could not start the chat. Please try again.');
     }
   }
 
   void _startAstrologerTimer() {
-    _sessionStartTime = DateTime.now();
+    final start = DateTime.now();
     _astrologerTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
-        setState(() {
-          _elapsedTime = DateTime.now().difference(_sessionStartTime!);
-        });
-      }
+      if (mounted) setState(() => _elapsedTime = DateTime.now().difference(start));
     });
-    debugPrint('⏱️ Astrologer timer started');
-  }
-
-  String _formatElapsedTime() {
-    final minutes = _elapsedTime.inMinutes;
-    final seconds = _elapsedTime.inSeconds % 60;
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-  }
-
-  double _calculateEarnings() {
-    final minutes = _elapsedTime.inMinutes + (_elapsedTime.inSeconds % 60 > 0 ? 1 : 0);
-    return minutes * widget.chatSession.ratePerMinute;
   }
 
   void _showLowBalanceWarning(int remainingMinutes) async {
@@ -323,17 +263,22 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     }
   }
 
-  void _handleInsufficientBalance() {
-    if (mounted) {
-      showAmToast(context, 'Balance too low. The chat will end shortly.', tone: AmTone.danger, duration: const Duration(seconds: 3));
-      
-      // End chat after a short delay
-      Future.delayed(const Duration(seconds: 3), () {
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
-      });
-    }
+  void _handleInsufficientBalance([String message = 'Balance too low. The chat will end shortly.']) {
+    if (!mounted || _endedHandled) return;
+    showAmToast(context, message, tone: AmTone.danger, duration: const Duration(seconds: 3));
+    // dispose() ends the chat on the server (billing has stopped, so it can't be skipped any more)
+    Future.delayed(const Duration(seconds: 3), () {
+      if (mounted) _closeThisScreen();
+    });
+  }
+
+  /// Close this chat even when the wallet, an image or a sheet is open on top of it
+  /// (a plain pop() closed that instead and left the ended chat open).
+  void _closeThisScreen() {
+    final nav = Navigator.of(context);
+    final me = ModalRoute.of(context);
+    nav.popUntil((r) => r == me || r.isFirst);
+    if (me != null && me.isCurrent && nav.canPop()) nav.pop();
   }
 
   @override
@@ -341,9 +286,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     // Show billing info for customers (when billing active) or astrologers (when timer running)
     final showBillingInfo = _isAstrologer ? _astrologerTimer != null : _billingService.isSessionActive;
 
-    // A paid chat must not end by an accidental back swipe: ask first (End chat confirms and pops).
+    // A running chat must not end by an accidental back swipe (either side): ask first (End chat
+    // confirms and pops). A customer whose billing hasn't started may just leave (dispose ends it).
     return PopScope(
-      canPop: _isAstrologer || !_billingService.isSessionActive,
+      canPop: _endedHandled || (!_isAstrologer && !_billingService.isSessionActive),
       onPopInvokedWithResult: (didPop, _) { if (!didPop) _endChat(); },
       child: Scaffold(
       backgroundColor: B.bg,
@@ -373,9 +319,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         : widget.chatSession.astrologer.isOnline;
     final status = _otherUserTyping ? 'typing…' : (isOtherPersonOnline ? 'Online' : 'Offline');
     final statusColor = _otherUserTyping || isOtherPersonOnline ? B.success : B.mute;
-    // Running time and cost stay visible in the header
+    // Running time (and, for the customer, cost) stay visible in the header. The astrologer's share
+    // depends on their commission, which the app doesn't know: no amount for them.
     final badge = _isAstrologer
-        ? '${_formatElapsedTime()} · ₹${_calculateEarnings().toStringAsFixed(0)}'
+        ? formatDuration(_elapsedTime)
         : '${_billingService.getFormattedElapsedTime()} · ${_billingService.getFormattedTotalBilled()}';
 
     return AppBar(
@@ -447,16 +394,12 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildFallbackAvatar(String name) {
-    final initials = name.isNotEmpty
-        ? name.split(' ').map((n) => n.isNotEmpty ? n[0] : '').take(2).join().toUpperCase()
-        : 'U';
-
     return Container(
       width: 38,
       height: 38,
       decoration: const BoxDecoration(color: B.yellow100, shape: BoxShape.circle),
       child: Center(
-        child: Text(initials, style: const TextStyle(fontSize: 13, color: B.warnInk, fontWeight: FontWeight.w700)),
+        child: Text(initialsOf(name), style: const TextStyle(fontSize: 13, color: B.warnInk, fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -468,7 +411,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.all(Dimensions.paddingMd),
+      padding: const EdgeInsets.all(16),
       itemCount: _messages.length,
       itemBuilder: (context, index) {
         final message = _messages[index];
@@ -492,31 +435,21 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       child: AmEmpty(
         icon: Icons.chat_bubble_outline,
         title: 'Start the conversation',
-        text: 'Send a message to ${widget.chatSession.astrologer.displayName}',
+        text: 'Send a message to ${_isAstrologer ? widget.chatSession.user.name : widget.chatSession.astrologer.displayName}',
       ),
     );
   }
 
   Widget _buildDateSeparator(DateTime date) {
     final now = DateTime.now();
-    final isToday = date.day == now.day && 
-        date.month == now.month && 
-        date.year == now.year;
-    final isYesterday = date.day == now.day - 1 && 
-        date.month == now.month && 
-        date.year == now.year;
-    
-    String dateText;
-    if (isToday) {
-      dateText = 'Today';
-    } else if (isYesterday) {
-      dateText = 'Yesterday';
-    } else {
-      dateText = '${date.day}/${date.month}/${date.year}';
-    }
+    final dateText = DateUtils.isSameDay(date, now)
+        ? 'Today'
+        : DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))
+            ? 'Yesterday'
+            : '${date.day}/${date.month}/${date.year}';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: Dimensions.spacingLg),
+      margin: const EdgeInsets.symmetric(vertical: 24),
       child: Row(
         children: [
           Expanded(child: Divider(color: B.line)),
@@ -652,7 +585,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => Scaffold(
-          backgroundColor: Colors.black,
+          backgroundColor: B.night,
           appBar: AppBar(
             backgroundColor: Colors.transparent,
             elevation: 0,
@@ -838,7 +771,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     showModalBottomSheet(
       context: context,
       builder: (context) => Container(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
+        padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -893,9 +826,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         await _uploadAndSendImage(File(image.path));
       }
     } catch (e) {
-      debugPrint('❌ Error picking image: $e');
+      debugPrint('Error picking image: $e');
       if (mounted) {
-        showAmToast(context, 'Failed to pick image: $e', tone: AmTone.danger);
+        showAmToast(context, 'Could not open the photo. Please try again.', tone: AmTone.danger);
       }
     }
   }
@@ -904,8 +837,6 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     setState(() => _isUploadingAttachment = true);
 
     try {
-      debugPrint('📎 Uploading image: ${imageFile.path}');
-
       // Upload image via API
       final chatApiService = getIt<ChatApiService>();
       final result = await chatApiService.uploadAttachment(
@@ -915,8 +846,6 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
       if (result['success']) {
         final imageUrl = result['image_url'] as String;
-        debugPrint('✅ Image uploaded: $imageUrl');
-
         // Send the image message via socket to notify other party
         await _chatService.sendImageMessage(widget.chatSession.id, imageUrl);
 
@@ -927,9 +856,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         throw Exception(result['error'] ?? 'Failed to upload image');
       }
     } catch (e) {
-      debugPrint('❌ Error uploading image: $e');
+      debugPrint('Error uploading image: $e');
       if (mounted) {
-        showAmToast(context, 'Failed to upload image: $e', tone: AmTone.danger);
+        showAmToast(context, 'Could not send the photo. Check your connection and try again.', tone: AmTone.danger);
       }
     } finally {
       if (mounted) {
@@ -941,15 +870,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   bool _shouldShowDateSeparator(int index) {
     if (index == 0) return true;
     
-    final currentMessage = _messages[index];
-    final previousMessage = _messages[index - 1];
-    
-    final currentDate = currentMessage.timestamp;
-    final previousDate = previousMessage.timestamp;
-    
-    return currentDate.day != previousDate.day ||
-           currentDate.month != previousDate.month ||
-           currentDate.year != previousDate.year;
+    return !DateUtils.isSameDay(_messages[index].timestamp, _messages[index - 1].timestamp);
   }
 
   void _onMessageChanged(String text) {
@@ -960,12 +881,21 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     }
   }
 
-  void _sendMessage() {
+  Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
-    _chatService.sendMessage(widget.chatSession.id, text);
     _messageController.clear();
+    try {
+      await _chatService.sendMessage(widget.chatSession.id, text);
+    } catch (e) {
+      // Offline: give the text back instead of losing it silently
+      if (!mounted) return;
+      if (_messageController.text.isEmpty) _messageController.text = text;
+      showAmToast(context, 'Message not sent. Check your connection and try again.', tone: AmTone.danger);
+      return;
+    }
+    if (!mounted) return;
     _isTyping = false;
     _chatService.sendTyping(widget.chatSession.id, false);
     
@@ -986,7 +916,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     showModalBottomSheet(
       context: context,
       builder: (context) => Container(
-        padding: const EdgeInsets.all(Dimensions.paddingLg),
+        padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1043,23 +973,17 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     }
 
     try {
-      // Stop billing
-      await _billingService.stopBilling();
-      // Stop astrologer timer if running
-      _astrologerTimer?.cancel();
-      // End chat session via socket and wait for it
+      // End on the server first: stopping billing first and then failing (offline) left the chat
+      // running for free
       await _chatService.endChatSession(widget.chatSession.id);
-
-      debugPrint('✅ Chat session ended successfully');
-
-      // Navigate back
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
+      await _billingService.stopBilling();
+      _astrologerTimer?.cancel();
+      if (mounted) _closeThisScreen();
     } catch (e) {
-      debugPrint('❌ Error ending chat: $e');
+      debugPrint('Error ending chat: $e');
+      _endedHandled = false;
       if (mounted) {
-        showAmToast(context, 'Could not end chat: $e', tone: AmTone.danger);
+        showAmToast(context, 'Could not end the chat. Check your connection and try again.', tone: AmTone.danger);
       }
     }
   }
@@ -1074,7 +998,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       'other': 'Something else',
     };
     String reason = 'abusive';
-    final details = TextEditingController();
+    final details = _reportDetails..clear();
     final send = await showAmSheet<bool>(
       context,
       title: 'Report this chat',
@@ -1100,17 +1024,12 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         ]),
       ),
     );
+    final text = details.text.trim();
     if (send != true || !mounted) return;
     try {
-      final res = await http.post(
-        Uri.parse('${await Config.baseUrl}/chat/${widget.chatSession.id}/report'),
-        headers: {'Authorization': 'Bearer ${getIt<AuthService>().authToken}', 'Content-Type': 'application/json'},
-        body: json.encode({'reason': reason, 'details': details.text.trim()}),
-      ).timeout(const Duration(seconds: 15));
-      final body = json.decode(res.body);
+      final message = await getIt<ChatApiService>().reportChat(widget.chatSession.id, reason: reason, details: text);
       if (!mounted) return;
-      final ok = res.statusCode == 200;
-      showAmToast(context, ok ? (body['message'] ?? 'Report sent') : (body['message'] ?? 'Could not send the report'), tone: ok ? AmTone.success : AmTone.danger);
+      showAmToast(context, message ?? 'Report sent', tone: AmTone.success);
     } catch (_) {
       if (!mounted) return;
       showAmToast(context, 'Could not send the report. Check your connection and try again.', tone: AmTone.danger);

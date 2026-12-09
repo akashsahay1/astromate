@@ -9,9 +9,10 @@ import '../../common/design/brand.dart';
 import '../../common/widgets/google_places_address_field.dart';
 import '../../common/utils/error_handler.dart';
 import '../../services/auth/auth_service.dart';
+import '../auth/auth_kit.dart';
+import '../../common/utils/format.dart' show absoluteUrl;
 import '../auth/phone_code.dart' show changeMobileNumber;
 import '../../services/service_locator.dart';
-import 'edit_birth_info.dart' show showBirthDateSheet, showBirthTimeSheet;
 
 /// Customer "Edit Profile" in the client design (Lovable profile "edit" sheet): one form for
 /// photo, name, gender and birth details. Mobile/email are shown read-only (they are login identities).
@@ -25,6 +26,11 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
   final _auth = getIt<AuthService>();
   final _name = TextEditingController();
   final _place = TextEditingController();
+  // Read-only / picker fields: one controller each (made in build they leaked on every setState)
+  final _email = TextEditingController();
+  final _phone = TextEditingController();
+  final _dobText = TextEditingController();
+  final _tobText = TextEditingController();
   String? _gender;
   DateTime? _dob;
   TimeOfDay? _tob;
@@ -38,18 +44,37 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
     _name.text = u?.name ?? '';
     _place.text = u?.placeOfBirth ?? '';
     _gender = (u?.gender ?? '').isEmpty ? null : u!.gender!.toLowerCase();
-    _dob = u?.dateOfBirth;
-    _tob = _parseTime(u?.timeOfBirth);
+    _setDob(u?.dateOfBirth);
+    _setTob(_parseTime(u?.timeOfBirth));
+    _showLogins();
   }
 
   @override
   void dispose() {
-    _name.dispose();
-    _place.dispose();
+    for (final c in [_name, _place, _email, _phone, _dobText, _tobText]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  /// Accepts "19:30" (signup) and "07:30 PM" (older edit screen).
+  void _showLogins() {
+    final u = _auth.currentUser;
+    _email.text = (u?.email ?? '').isEmpty ? '—' : u!.email!;
+    final phone = (u?.phone ?? '').replaceAll(RegExp(r'^\+?91(?=\d{10}$)'), '');
+    _phone.text = phone.isEmpty ? '—' : phone;
+  }
+
+  void _setDob(DateTime? d) {
+    _dob = d;
+    _dobText.text = d == null ? '' : DateFormat('d MMM yyyy').format(d);
+  }
+
+  void _setTob(TimeOfDay? t) {
+    _tob = t;
+    _tobText.text = t == null ? '' : DateFormat('h:mm a').format(DateTime(2000, 1, 1, t.hour, t.minute));
+  }
+
+  /// Accepts "19:30" (sign-up, this screen) and "07:30 PM" (saved by an older app version).
   static TimeOfDay? _parseTime(String? s) {
     if (s == null || s.trim().isEmpty) return null;
     final m = RegExp(r'^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?').firstMatch(s.trim());
@@ -63,19 +88,12 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final source = await showAmSheet<ImageSource>(
-      context,
-      title: 'Profile photo',
-      child: (c) => AmGroup(children: [
-        AmRow(icon: Icons.photo_camera_outlined, title: 'Take photo', onTap: () => Navigator.pop(c, ImageSource.camera)),
-        AmRow(icon: Icons.photo_library_outlined, title: 'Choose from gallery', onTap: () => Navigator.pop(c, ImageSource.gallery)),
-      ]),
-    );
+    final source = await pickImageSource(context, 'Profile photo');
     if (source == null) return;
     try {
       final img = await ImagePicker().pickImage(source: source, maxWidth: 2048, imageQuality: 90);
       final cropped = img == null ? null : await cropProfilePhoto(img.path); // square crop with zoom
-      if (cropped != null) setState(() => _photo = XFile(cropped));
+      if (cropped != null && mounted) setState(() => _photo = XFile(cropped));
     } catch (e) {
       if (mounted) _toast('Could not open the ${source == ImageSource.camera ? 'camera' : 'photo library'}');
     }
@@ -83,18 +101,19 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
 
   Future<void> _pickDate() async {
     final d = await showBirthDateSheet(context, initial: _dob);
-    if (d != null) setState(() => _dob = d);
+    if (d != null && mounted) setState(() => _setDob(d));
   }
 
   Future<void> _pickTime() async {
     final t = await showBirthTimeSheet(context, initial: _tob);
-    if (t != null) setState(() => _tob = t);
+    if (t != null && mounted) setState(() => _setTob(t));
   }
 
   void _toast(String m) => showAmToast(context, m);
 
   Future<void> _save() async {
-    if (_name.text.trim().length < 2) return _toast('Please enter your full name');
+    final nameError = nameProblem(_name.text);
+    if (nameError != null) return _toast(nameError);
     setState(() => _saving = true);
     try {
       await _auth.updateUserProfile(
@@ -103,7 +122,7 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
           if (_gender != null) 'gender': _gender,
           if (_dob != null) 'date_of_birth': _dob!.toIso8601String(),
           if (_tob != null) 'time_of_birth': '${_tob!.hour.toString().padLeft(2, '0')}:${_tob!.minute.toString().padLeft(2, '0')}',
-          if (_place.text.trim().isNotEmpty) 'place_of_birth': _place.text.trim(),
+          'place_of_birth': _place.text.trim(), // empty clears it
         },
         profileImagePath: _photo?.path,
       );
@@ -120,7 +139,7 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
 
   Future<void> _changePhone() async {
     if (await changeMobileNumber(context) && mounted) {
-      setState(() {}); // currentUser was refreshed with the new number
+      setState(_showLogins); // currentUser was refreshed with the new number
       showAmToast(context, 'Mobile number updated', tone: AmTone.success);
     }
   }
@@ -131,18 +150,10 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
     final current = u?.profilePicture;
     final ImageProvider? avatar = _photo != null
         ? FileImage(File(_photo!.path))
-        : (current != null && current.isNotEmpty ? NetworkImage(current) : null);
-    Widget field(String label, String v, {String? helper, Widget? prefix, Widget? labelAction}) => AmField(
+        : (current != null && current.isNotEmpty ? NetworkImage(absoluteUrl(current)) : null);
+    Widget picker(String label, TextEditingController c, VoidCallback onTap, IconData icon) => AmField(
           label: label,
-          controller: TextEditingController(text: v.isEmpty ? '—' : v),
-          locked: true,
-          helper: helper,
-          prefix: prefix,
-          labelAction: labelAction,
-        );
-    Widget picker(String label, String? text, VoidCallback onTap, IconData icon) => AmField(
-          label: label,
-          controller: TextEditingController(text: text ?? ''),
+          controller: c,
           hint: 'Select',
           readOnly: true,
           onTap: onTap,
@@ -175,7 +186,7 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
                     width: 30,
                     height: 30,
                     decoration: BoxDecoration(color: B.ink, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2)),
-                    child: const Icon(Icons.photo_camera_outlined, size: 15, color: Colors.white),
+                    child: const Icon(Icons.photo_camera_outlined, size: 15, color: B.surface),
                   ),
                 ),
               ]),
@@ -185,9 +196,12 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
         const SizedBox(height: 20),
         AmField(label: 'Full name', controller: _name, hint: 'Your name', textCapitalization: TextCapitalization.words),
         gap,
-        field('Email', u?.email ?? '', helper: 'Your login email. Contact support to change it.'),
+        AmField(label: 'Email', controller: _email, locked: true, helper: 'Your login email. Contact support to change it.'),
         gap,
-        field('Mobile number', (u?.phone ?? '').replaceAll(RegExp(r'^\+?91(?=\d{10}$)'), ''),
+        AmField(
+            label: 'Mobile number',
+            controller: _phone,
+            locked: true,
             prefix: const AmPrefixText('+91'),
             helper: 'Your login number. Changing it needs a code sent to the new number.',
             labelAction: TextButton(onPressed: _changePhone, child: Text((u?.phone ?? '').isEmpty ? 'Add' : 'Change'))),
@@ -198,15 +212,11 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
           onChanged: (v) => setState(() => _gender = v),
         ),
         const SizedBox(height: 20),
-        picker('Date of birth', _dob == null ? null : DateFormat('d MMM yyyy').format(_dob!), _pickDate, Icons.calendar_today_outlined),
+        picker('Date of birth', _dobText, _pickDate, Icons.calendar_today_outlined),
         gap,
-        picker('Time of birth', _tob?.format(context), _pickTime, Icons.schedule),
+        picker('Time of birth', _tobText, _pickTime, Icons.schedule),
         gap,
-        const Padding(
-          padding: EdgeInsets.only(left: 2, bottom: 6),
-          child: Text('Place of birth', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
-        ),
-        GooglePlacesAddressField(addressController: _place, label: '', hint: 'e.g. Ranchi, Jharkhand', restrictToCountry: false),
+        GooglePlacesAddressField(addressController: _place, label: 'Place of birth', hint: 'e.g. Ranchi, Jharkhand', restrictToCountry: false),
       ]),
     );
   }

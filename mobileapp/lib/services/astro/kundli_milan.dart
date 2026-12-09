@@ -137,16 +137,16 @@ Chart getChart(String dob, [String? tob]) {
 }
 
 class Person {
-  final String name, gender, dob, pob;
+  final String name, gender, dob;
   final String? tob;
-  const Person({required this.name, required this.gender, required this.dob, this.tob, required this.pob});
+  const Person({required this.name, required this.gender, required this.dob, this.tob});
 }
 
 class KootRow {
-  final String name, nameHi, desc, descEn;
+  final String name, descEn;
   final int max;
   final double pts;
-  const KootRow(this.name, this.nameHi, this.max, this.pts, this.desc, this.descEn);
+  const KootRow(this.name, this.max, this.pts, this.descEn);
 }
 
 class MatchResult {
@@ -156,46 +156,48 @@ class MatchResult {
   const MatchResult(this.rows, this.total, this.chartYou, this.chartPartner);
 }
 
+/// Classical Graha Maitri points by the pair of relations (2 friend, 1 neutral, 0 enemy), higher first.
+const _maitriPts = {'22': 5.0, '21': 4.0, '11': 3.0, '20': 1.0, '10': 0.5, '00': 0.0};
+
 MatchResult computeMatch(Person you, Person partner) {
   final cy = getChart(you.dob, you.tob);
   final cp = getChart(partner.dob, partner.tob);
   final rows = <KootRow>[];
 
+  // Varna is directional: the groom's varna should be >= the bride's. "You" is the groom unless you are the
+  // (only) female of the two.
+  final youAreBride = you.gender == 'Female' && partner.gender != 'Female';
+  final (groom, bride) = youAreBride ? (cp, cy) : (cy, cp);
   final varnaY = _rashiVarna[cy.rashiIndex], varnaP = _rashiVarna[cp.rashiIndex];
-  rows.add(KootRow('Varna', 'वर्ण', 1, _varnaRank[varnaY]! >= _varnaRank[varnaP]! ? 1 : 0,
-      'आध्यात्मिक अनुकूलता · $varnaY & $varnaP', 'Spiritual compatibility · $varnaY & $varnaP'));
+  rows.add(KootRow('Varna', 1, _varnaRank[_rashiVarna[groom.rashiIndex]]! >= _varnaRank[_rashiVarna[bride.rashiIndex]]! ? 1 : 0,
+      'Spiritual compatibility · $varnaY & $varnaP'));
 
-  rows.add(KootRow('Vashya', 'वश्य', 2, _vashyaScore(_rashiVashyaGroup[cy.rashiIndex], _rashiVashyaGroup[cp.rashiIndex]).toDouble(),
-      'आपसी आकर्षण और प्रभाव', 'Mutual attraction and influence'));
+  rows.add(KootRow('Vashya', 2, _vashyaScore(_rashiVashyaGroup[cy.rashiIndex], _rashiVashyaGroup[cp.rashiIndex]).toDouble(),
+      'Mutual attraction and influence'));
 
   double taraScore(int fromIdx, int toIdx) {
     final count = ((toIdx - fromIdx + 27) % 27) + 1;
     return const [2, 4, 6, 8, 9].contains(((count - 1) % 9) + 1) ? 1.5 : 0;
   }
 
-  rows.add(KootRow('Tara', 'तारा', 3, taraScore(cy.nakIndex, cp.nakIndex) + taraScore(cp.nakIndex, cy.nakIndex),
-      'स्वास्थ्य एवं कुशलता', 'Health and well-being'));
+  rows.add(KootRow('Tara', 3, taraScore(cy.nakIndex, cp.nakIndex) + taraScore(cp.nakIndex, cy.nakIndex), 'Health and well-being'));
 
   final yoniPts = cy.nak.yoni == cp.nak.yoni ? 4.0 : (_isYoniEnemy(cy.nak.yoni, cp.nak.yoni) ? 0.0 : 2.0);
-  rows.add(KootRow('Yoni', 'योनि', 4, yoniPts, 'शारीरिक अनुकूलता · ${cy.nak.yoni} & ${cp.nak.yoni}',
-      'Physical compatibility · ${cy.nak.yoni} & ${cp.nak.yoni}'));
+  rows.add(KootRow('Yoni', 4, yoniPts, 'Physical compatibility · ${cy.nak.yoni} & ${cp.nak.yoni}'));
 
-  // ponytail: JS Math.round and Dart round() agree here — values are always >= 0.
-  final maitriPts = (((_relationScore(cy.rashiLord, cp.rashiLord) + _relationScore(cp.rashiLord, cy.rashiLord)) / 4) * 5).round();
-  rows.add(KootRow('Graha Maitri', 'ग्रह मैत्री', 5, maitriPts.toDouble(), 'मानसिक अनुकूलता · ${cy.rashiLord} & ${cp.rashiLord}',
-      'Mental compatibility · ${cy.rashiLord} & ${cp.rashiLord}'));
+  final rel = [_relationScore(cy.rashiLord, cp.rashiLord), _relationScore(cp.rashiLord, cy.rashiLord)]..sort();
+  rows.add(KootRow('Graha Maitri', 5, _maitriPts['${rel[1]}${rel[0]}']!, 'Mental compatibility · ${cy.rashiLord} & ${cp.rashiLord}'));
 
   final ganas = [cy.nak.gana, cp.nak.gana]..sort();
   final ganaPts = cy.nak.gana == cp.nak.gana ? 6.0 : (ganas.join('-') == 'Deva-Manushya' ? 5.0 : 0.0);
-  rows.add(KootRow('Gana', 'गण', 6, ganaPts, 'स्वभाव · ${cy.nak.gana} & ${cp.nak.gana}', 'Temperament · ${cy.nak.gana} & ${cp.nak.gana}'));
+  rows.add(KootRow('Gana', 6, ganaPts, 'Temperament · ${cy.nak.gana} & ${cp.nak.gana}'));
 
   final d1 = ((cp.rashiIndex - cy.rashiIndex + 12) % 12) + 1;
   final d2 = ((cy.rashiIndex - cp.rashiIndex + 12) % 12) + 1;
   const bad = [2, 6, 8, 12];
-  rows.add(KootRow('Bhakoot', 'भकूट', 7, bad.contains(d1) || bad.contains(d2) ? 0 : 7, 'प्रेम, परिवार एवं समृद्धि', 'Love, family and prosperity'));
+  rows.add(KootRow('Bhakoot', 7, bad.contains(d1) || bad.contains(d2) ? 0 : 7, 'Love, family and prosperity'));
 
-  rows.add(KootRow('Nadi', 'नाड़ी', 8, cy.nak.nadi == cp.nak.nadi ? 0 : 8, 'वंश अनुकूलता · ${cy.nak.nadi} & ${cp.nak.nadi}',
-      'Progeny and genetic compatibility · ${cy.nak.nadi} & ${cp.nak.nadi}'));
+  rows.add(KootRow('Nadi', 8, cy.nak.nadi == cp.nak.nadi ? 0 : 8, 'Progeny and genetic compatibility · ${cy.nak.nadi} & ${cp.nak.nadi}'));
 
   final total = rows.fold<double>(0, (s, r) => s + r.pts);
   return MatchResult(rows, total, cy, cp);
@@ -204,16 +206,16 @@ MatchResult computeMatch(Person you, Person partner) {
 enum VerdictTone { good, avg, bad }
 
 class Verdict {
-  final String label, sub, labelEn, subEn;
+  final String labelEn, subEn;
   final VerdictTone tone;
-  const Verdict(this.label, this.sub, this.labelEn, this.subEn, this.tone);
+  const Verdict(this.labelEn, this.subEn, this.tone);
 }
 
 Verdict verdictFor(double total) {
-  if (total >= 28) return const Verdict('उत्तम मिलान', 'अधिकांश कूटों में मजबूत अनुकूलता दिख रही है।', 'Excellent match', 'Strong compatibility across most kootas.', VerdictTone.good);
-  if (total >= 20) return const Verdict('अच्छा मिलान', 'सामान्यतः शुभ मिलान, कुछ बिंदुओं पर चर्चा उपयुक्त रहेगी।', 'Good match', 'Generally auspicious; a few points are worth discussing.', VerdictTone.good);
-  if (total >= 14) return const Verdict('औसत मिलान', 'अनुकूल है, कमजोर पक्षों के लिए ज्योतिषी से परामर्श लें।', 'Average match', 'Compatible — consult an astrologer about the weaker areas.', VerdictTone.avg);
-  return const Verdict('विचार आवश्यक', 'अनुकूलता कम है — विस्तृत परामर्श की सलाह दी जाती है।', 'Needs careful thought', 'Compatibility is low — a detailed consultation is recommended.', VerdictTone.bad);
+  if (total >= 28) return const Verdict('Excellent match', 'Strong compatibility across most kootas.', VerdictTone.good);
+  if (total >= 20) return const Verdict('Good match', 'Generally auspicious; a few points are worth discussing.', VerdictTone.good);
+  if (total >= 14) return const Verdict('Average match', 'Compatible — consult an astrologer about the weaker areas.', VerdictTone.avg);
+  return const Verdict('Needs careful thought', 'Compatibility is low — a detailed consultation is recommended.', VerdictTone.bad);
 }
 
 /// "3:05 PM", "15:05", "15:05:00" → "15:05"; unparseable → null.

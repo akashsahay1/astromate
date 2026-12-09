@@ -1,15 +1,157 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../config/config.dart';
 
-/// Small pieces shared by the sign-in screens (welcome, phone code, email, expert sign-up, birth details).
+/// Small pieces shared by the sign-in screens and the profile editors.
+
+/// The sentence AuthService put in its `Exception(...)`; anything else (plugin, Dio, Firebase) shows [fallback], never raw text.
+String errorText(Object e, [String fallback = 'Something went wrong. Please try again.']) {
+  final s = e.toString();
+  return s.startsWith('Exception: ') ? s.substring(11) : fallback;
+}
+
+/// Full name: required, at least 2 characters.
+String? nameProblem(String? v) {
+  final n = (v ?? '').trim();
+  return n.isEmpty ? 'Please enter your name' : n.length < 2 ? 'Name must be at least 2 characters' : null;
+}
+
+/// Indian mobile number typed after the +91 prefix. Empty passes unless [required].
+String? phoneProblem(String? v, {bool required = true}) {
+  final d = (v ?? '').trim();
+  if (d.isEmpty) return required ? 'Please enter your mobile number' : null;
+  return d.length == 10 ? null : 'Mobile number must be 10 digits';
+}
+
+/// Camera or gallery sheet; null when dismissed.
+Future<ImageSource?> pickImageSource(BuildContext context, String title) => showAmSheet<ImageSource>(
+      context,
+      title: title,
+      child: (c) => AmGroup(children: [
+        AmRow(icon: Icons.photo_camera_outlined, title: 'Take a photo', onTap: () => Navigator.pop(c, ImageSource.camera)),
+        AmRow(icon: Icons.photo_library_outlined, title: 'Choose from gallery', onTap: () => Navigator.pop(c, ImageSource.gallery)),
+      ]),
+    );
+
+/// Mail to support; shows the address when there is no mail app.
+Future<void> emailSupport(BuildContext context) async {
+  final uri = Uri(scheme: 'mailto', path: Config.supportEmail, query: 'subject=Account Update Request');
+  final opened = await launchUrl(uri).catchError((_) => false);
+  if (!opened && context.mounted) showAmToast(context, 'Email: ${Config.supportEmail}');
+}
+
+/// Small-caps section label, same look as AmGroup's header.
+Widget overline(String text) => Padding(
+      padding: const EdgeInsets.only(left: 2, top: 20, bottom: 8),
+      child: Text(text.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+    );
+
+/// Bottom-sheet date wheel for a date of birth. Returns null when dismissed.
+Future<DateTime?> showBirthDateSheet(BuildContext context, {DateTime? initial}) {
+  final last = DateTime.now();
+  var picked = initial ?? DateTime(last.year - 25, last.month, last.day);
+  if (picked.isAfter(last)) picked = last;
+  return showAmSheet<DateTime>(
+    context,
+    title: 'Date of birth',
+    child: (ctx) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: 200,
+        child: CupertinoDatePicker(
+          mode: CupertinoDatePickerMode.date,
+          initialDateTime: picked,
+          minimumDate: DateTime(1900),
+          maximumDate: last,
+          onDateTimeChanged: (d) => picked = d,
+        ),
+      ),
+      const SizedBox(height: 12),
+      AmButton('Done', kind: AmButtonKind.dark, onPressed: () => Navigator.pop(ctx, DateTime(picked.year, picked.month, picked.day))),
+    ]),
+  );
+}
+
+/// Bottom-sheet time wheel (12-hour, AM/PM). Returns null when dismissed.
+Future<TimeOfDay?> showBirthTimeSheet(BuildContext context, {TimeOfDay? initial}) {
+  final i = initial ?? const TimeOfDay(hour: 12, minute: 0);
+  var picked = DateTime(2000, 1, 1, i.hour, i.minute);
+  return showAmSheet<TimeOfDay>(
+    context,
+    title: 'Time of birth',
+    child: (ctx) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: 200,
+        child: CupertinoDatePicker(
+          mode: CupertinoDatePickerMode.time,
+          use24hFormat: false,
+          initialDateTime: picked,
+          onDateTimeChanged: (d) => picked = d,
+        ),
+      ),
+      const SizedBox(height: 12),
+      AmButton('Done', kind: AmButtonKind.dark, onPressed: () => Navigator.pop(ctx, TimeOfDay(hour: picked.hour, minute: picked.minute))),
+    ]),
+  );
+}
+
+/// Six code boxes driven by one hidden field, so SMS/email autofill and paste fill the whole code.
+/// The parent rebuilds on [onChanged] (the boxes read [controller]).
+class OtpBoxes extends StatelessWidget {
+  static const length = 6; // Firebase SMS code and the server's email code (lib/otp.ts OTP_LENGTH)
+  final TextEditingController controller;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+  const OtpBoxes({super.key, required this.controller, required this.onChanged, this.enabled = true});
+
+  @override
+  Widget build(BuildContext context) {
+    final code = controller.text;
+    return Stack(alignment: Alignment.center, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        for (var i = 0; i < length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Container(
+            width: 46,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: i == code.length ? B.surface : B.fill,
+              borderRadius: BorderRadius.circular(12),
+              border: i == code.length ? Border.all(color: B.ink, width: 1.5) : null,
+            ),
+            child: Text(i < code.length ? code[i] : '', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: B.ink)),
+          ),
+        ],
+      ]),
+      Positioned.fill(
+        child: Opacity(
+          opacity: 0,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            showCursor: false,
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(length)],
+            decoration: const InputDecoration(border: InputBorder.none, counterText: ''),
+            onChanged: onChanged,
+          ),
+        ),
+      ),
+    ]);
+  }
+}
 
 /// Plain app bar: back arrow only, on the page background.
 PreferredSizeWidget authAppBar() => AppBar(

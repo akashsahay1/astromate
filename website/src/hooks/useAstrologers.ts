@@ -20,13 +20,14 @@ export type Astrologer = {
   callPrice: number;
   rating: number;
   available: boolean;
+  busy: boolean;
   image: string;
   about: string;
 };
 
 type ApiAstrologer = {
   id: string; full_name: string; skills?: string[]; languages?: string[]; experience_years?: number;
-  total_consultations?: number; chat_rate: number; call_rate: number; rating?: number; is_online?: boolean;
+  total_consultations?: number; chat_rate: number; call_rate: number; rating?: number; is_online?: boolean; status?: string;
   profile_image?: string | null; bio?: string;
 };
 
@@ -34,7 +35,8 @@ export function useAstrologers() {
   const { lang } = useLang();
   return useQuery({
     queryKey: ["astrologers"],
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchInterval: 15_000, // keeps Available / Busy current while the page is open
     queryFn: async (): Promise<Astrologer[]> => {
       const r = await fetch(`${API}/astrologers/available?featured=false&limit=50`);
       if (!r.ok) throw new Error(`astrologers ${r.status}`);
@@ -50,6 +52,7 @@ export function useAstrologers() {
         callPrice: a.call_rate,
         rating: a.rating ?? 0,
         available: !!a.is_online,
+        busy: a.status === "busy", // on a call or chat right now
         image: a.profile_image || "/placeholder.svg",
         about: a.bio ?? "",
       }));

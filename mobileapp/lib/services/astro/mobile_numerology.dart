@@ -1,34 +1,7 @@
 // Mobile numerology report — ported from website/src/components/NumerologyCalculator.tsx
 // and website/src/data/numerologyCombos.ts (English strings only). Same maths, quirks included.
 
-const _chaldean = {
-  'A': 1,
-  'I': 1,
-  'J': 1,
-  'Q': 1,
-  'Y': 1,
-  'B': 2,
-  'K': 2,
-  'R': 2,
-  'C': 3,
-  'G': 3,
-  'L': 3,
-  'S': 3,
-  'D': 4,
-  'M': 4,
-  'T': 4,
-  'E': 5,
-  'H': 5,
-  'N': 5,
-  'X': 5,
-  'U': 6,
-  'V': 6,
-  'W': 6,
-  'O': 7,
-  'Z': 7,
-  'F': 8,
-  'P': 8,
-};
+import 'numerology.dart' show chaldean, reduceNumber;
 
 /// number -> (friends, enemies). Numbers missing here (0, master 11) have neither, as on the website.
 const Map<int, (List<int>, List<int>)> friendshipChart = {
@@ -47,24 +20,10 @@ List<int> enemiesOf(int n) => friendshipChart[n]?.$2 ?? const [];
 
 const planetNames = ['Zero', 'Sun', 'Moon', 'Jupiter', 'Rahu', 'Mercury', 'Venus', 'Ketu', 'Saturn', 'Mars'];
 
-int _digitSum(String s) => s.split('').fold(0, (a, d) => a + (int.tryParse(d) ?? 0));
-
-/// Website `calculateNumerology`: digit sum, reduced to one digit; keeps 11/22/33 unless [force].
-int reduceNumber(String digits, {bool force = false}) {
-  var sum = _digitSum(digits);
-  while (sum > 9 && (force || (sum != 11 && sum != 22 && sum != 33))) {
-    sum = _digitSum('$sum');
-  }
-  return sum;
-}
-
 /// Website `calculateNameNumber`: Chaldean letter values, always reduced to one digit (0 if no A-Z letters).
 int nameNumber(String name) {
-  var sum = name.toUpperCase().replaceAll(RegExp('[^A-Z]'), '').split('').fold(0, (a, c) => a + (_chaldean[c] ?? 0));
-  while (sum > 9) {
-    sum = _digitSum('$sum');
-  }
-  return sum;
+  final sum = name.toUpperCase().replaceAll(RegExp('[^A-Z]'), '').split('').fold(0, (a, c) => a + (chaldean[c] ?? 0));
+  return reduceNumber('$sum', force: true);
 }
 
 class MobileReport {

@@ -21,14 +21,15 @@ class Transaction {
 
   factory Transaction.fromJson(Map<String, dynamic> json) {
     return Transaction(
-      id: json['id'],
-      type: _parseTransactionType(json['type']),
-      amount: (json['amount']).toDouble(),
-      description: json['description'],
-      createdAt: DateTime.parse(json['created_at']),
+      // Lenient: a row without a description or date must not break the whole wallet list
+      id: '${json['id'] ?? ''}',
+      type: _parseTransactionType('${json['type'] ?? ''}'),
+      amount: num.tryParse('${json['amount'] ?? 0}')?.toDouble() ?? 0,
+      description: '${json['description'] ?? ''}',
+      createdAt: DateTime.tryParse('${json['created_at'] ?? ''}')?.toLocal() ?? DateTime.now(),
       paymentId: json['payment_id'],
       paymentMethod: json['payment_method'],
-      status: _parseTransactionStatus(json['status']),
+      status: _parseTransactionStatus('${json['status'] ?? ''}'),
     );
   }
 

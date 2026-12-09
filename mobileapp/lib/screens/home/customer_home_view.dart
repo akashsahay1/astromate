@@ -5,14 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/astro_design.dart';
 import '../../common/design/brand.dart';
+import '../../common/design/expert_list_widgets.dart' show LiveStatus, statusDot;
 import '../../models/astrologer.dart';
 import '../../models/booking.dart';
 import '../../models/enums.dart' show VerificationStatus;
 import '../../models/product.dart';
 import '../../models/site_content.dart';
 import '../../services/service_locator.dart';
-import '../bookings/puja_services.dart' show PujaDetailScreen, rupees;
+import '../bookings/puja_services.dart' show PujaDetailScreen;
 import 'articles.dart';
+import '../../common/utils/format.dart';
 
 /// Customer home (approved design 2026-11-28): one admin banner image with glass chips on top,
 /// then a sheet holding the original card grid and the content sections.
@@ -22,11 +24,13 @@ class CustomerHomeView extends StatefulWidget {
   final String? userImage;
   final double walletBalance;
   final List<Astrologer> astrologers;
-  final List<Product> products;
-
-  /// Site content sections; null while loading, empty (also on error) hides the section.
+  /// Home lists: null while loading (or after a failed load, see [loadFailed]); a real empty list hides the section.
+  final List<Product>? products;
   final List<PujaService>? plans, pujas, mantras;
   final List<BlogPost>? blogs;
+
+  /// A home list failed to load: unloaded sections show Retry instead of a spinner.
+  final bool loadFailed;
   final bool loadingAstrologers;
   final int cartCount;
   final Future<void> Function() onRefresh;
@@ -59,7 +63,8 @@ class CustomerHomeView extends StatefulWidget {
     this.userImage,
     required this.walletBalance,
     required this.astrologers,
-    required this.products,
+    this.products,
+    this.loadFailed = false,
     this.plans,
     this.pujas,
     this.mantras,
@@ -93,6 +98,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   // ponytail: in-memory only; the banner is cheap to refetch on every open
   static Map<String, dynamic>? _banner;
   static bool _bannerFetched = false; // spinner until the first answer (later refetches keep the current banner)
+  int _bannerReq = 0; // only the latest fetch may set the banner (they can finish out of order)
 
   CustomerHomeView get w => widget;
 
@@ -111,16 +117,17 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
 
   /// GET /app/home-banner (shared Dio adds the base URL and Bearer token). null / error / timeout → fallback asset.
   Future<void> _loadBanner() async {
+    final req = ++_bannerReq;
     try {
       final r = await getIt<Dio>().get('/app/home-banner').timeout(const Duration(seconds: 10));
       final d = r.data;
       if (d is! Map || d['success'] != true) throw Exception('bad response');
       final b = (d['data'] as Map?)?['banner'];
       final next = b is Map && (b['image_url'] as String?)?.isNotEmpty == true ? Map<String, dynamic>.from(b) : null;
-      if (mounted) setState(() => _banner = next);
+      if (mounted && req == _bannerReq) setState(() => _banner = next);
     } catch (_) {
       // Error / timeout → bundled fallback banner
-      if (mounted) setState(() => _banner = null);
+      if (mounted && req == _bannerReq) setState(() => _banner = null);
     } finally {
       _bannerFetched = true;
     }
@@ -196,11 +203,11 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       ('Price Plan', _startsAt(w.plans), 'To Get Personal\nGuidance', 'price-plan', () => w.onPuja('consultation')),
                     ),
                     ..._serviceSection(context, 'Ved mantra jaap', w.mantras, 'ved-mantra-jaap', () => w.onPuja('mantra')),
-                    if (w.products.isNotEmpty) ...[
+                    if (w.products?.isEmpty != true) ...[
                       const SizedBox(height: 28),
                       _sect('Suggested for you', w.onStore),
                       const SizedBox(height: 12),
-                      _productGrid(context),
+                      w.products == null ? _loadingGrid('products') : _productGrid(context),
                     ],
                     ..._blogSection(context),
                     const SizedBox(height: 28),
@@ -421,12 +428,6 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
 
   // ───────────── Card grid (Arvind ji's layout) ─────────────
 
-  BoxDecoration _card() => BoxDecoration(
-    color: B.surface,
-    borderRadius: BorderRadius.circular(B.rCard - 4),
-    boxShadow: B.sh1,
-  );
-
   Widget _servicesGrid(Astrologer? featured) {
     final luckyMobile = _serviceTile('Lucky Mobile Number', 'explore more', 'lucky-number-phone', () => w.onTool('mobile'));
     final horoscope = _serviceTile('Horoscope', 'explore more', 'horoscope-wheel', w.onHoroscope);
@@ -476,28 +477,28 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
 
   Widget _featuredCard(Astrologer a) {
     // Whole card opens the profile; the Call button handles its own tap
-    return GestureDetector(
+    return LiveStatus(a, (st) => GestureDetector(
       onTap: () => w.onOpenAstrologer(a),
       child: Container(
         clipBehavior: Clip.antiAlias,
-        decoration: _card(),
+        decoration: B.card(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Stack(children: [
               _photo(a, height: 152),
-              // Green "Online" label only when they are actually online
-              if (a.isOnline)
+              // Green "Online" / amber "Busy" label, none when offline
+              if (statusDot(st) != null)
                 Positioned(
                   left: 8,
                   top: 8,
                   child: Container(
                     padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
-                    decoration: BoxDecoration(color: B.success, borderRadius: BorderRadius.circular(99), boxShadow: B.sh1),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.circle, size: 8, color: Colors.white),
-                      SizedBox(width: 4),
-                      Text('Online', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+                    decoration: BoxDecoration(color: statusDot(st), borderRadius: BorderRadius.circular(99), boxShadow: B.sh1),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.circle, size: 8, color: Colors.white),
+                      const SizedBox(width: 4),
+                      Text(st == 'busy' ? 'Busy' : 'Online', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
                     ]),
                   ),
                 ),
@@ -514,17 +515,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                         Expanded(child: _nameTick(a, 16)),
                         const SizedBox(width: 4),
                         // rating and experience, right of the username
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Row(mainAxisSize: MainAxisSize.min, children: [
-                              const Icon(Icons.star_rounded, size: 13, color: B.yellow600),
-                              Text(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New',
-                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: B.ink)),
-                            ]),
-                            Text('${a.experienceYears} yrs', style: const TextStyle(fontSize: 10.5, color: B.mute)),
-                          ],
-                        ),
+                        _ratingExp(a, 13),
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -541,7 +532,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                     _rate(a.callRate, 18),
                     const Spacer(),
                     const SizedBox(height: 10),
-                    AmButton('Call', small: true, icon: const Icon(Icons.call_outlined), onPressed: () => w.onCall(a)),
+                    _callOrBusy(a, st),
                   ],
                 ),
               ),
@@ -549,8 +540,13 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
           ],
         ),
       ),
-    );
+    ));
   }
+
+  /// Call button, or a disabled "Busy" in its place while they are on a call or chat (no way to reach them)
+  Widget _callOrBusy(Astrologer a, String status) => status == 'busy'
+      ? const AmButton('Busy', small: true, icon: Icon(Icons.schedule))
+      : AmButton('Call', small: true, icon: const Icon(Icons.call_outlined), onPressed: () => w.onCall(a));
 
   /// Free Kundli: title on top, large chart, red button (the bigger card in the right column).
   Widget _kundliCard() {
@@ -558,7 +554,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       onTap: () => w.onTool('kundli'),
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-        decoration: _card(),
+        decoration: B.card(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -567,19 +563,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             const SizedBox(height: 6),
             const DesignImage('kundli-chart', height: 124), // tight-cropped chart fills the card width
             const SizedBox(height: 10),
-            SizedBox(
-              height: 40,
-              child: TextButton(
-                onPressed: () => w.onTool('kundli'),
-                style: TextButton.styleFrom(
-                  backgroundColor: B.red,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  textStyle: const TextStyle(fontFamily: B.font, fontWeight: FontWeight.w600, fontSize: 13.5),
-                ),
-                child: const Text('Get now'),
-              ),
-            ),
+            AmButton('Get now', small: true, onPressed: () => w.onTool('kundli')),
           ],
         ),
       ),
@@ -598,7 +582,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
           constraints: const BoxConstraints(minHeight: 96),
           clipBehavior: Clip.antiAlias,
           padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-          decoration: _card(),
+          decoration: B.card(),
           child: Row(
             children: [
               Expanded(
@@ -658,9 +642,12 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     final featured = _featured;
     final list = w.astrologers.where((a) => a != featured).take(4).toList();
     if (list.isEmpty) {
+      if (w.loadFailed && w.astrologers.isEmpty) return _failed('astrologers');
+      // the only one is already in the featured card
+      if (featured != null) return const SizedBox.shrink();
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 16),
-        child: Text('No astrologers online right now', style: TextStyle(color: B.mute)),
+        child: Text('No astrologers available', style: TextStyle(color: B.mute)),
       );
     }
     return GridView.builder(
@@ -679,40 +666,40 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   }
 
   Widget _astrologerCard(Astrologer a) {
-    return GestureDetector(
+    return LiveStatus(a, (st) => GestureDetector(
       onTap: () => w.onOpenAstrologer(a),
       child: Container(
         padding: const EdgeInsets.all(12),
-        decoration: _card(),
+        decoration: B.card(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
-                  child: ClipOval(child: _photo(a, height: 56, width: 56)),
-                ),
-                const Spacer(),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.star_rounded, size: 16, color: B.yellow600),
-                        Text(
-                          a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New',
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                Stack(children: [
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
+                    child: ClipOval(child: _photo(a, height: 56, width: 56)),
+                  ),
+                  // green dot online, amber busy, like the featured card's label
+                  if (statusDot(st) != null)
+                    Positioned(
+                      right: 2,
+                      bottom: 2,
+                      child: Semantics(
+                        label: st == 'busy' ? 'Busy' : 'Online',
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(color: statusDot(st), shape: BoxShape.circle, border: Border.all(color: B.surface, width: 2)),
                         ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    AmBadge('${a.experienceYears}+ yrs', tone: AmTone.warn),
-                  ],
-                ),
+                ]),
+                const Spacer(),
+                _ratingExp(a, 16),
               ],
             ),
             const SizedBox(height: 8),
@@ -731,12 +718,26 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             // spare height goes above the button, so Call buttons still line up across the row
             const Spacer(),
             const SizedBox(height: 8),
-            AmButton('Call', small: true, icon: const Icon(Icons.call_outlined), onPressed: () => w.onCall(a)),
+            _callOrBusy(a, st),
           ],
         ),
       ),
-    );
+    ));
   }
+
+  /// Star rating (or "New") over an "N+ yrs" badge, right-aligned; [star] is the icon size.
+  Widget _ratingExp(Astrologer a, double star) => Column(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.star_rounded, size: star, color: B.yellow600),
+        Text(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New',
+            style: TextStyle(fontSize: star * 0.8, fontWeight: FontWeight.w700, color: B.ink)),
+      ]),
+      const SizedBox(height: 4),
+      AmBadge('${a.experienceYears}+ yrs', tone: AmTone.warn),
+    ],
+  );
 
   /// One specialty on one line: "Tarot Reading & More" when there are several.
   String _specialty(Astrologer a) => a.skills.isEmpty ? '' : (a.skills.length > 1 ? '${a.skills.first} & More' : a.skills.first);
@@ -785,7 +786,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       color: B.yellow50,
       alignment: Alignment.center,
       child: Text(
-        a.displayName.isNotEmpty ? a.displayName[0] : '?',
+        a.displayName.isNotEmpty ? a.displayName[0].toUpperCase() : '?',
         style: TextStyle(fontSize: height / 3, fontWeight: FontWeight.w800, color: B.warnInk),
       ),
     );
@@ -834,7 +835,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             onTap: tap,
             child: Container(
               padding: const EdgeInsets.all(10),
-              decoration: _card(),
+              decoration: B.card(),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -891,12 +892,22 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     ),
   );
 
-  Widget _loadingGrid() => const SizedBox(
-    height: 120,
-    child: Center(child: CircularProgressIndicator(color: B.red)),
+  /// Spinner while a list loads; Retry once a load has failed.
+  Widget _loadingGrid(String what) => w.loadFailed
+      ? _failed(what)
+      : const SizedBox(
+          height: 120,
+          child: Center(child: CircularProgressIndicator(color: B.red)),
+        );
+
+  Widget _failed(String what) => AmEmpty(
+    icon: Icons.cloud_off_outlined,
+    title: "Couldn't load $what",
+    text: 'Check your connection and try again.',
+    action: AmButton('Retry', kind: AmButtonKind.outline, small: true, expand: false, onPressed: _refresh),
   );
 
-  /// Price plans / Puja services / Ved mantra jaap: up to six "Just ₹X" tiles; hidden when the list is empty.
+  /// Price plans / Puja services / Ved mantra jaap: up to six "Just ₹X" tiles; hidden when the list is really empty.
   List<Widget> _serviceSection(
     BuildContext context,
     String title,
@@ -910,7 +921,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       _sect(title, onSeeAll),
       const SizedBox(height: 10),
       if (list == null)
-        _loadingGrid()
+        _loadingGrid(title.toLowerCase())
       else
         AstroTileGrid(
           children: [
@@ -937,7 +948,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       _sect('Blogs & articles', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlogListScreen()))),
       const SizedBox(height: 10),
       if (list == null)
-        _loadingGrid()
+        _loadingGrid('articles')
       else
         AstroTileGrid(
           children: [
@@ -966,7 +977,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
           // min, not fixed: a wrapped title + badge can grow the card at large text sizes
           constraints: BoxConstraints(minHeight: 150 * _scale(context)),
           clipBehavior: Clip.antiAlias,
-          decoration: _card(),
+          decoration: B.card(),
           child: Stack(
             children: [
               Positioned(
@@ -1007,7 +1018,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   }
 
   Widget _productGrid(BuildContext context) {
-    final list = w.products.take(6).toList();
+    final list = w.products!.take(6).toList();
     return GridView.builder(
       shrinkWrap: true,
       padding: EdgeInsets.zero,
@@ -1061,7 +1072,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     ];
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: _card(),
+      decoration: B.card(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

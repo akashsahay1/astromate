@@ -167,14 +167,11 @@ const _fixedFests = {
   '1-15': 'Pongal',
   '1-26': 'Republic Day',
   '2-14': "Valentine's Day",
-  '3-25': 'Holi (approx)',
   '4-14': 'Baisakhi',
   '5-1': 'Labour Day',
   '6-21': 'Yoga Day',
   '8-15': 'Independence Day',
   '10-2': 'Gandhi Jayanti',
-  '10-24': 'Dussehra (approx)',
-  '10-31': 'Diwali (approx)',
   '11-14': "Children's Day",
   '12-25': 'Christmas',
 };
@@ -243,7 +240,8 @@ Panchang getPanchang(int year, int month, int day) {
   final nNum = (na / nPer * 27).floor();
   final yNum = ((jd - 2451545.0) % 27).floor() % 27;
   final kNum = (la / syn * 60).floor() % 11;
-  final masaNum = ((jd - 2451548.5) / 29.53).floor() % 12;
+  // Same lunation clock as the tithi, so the month turns exactly at Shukla Pratipada (amanta)
+  final masaNum = ((jd - 2451550.1) / syn).floor() % 12;
   final samvat = year + 57 + (month >= 4 ? 0 : -1);
   final moonPhase = moonPhases[(la / syn * 8).floor() % 8];
   final rashiNum = ((jd - 2451549.5) / 27.32166 * 12).floor() % 12;
@@ -256,27 +254,27 @@ Panchang getPanchang(int year, int month, int day) {
     if (c) fests.add(name);
   }
 
-  when(tNum == 14 && masaNum == 0, 'Holika Dahan');
-  when(tNum == 15 && masaNum == 0, 'Holi');
+  // tNum: 0 Shukla Pratipada … 14 Purnima, 15 Krishna Pratipada … 29 Amavasya. masaNum turns at the new moon
+  // (amanta), so Krishna-paksha days before Diwali sit in Ashwina (6), as in amanta calendars.
+  when(tNum == 14 && masaNum == 11, 'Holika Dahan');
+  when(tNum == 15 && masaNum == 11, 'Holi');
   when(tNum == 0 && masaNum == 0, 'Gudi Padwa / Ugadi');
-  when(tNum == 8 && masaNum == 4, 'Janmashtami');
-  when(tNum == 4 && masaNum == 3, 'Akshaya Tritiya');
-  when(tNum == 13 && masaNum == 6, 'Dussehra');
-  when(tNum == 13 && masaNum == 7, 'Diwali');
-  when(tNum == 10 && masaNum == 7, 'Dhanteras');
-  when(tNum == 14 && masaNum == 7, 'Govardhan Puja');
-  when(tNum == 2 && masaNum == 7, 'Bhai Dooj');
-  when(tNum == 14 && masaNum == 10, 'Maha Shivaratri');
   when(tNum == 8 && masaNum == 0, 'Ram Navami');
+  when(tNum == 2 && masaNum == 1, 'Akshaya Tritiya');
+  when(tNum == 2 && masaNum == 4, 'Hariyali Teej');
+  when(tNum == 22 && masaNum == 4, 'Janmashtami');
   when(tNum == 0 && masaNum == 6, 'Navratri Begin');
-  when(tNum == 10 && masaNum == 6, 'Navratri 2nd');
-  when(tNum == 4 && masaNum == 4, 'Hariyali Teej');
-  when(tNum == 3 && masaNum == 7, 'Karwa Chauth');
-  when(tNum == 10 && masaNum == 7, 'Chhath Puja');
-  when(tNum == 14 && masaNum == 11, 'Holi (Purnima)');
-  when(dow == 0 && tNum >= 14, 'Soma Pradosh Vrat');
-  when(tNum == 12, 'Pradosh Vrat');
-  when(tNum == 10 && (dow == 1 || dow == 3), 'Ekadashi Vrat');
+  when(tNum == 9 && masaNum == 6, 'Dussehra');
+  when(tNum == 18 && masaNum == 6, 'Karwa Chauth');
+  when(tNum == 27 && masaNum == 6, 'Dhanteras');
+  when(tNum == 29 && masaNum == 6, 'Diwali');
+  when(tNum == 0 && masaNum == 7, 'Govardhan Puja');
+  when(tNum == 1 && masaNum == 7, 'Bhai Dooj');
+  when(tNum == 5 && masaNum == 7, 'Chhath Puja');
+  when(tNum == 28 && masaNum == 10, 'Maha Shivaratri');
+  when((tNum == 12 || tNum == 27) && dow == 1, 'Soma Pradosh Vrat');
+  when((tNum == 12 || tNum == 27) && dow != 1, 'Pradosh Vrat');
+  when(tNum == 10 || tNum == 25, 'Ekadashi Vrat');
   when(tNum == 3, 'Vinayaka Chaturthi');
 
   return Panchang._(dow, tNum, paksha, nNum, yNum, kNum, masaNum, samvat, rashiNum, rashiDeg, (la * 10).round() / 10, moonPhase, fests);

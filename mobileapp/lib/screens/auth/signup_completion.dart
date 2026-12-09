@@ -1,4 +1,3 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -43,6 +42,8 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
 
+    // Runs again whenever a sheet opens over this route: prefill only once, or the typed name is lost
+    if (_args != null) return;
     final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
     _args = args;
     if (args != null) {
@@ -62,103 +63,39 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
     super.dispose();
   }
 
-  void _triggerHaptic() {
-    HapticFeedback.lightImpact();
-  }
-
-  void _triggerErrorHaptic() {
-    HapticFeedback.heavyImpact();
-  }
-
-  String? _validateName(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Name is required';
-    }
-    if (value.trim().length < 2) {
-      return 'Name must be at least 2 characters';
-    }
-    return null;
-  }
-
   String? _validateDateOfBirth() {
-    if (_selectedDate == null) {
-      return 'Date of birth is required';
-    }
-
-    // Must be at least 13 years old
-    final now = DateTime.now();
-    final age = now.year - _selectedDate!.year;
-    if (age < 13) {
-      return 'You must be at least 13 years old';
-    }
-
+    final d = _selectedDate;
+    if (d == null) return 'Date of birth is required';
+    if (DateTime(d.year + 13, d.month, d.day).isAfter(DateTime.now())) return 'You must be at least 13 years old';
     return null;
-  }
-
-  String? _validateTimeOfBirth() {
-    if (_selectedTime == null) {
-      return 'Time of birth is required';
-    }
-    return null;
-  }
-
-  String? _validatePlaceOfBirth() {
-    if (_placeOfBirthController.text.trim().isEmpty) {
-      return 'Place of birth is required';
-    }
-    return null;
-  }
-
-  /// Wheel picker in a bottom sheet with a Done button (same on iOS and Android).
-  Future<DateTime?> _wheelSheet(String title, CupertinoDatePickerMode mode, DateTime initial) {
-    FocusScope.of(context).unfocus();
-    var picked = initial;
-    return showAmSheet<DateTime>(
-      context,
-      title: title,
-      child: (ctx) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
-          height: 210,
-          child: CupertinoDatePicker(
-            mode: mode,
-            initialDateTime: initial,
-            minimumDate: mode == CupertinoDatePickerMode.date ? DateTime(1900) : null,
-            maximumDate: mode == CupertinoDatePickerMode.date ? DateTime.now() : null,
-            onDateTimeChanged: (d) => picked = d,
-          ),
-        ),
-        const SizedBox(height: 12),
-        AmButton('Done', onPressed: () => Navigator.pop(ctx, picked)),
-      ]),
-    );
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final d = await _wheelSheet('Date of birth', CupertinoDatePickerMode.date, _selectedDate ?? DateTime(now.year - 25, now.month, now.day));
+    FocusScope.of(context).unfocus();
+    final d = await showBirthDateSheet(context, initial: _selectedDate);
     if (d == null || !mounted) return;
     setState(() {
-      _selectedDate = DateTime(d.year, d.month, d.day);
-      _dateText.text = DateFormat('d MMMM yyyy').format(_selectedDate!);
+      _selectedDate = d;
+      _dateText.text = DateFormat('d MMMM yyyy').format(d);
     });
   }
 
   Future<void> _pickTime() async {
-    final t = _selectedTime ?? const TimeOfDay(hour: 12, minute: 0);
-    final d = await _wheelSheet('Time of birth', CupertinoDatePickerMode.time, DateTime(2000, 1, 1, t.hour, t.minute));
-    if (d == null || !mounted) return;
+    FocusScope.of(context).unfocus();
+    final t = await showBirthTimeSheet(context, initial: _selectedTime);
+    if (t == null || !mounted) return;
     setState(() {
-      _selectedTime = TimeOfDay(hour: d.hour, minute: d.minute);
-      _timeText.text = _selectedTime!.format(context);
+      _selectedTime = t;
+      _timeText.text = t.format(context);
     });
   }
 
   Future<void> _completeSignup() async {
-    _triggerHaptic();
+    HapticFeedback.lightImpact();
 
     // Validate
     if (!_formKey.currentState!.validate()) {
-      _triggerErrorHaptic();
+      HapticFeedback.heavyImpact();
       return;
     }
 
@@ -184,17 +121,11 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
       // New Google user: not registered yet, so create the account first (this also logs in)
       final googleIdToken = _args?['google_id_token'] as String?;
       if (googleIdToken != null && !_authService.isLoggedIn) {
-        await _authService.registerWithEmailPassword(
+        await _authService.signUpWithGoogle(
           name: _nameController.text.trim(),
           email: _args!['identifier'] as String,
-          password: '',
-          phone: '',
-          role: 'customer',
-          authType: 'google',
-          googleIdToken: googleIdToken,
-          googleAccessToken: _args!['google_access_token'] as String? ?? googleIdToken,
-          gender: _selectedGender,
-          dateOfBirth: _selectedDate,
+          idToken: googleIdToken,
+          accessToken: _args!['google_access_token'] as String? ?? googleIdToken,
         );
       }
 
@@ -209,13 +140,13 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
       if (mounted) {
         Navigator.pushNamedAndRemoveUntil(
           context,
-          '/customer/home',
+          '/home',
           (route) => false,
         );
       }
     } catch (e) {
       if (mounted) {
-        _triggerErrorHaptic();
+        HapticFeedback.heavyImpact();
         final appError = ErrorHandler.handleError(e, context: 'profile-update');
         ErrorHandler.showError(context, appError);
       }
@@ -246,14 +177,14 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
                 hint: 'Your full name',
                 textCapitalization: TextCapitalization.words,
                 autofillHints: const [AutofillHints.name],
-                validator: _validateName,
+                validator: nameProblem,
               ),
               const SizedBox(height: 12),
               AmSegmented<String?>(
                 options: const [('male', 'Male'), ('female', 'Female'), ('other', 'Other')],
                 value: _selectedGender,
                 onChanged: (g) {
-                  _triggerHaptic();
+                  HapticFeedback.lightImpact();
                   setState(() => _selectedGender = g);
                 },
               ),
@@ -276,20 +207,16 @@ class _SignupCompletionScreenState extends State<SignupCompletionScreen> {
                 onTap: _pickTime,
                 helper: "Don't know the exact time? Pick your best guess.",
                 suffix: const Icon(Icons.schedule, size: 18, color: B.faint),
-                validator: (_) => _validateTimeOfBirth(),
+                validator: (_) => _selectedTime == null ? 'Time of birth is required' : null,
               ),
               const SizedBox(height: 12),
-              const Padding(
-                padding: EdgeInsets.only(left: 2, bottom: 6),
-                child: Text('Place of birth', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
-              ),
               GooglePlacesAddressField(
                 addressController: _placeOfBirthController,
-                label: '',
+                label: 'Place of birth',
                 hint: 'City, state',
                 restrictToCountry: true,
                 countryCode: 'in',
-                validator: (_) => _validatePlaceOfBirth(),
+                validator: (_) => _placeOfBirthController.text.trim().isEmpty ? 'Place of birth is required' : null,
               ),
             ],
           ),

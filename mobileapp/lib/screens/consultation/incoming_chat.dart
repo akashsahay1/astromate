@@ -32,7 +32,7 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
   bool _isAccepting = false;
   bool _isRejecting = false;
 
-  // Display-only countdown matching the 60 s auto-reject below
+  // Auto-reject when it runs out (the server expires the request after the same 60 s)
   int _secondsLeft = 60;
   Timer? _countdown;
 
@@ -42,23 +42,14 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
     _socketService = getIt<SocketService>();
     _ringtoneService = getIt<RingtoneService>();
 
-    // Debug the chatData we received
-    debugPrint('💬 IncomingChatScreen chatData: ${widget.chatData}');
-
-    // Provide haptic feedback
     HapticFeedback.heavyImpact();
-
-    // Start ringtone
     _ringtoneService.startRingtone();
 
     _countdown = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted || _secondsLeft <= 0) return t.cancel();
+      if (!mounted) return t.cancel();
       setState(() => _secondsLeft--);
-    });
-
-    // Setup chat timeout (auto-reject after 60 seconds)
-    Future.delayed(const Duration(seconds: 60), () {
-      if (mounted && !_isAccepting && !_isRejecting) {
+      if (_secondsLeft <= 0) {
+        t.cancel();
         _rejectChat();
       }
     });
@@ -80,7 +71,11 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
     final mm = (_secondsLeft ~/ 60).toString();
     final ss = (_secondsLeft % 60).toString().padLeft(2, '0');
 
-    return Scaffold(
+    // Back declines (it used to just close, and the customer waited the full minute)
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) _rejectChat(); },
+      child: Scaffold(
       backgroundColor: B.bg,
       body: SafeArea(
         child: Center(
@@ -88,7 +83,7 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
             padding: const EdgeInsets.all(16),
             child: Container(
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+              decoration: B.card(B.rCard),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -119,16 +114,17 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
   Widget _buildAvatar(String name) {
-    final avatar = widget.chatData['userAvatar'];
+    final avatar = widget.chatData['userAvatar']?.toString() ?? '';
     return SizedBox(
       width: 72,
       height: 72,
       child: ClipOval(
-        child: avatar != null
+        child: avatar.isNotEmpty
             ? Image.network(
                 avatar,
                 fit: BoxFit.cover,
@@ -140,92 +136,35 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
   }
 
   Widget _buildDefaultAvatar(String name) {
-    final initials = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
     return Container(
       color: B.yellow100,
       alignment: Alignment.center,
-      child: Text(initials.isEmpty ? '?' : initials, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.warnInk)),
+      child: Text(initialsOf(name), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.warnInk)),
     );
   }
 
-  void _rejectChat() async {
+  // emit() is buffered while the socket reconnects, so the answer still reaches the customer
+  void _rejectChat() {
     if (_isRejecting || _isAccepting) return;
-
-    setState(() {
-      _isRejecting = true;
-    });
-
-    try {
-      // Stop ringtone
-      _ringtoneService.stopRingtone();
-
-      // Provide haptic feedback
-      HapticFeedback.mediumImpact();
-
-      // Send reject chat event
-      _socketService.emit('reject_chat', {
-        'sessionId': widget.chatData['sessionId'],
-        'reason': 'busy',
-      });
-
-      // Close the screen
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    } catch (e) {
-      debugPrint('Failed to reject chat: $e');
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    }
+    setState(() => _isRejecting = true);
+    _ringtoneService.stopRingtone();
+    HapticFeedback.mediumImpact();
+    _socketService.emit('reject_chat', {'sessionId': widget.chatData['sessionId'], 'reason': 'busy'});
+    Navigator.of(context).pop();
   }
 
-  void _acceptChat() async {
+  void _acceptChat() {
     if (_isAccepting || _isRejecting) return;
+    setState(() => _isAccepting = true);
+    _ringtoneService.stopRingtone();
+    HapticFeedback.mediumImpact();
+    _socketService.emit('accept_chat', {'sessionId': widget.chatData['sessionId']?.toString() ?? ''});
 
-    setState(() {
-      _isAccepting = true;
-    });
-
-    try {
-      // Stop ringtone
-      _ringtoneService.stopRingtone();
-
-      // Provide haptic feedback
-      HapticFeedback.mediumImpact();
-
-      final sessionId = widget.chatData['sessionId']?.toString() ?? '';
-      debugPrint('💬 Accepting chat session: $sessionId');
-
-      // Send accept chat event via socket
-      _socketService.emit('accept_chat', {
-        'sessionId': sessionId,
-      });
-
-      // Create ChatSession from chatData we already have
-      final session = _createSessionFromChatData();
-
-      // Navigate to chat screen with the session
-      if (mounted) {
-        if (ChatScreen.claim(session.id)) {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (context) => ChatScreen(chatSession: session),
-            ),
-          );
-        } else {
-          Navigator.of(context).pop(); // chat already open: never stack a second one
-        }
-      }
-    } catch (e) {
-      debugPrint('❌ Failed to accept chat: $e');
-      setState(() {
-        _isAccepting = false;
-      });
-
-      if (mounted) {
-        showAmToast(context, 'Could not accept the chat. Please try again.', tone: AmTone.danger);
-      }
+    final session = _createSessionFromChatData();
+    if (ChatScreen.claim(session.id)) {
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (context) => ChatScreen(chatSession: session)));
+    } else {
+      Navigator.of(context).pop(); // chat already open: never stack a second one
     }
   }
 

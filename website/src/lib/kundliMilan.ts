@@ -87,6 +87,9 @@ const FRIENDSHIP: Record<string, { friend: string[]; enemy: string[] }> = {
 const relationScore = (a: string, b: string) =>
   a === b || FRIENDSHIP[a].friend.includes(b) ? 2 : FRIENDSHIP[a].enemy.includes(b) ? 0 : 1;
 
+// Classical Graha Maitri points by the pair of relations (2 friend, 1 neutral, 0 enemy), higher first.
+const MAITRI_PTS: Record<string, number> = { "22": 5, "21": 4, "11": 3, "20": 1, "10": 0.5, "00": 0 };
+
 const YONI_ENEMIES = [["Cow", "Tiger"], ["Horse", "Buffalo"], ["Elephant", "Lion"], ["Dog", "Deer"], ["Serpent", "Mongoose"], ["Rat", "Cat"]];
 const isYoniEnemy = (a: string, b: string) => YONI_ENEMIES.some((p) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
 
@@ -116,15 +119,18 @@ export function getChart(dob: string, tob?: string) {
   };
 }
 
-export type Person = { name: string; gender: string; dob: string; tob?: string; pob: string };
+export type Person = { name: string; gender: string; dob: string; tob?: string; pob?: string }; // pob: shown only, not used (IST assumed)
 
 export function computeMatch(you: Person, partner: Person) {
   const cy = getChart(you.dob, you.tob);
   const cp = getChart(partner.dob, partner.tob);
   const rows: { name: string; nameHi: string; max: number; pts: number; desc: string; descEn: string }[] = [];
 
+  // Varna is directional: the groom's varna should be >= the bride's. "You" is the groom unless you are the (only) female.
+  const youAreBride = you.gender === "Female" && partner.gender !== "Female";
+  const [groom, bride] = youAreBride ? [cp, cy] : [cy, cp];
   const varnaY = RASHI_VARNA[cy.rashiIndex], varnaP = RASHI_VARNA[cp.rashiIndex];
-  rows.push({ name: "Varna", nameHi: "वर्ण", max: 1, pts: VARNA_RANK[varnaY] >= VARNA_RANK[varnaP] ? 1 : 0, desc: `आध्यात्मिक अनुकूलता · ${varnaY} & ${varnaP}`, descEn: `Spiritual compatibility · ${varnaY} & ${varnaP}` });
+  rows.push({ name: "Varna", nameHi: "वर्ण", max: 1, pts: VARNA_RANK[RASHI_VARNA[groom.rashiIndex]] >= VARNA_RANK[RASHI_VARNA[bride.rashiIndex]] ? 1 : 0, desc: `आध्यात्मिक अनुकूलता · ${varnaY} & ${varnaP}`, descEn: `Spiritual compatibility · ${varnaY} & ${varnaP}` });
 
   rows.push({ name: "Vashya", nameHi: "वश्य", max: 2, pts: vashyaScore(RASHI_VASHYA_GROUP[cy.rashiIndex], RASHI_VASHYA_GROUP[cp.rashiIndex]), desc: "आपसी आकर्षण और प्रभाव", descEn: "Mutual attraction and influence" });
 
@@ -137,7 +143,8 @@ export function computeMatch(you: Person, partner: Person) {
   const yoniPts = cy.nak.yoni === cp.nak.yoni ? 4 : isYoniEnemy(cy.nak.yoni, cp.nak.yoni) ? 0 : 2;
   rows.push({ name: "Yoni", nameHi: "योनि", max: 4, pts: yoniPts, desc: `शारीरिक अनुकूलता · ${cy.nak.yoni} & ${cp.nak.yoni}`, descEn: `Physical compatibility · ${cy.nak.yoni} & ${cp.nak.yoni}` });
 
-  const maitriPts = Math.round(((relationScore(cy.rashiLord, cp.rashiLord) + relationScore(cp.rashiLord, cy.rashiLord)) / 4) * 5);
+  const rel = [relationScore(cy.rashiLord, cp.rashiLord), relationScore(cp.rashiLord, cy.rashiLord)].sort();
+  const maitriPts = MAITRI_PTS[`${rel[1]}${rel[0]}`];
   rows.push({ name: "Graha Maitri", nameHi: "ग्रह मैत्री", max: 5, pts: maitriPts, desc: `मानसिक अनुकूलता · ${cy.rashiLord} & ${cp.rashiLord}`, descEn: `Mental compatibility · ${cy.rashiLord} & ${cp.rashiLord}` });
 
   const ganaPts = cy.nak.gana === cp.nak.gana ? 6 : [cy.nak.gana, cp.nak.gana].sort().join("-") === "Deva-Manushya" ? 5 : 0;

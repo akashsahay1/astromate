@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../design/am_widgets.dart';
 import '../design/brand.dart';
 import '../../models/product.dart';
 import '../../services/cart/cart_service.dart';
@@ -8,9 +9,8 @@ class ProductCard extends StatefulWidget {
   final Product product;
   final VoidCallback? onTap;
   final bool isGridView;
-  final bool isHorizontalScroll;
 
-  const ProductCard({super.key, required this.product, this.onTap, this.isGridView = true, this.isHorizontalScroll = false});
+  const ProductCard({super.key, required this.product, this.onTap, this.isGridView = true});
 
   @override
   State<ProductCard> createState() => _ProductCardState();
@@ -55,37 +55,21 @@ class _ProductCardState extends State<ProductCard> {
       _isUpdating = true;
     });
 
-    try {
-      await _cartService.addToCart(widget.product, 1);
-    } catch (e) {
-      // If API fails and item wasn't in cart, hide quantity controls
-      if (_cartQuantity == 0 && mounted) {
-        setState(() {
-          _showQuantityControls = false;
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isUpdating = false;
-        });
-      }
-    }
+    final ok = await _cartService.addToCart(widget.product, 1);
+    if (!mounted) return;
+    setState(() {
+      _isUpdating = false;
+      if (_cartQuantity == 0) _showQuantityControls = false; // the server refused it
+    });
+    if (!ok) showAmToast(context, _cartService.error ?? 'Could not add to cart. Please try again.', tone: AmTone.danger);
   }
 
   Future<void> _removeFromCart() async {
-    try {
-      await _cartService.decrementQuantity(widget.product.id);
-      // Hide quantity controls when cart becomes empty - check after API call
-      if (mounted && _cartService.getQuantity(widget.product.id) == 0) {
-        setState(() {
-          _showQuantityControls = false;
-        });
-      }
-    } catch (e) {
-      // Silent error handling - cart badge will reflect the actual state
-      debugPrint('Error updating cart: $e');
-    }
+    final ok = await _cartService.decrementQuantity(widget.product.id);
+    if (!mounted) return;
+    // Hide quantity controls when cart becomes empty
+    if (_cartQuantity == 0) setState(() => _showQuantityControls = false);
+    if (!ok) showAmToast(context, _cartService.error ?? 'Could not update your cart. Please try again.', tone: AmTone.danger);
   }
 
   int get _cartQuantity => _cartService.getQuantity(widget.product.id);
@@ -95,10 +79,7 @@ class _ProductCardState extends State<ProductCard> {
       return Image.network(
         widget.product.fixedImageUrl!,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          debugPrint('❌ Failed to load product image: $error');
-          return _buildPlaceholderImage();
-        },
+        errorBuilder: (context, error, stackTrace) => _buildPlaceholderImage(),
         loadingBuilder: (context, child, loadingProgress) {
           if (loadingProgress == null) return child;
           return Center(
@@ -196,7 +177,6 @@ class _ProductCardState extends State<ProductCard> {
 
   @override
   Widget build(BuildContext context) {
-    // ponytail: isHorizontalScroll has no callers; it uses the grid card too
     return widget.isGridView ? _buildGridCard() : _buildListCard();
   }
 

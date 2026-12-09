@@ -1,4 +1,4 @@
-import '../config/config.dart';
+import '../common/utils/format.dart' show absoluteUrl;
 
 String? _str(dynamic v) =>
     (v == null || '$v'.trim().isEmpty) ? null : '$v'.trim();
@@ -26,10 +26,7 @@ class BlogPost {
   });
 
   factory BlogPost.fromJson(Map<String, dynamic> j) {
-    var img = _str(j['image_url']);
-    if (img != null && !img.startsWith('http')) {
-      img = '${Config.socketUrlSync}${img.startsWith('/') ? '' : '/'}$img';
-    }
+    final img = _str(j['image_url']);
     return BlogPost(
       id: '${j['id']}',
       titleEn: _str(j['title_en']) ?? _str(j['title']) ?? 'Article',
@@ -40,7 +37,7 @@ class BlogPost {
       bodyHi: _str(j['body']),
       tagEn: _str(j['tag_en']) ?? _str(j['tag']),
       authorEn: _str(j['author_en']) ?? _str(j['author']),
-      imageUrl: img,
+      imageUrl: img == null ? null : absoluteUrl(img),
       readMinutes: int.tryParse(
         '${j['read_time'] ?? ''}'.replaceAll(RegExp(r'\D'), ''),
       ),

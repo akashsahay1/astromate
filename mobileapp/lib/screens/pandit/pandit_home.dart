@@ -10,9 +10,9 @@ import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import '../bookings/assigned_bookings.dart';
 import '../profile/profile.dart';
-import '../seller/seller_home.dart' show ApprovalStateCard, RoleHeader, accountBadge;
 import '../profile/profile_completion_wizard.dart';
 import '../support/help.dart';
+import '../../common/widgets/role_widgets.dart';
 
 /// Pandit app: Bookings dashboard + Profile. Mirrors the astrologer home: until the admin approves the
 /// profile it shows the complete-profile / under-review / rejected banners instead of bookings.
@@ -27,7 +27,6 @@ class _PanditHomeScreenState extends State<PanditHomeScreen> {
   final _auth = getIt<AuthService>();
   late app_user.User? _user = _auth.currentUser;
   int _tab = 0;
-  bool _reviewDialogShown = false;
 
   @override
   void initState() {
@@ -39,20 +38,7 @@ class _PanditHomeScreenState extends State<PanditHomeScreen> {
   Future<void> _refreshUser() async {
     final fresh = await _auth.refreshCurrentUser();
     if (!mounted) return;
-    setState(() => _user = fresh ?? _auth.currentUser);
-    _maybeShowReviewDialog();
-  }
-
-  void _maybeShowReviewDialog() {
-    final u = _user;
-    if (_reviewDialogShown || u == null || !u.isProfileComplete || u.isAdminVerified || u.verificationStatus == VerificationStatus.rejected) return;
-    _reviewDialogShown = true;
-    showAmDialog(context,
-        icon: Icons.schedule,
-        tone: AmTone.warn,
-        title: 'Verification pending',
-        message: 'Our team is reviewing your profile. We will let you know once you are approved. You can still update your profile meanwhile.',
-        primary: 'Continue');
+    setState(() => _user = fresh ?? _auth.currentUser); // the "Under review" card says it; no extra dialog
   }
 
   @override
@@ -61,7 +47,7 @@ class _PanditHomeScreenState extends State<PanditHomeScreen> {
       backgroundColor: B.bg,
       body: _tab == 0
           ? (_user?.isAdminVerified == true && _user?.isActive == true
-              ? AssignedBookingsView(name: _user!.publicName, role: 'pandit')
+              ? const AssignedBookingsView(role: 'pandit')
               : _ReviewState(user: _user, onRefresh: _refreshUser))
           : _PanditProfile(user: _user, onChanged: _refreshUser),
       bottomNavigationBar: AstroPillNav(
@@ -85,14 +71,22 @@ class _ReviewState extends StatelessWidget {
   Widget build(BuildContext context) {
     final u = user;
     final rejected = u?.verificationStatus == VerificationStatus.rejected;
-    final complete = u?.isProfileComplete ?? false;
+    final complete = u?.profileMissing?.isEmpty ?? false; // the server's rule only (see approval_pending)
     final reason = (u?.rejectionReason ?? '').trim();
     Future<void> open() async {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileCompletionWizard()));
       await onRefresh();
     }
 
-    final card = rejected
+    final card = u != null && u.isAdminVerified && !u.isActive
+        ? ApprovalStateCard(
+            icon: Icons.block,
+            problem: true,
+            title: 'Account inactive',
+            text: 'Your account is not active right now. Please contact support.',
+            onRefresh: onRefresh,
+          )
+        : rejected
         ? ApprovalStateCard(
             icon: Icons.error_outline,
             problem: true,
@@ -183,6 +177,6 @@ class _PanditProfile extends StatelessWidget {
     final ok = await amConfirm(context, title: 'Log out?', message: 'You can log in again to come back.', confirm: 'Log out', icon: Icons.logout);
     if (ok != true) return;
     await getIt<AuthService>().signOut();
-    if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/onboarding', (r) => false);
+    if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/welcome', (r) => false);
   }
 }

@@ -1,13 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import '../../common/design/brand.dart';
 import '../../common/design/am_widgets.dart';
-import '../../config/config.dart';
 import '../../models/order.dart';
-import '../../models/enums.dart' hide PaymentStatus;
 import '../../services/service_locator.dart';
 import '../../services/api/orders_api_service.dart';
-import '../../services/auth/auth_service.dart';
-import '../../services/local/local_storage_service.dart';
 import 'order_details.dart';
 import 'products_list.dart';
 
@@ -20,14 +16,13 @@ class OrdersListScreen extends StatefulWidget {
 
 class _OrdersListScreenState extends State<OrdersListScreen> {
   late final OrdersApiService _ordersApiService;
-  late final LocalStorageService _localStorage;
-  late final AuthService _authService;
   final ScrollController _scrollController = ScrollController();
 
   List<Order> _allOrders = [];
   bool _isLoading = true;
   bool _isLoadingMore = false;
   bool _hasMore = true;
+  bool _loadFailed = false;
   int _currentPage = 1;
   static const int _pageSize = 10;
 
@@ -35,8 +30,6 @@ class _OrdersListScreenState extends State<OrdersListScreen> {
   void initState() {
     super.initState();
     _ordersApiService = getIt<OrdersApiService>();
-    _localStorage = getIt<LocalStorageService>();
-    _authService = getIt<AuthService>();
     _scrollController.addListener(_onScroll);
     _loadOrders();
   }
@@ -55,171 +48,43 @@ class _OrdersListScreenState extends State<OrdersListScreen> {
     }
   }
 
-  Future<void> _loadOrders() async {
+  /// [spinner] false on pull-to-refresh, which shows its own indicator.
+  Future<void> _loadOrders({bool spinner = true}) async {
+    if (spinner) setState(() => _isLoading = true);
+    final result = await _ordersApiService.getOrders(limit: _pageSize, page: 1);
+    if (!mounted) return;
     setState(() {
-      _isLoading = true;
+      _isLoading = false;
+      _loadFailed = result['success'] != true;
+      _allOrders = result['orders'] as List<Order>;
       _currentPage = 1;
-      _hasMore = true;
+      _hasMore = _allOrders.length >= _pageSize;
     });
-
-    try {
-      // Get custom user ID from local storage (not MongoDB ObjectId)
-      final userId = _localStorage.getUserId() ?? (throw StateError('Please sign in again'));
-      debugPrint('🔍 Loading orders for user_id: $userId (page: $_currentPage)');
-      debugPrint('🌐 API call: ${Config.baseUrl}/api/orders?userId=$userId');
-
-      // Fetch orders from API - use actual user role
-      final userType = _authService.currentUser?.role.value ?? 'customer';
-      final result = await _ordersApiService.getOrders(
-        userId: userId,
-        userType: userType,
-        limit: _pageSize,
-        page: _currentPage,
-      );
-
-      if (result['success']) {
-        final List<Order> orders = result['orders'];
-        _allOrders = orders;
-        _hasMore = orders.length >= _pageSize;
-        debugPrint('✅ API Success: Loaded ${orders.length} orders (hasMore: $_hasMore)');
-      } else {
-        _allOrders = [];
-        _hasMore = false;
-        debugPrint('❌ API Failed: ${result['error']}');
-        if (mounted) {
-          showAmToast(context, result['error'] ?? 'Could not load orders', tone: AmTone.danger);
-        }
-      }
-    } catch (e) {
-      debugPrint('❌ Exception loading orders: $e');
-      _allOrders = [];
-      _hasMore = false;
-      if (mounted) showAmToast(context, 'Could not load orders', tone: AmTone.danger);
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
+    if (_loadFailed) showAmToast(context, result['error'] ?? 'Could not load orders', tone: AmTone.danger);
   }
 
   Future<void> _loadMoreOrders() async {
     if (_isLoadingMore || !_hasMore) return;
-
+    setState(() => _isLoadingMore = true);
+    final result = await _ordersApiService.getOrders(limit: _pageSize, page: _currentPage + 1);
+    if (!mounted) return;
     setState(() {
-      _isLoadingMore = true;
+      _isLoadingMore = false;
+      final List<Order> newOrders = result['orders'];
+      _allOrders.addAll(newOrders);
+      if (newOrders.isNotEmpty) _currentPage++;
+      // stop on failure too, or every scroll event would fire another request
+      _hasMore = result['success'] == true && newOrders.length >= _pageSize;
     });
-
-    try {
-      final userId = _localStorage.getUserId() ?? (throw StateError('Please sign in again'));
-      final userType = _authService.currentUser?.role.value ?? 'customer';
-      final nextPage = _currentPage + 1;
-
-      debugPrint('🔍 Loading more orders (page: $nextPage)');
-
-      final result = await _ordersApiService.getOrders(
-        userId: userId,
-        userType: userType,
-        limit: _pageSize,
-        page: nextPage,
-      );
-
-      if (result['success']) {
-        final List<Order> newOrders = result['orders'];
-        if (newOrders.isNotEmpty) {
-          _allOrders.addAll(newOrders);
-          _currentPage = nextPage;
-          _hasMore = newOrders.length >= _pageSize;
-          debugPrint('✅ Loaded ${newOrders.length} more orders (total: ${_allOrders.length}, hasMore: $_hasMore)');
-        } else {
-          _hasMore = false;
-          debugPrint('📭 No more orders to load');
-        }
-      }
-    } catch (e) {
-      debugPrint('❌ Error loading more orders: $e');
-    } finally {
-      setState(() {
-        _isLoadingMore = false;
-      });
-    }
   }
 
-  void _navigateToOrderDetails(Order order) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => OrderDetailsScreen(order: order),
-      ),
-    );
+  Future<void> _navigateToOrderDetails(Order order) async {
+    final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (context) => OrderDetailsScreen(order: order)));
+    if (changed == true && mounted) _loadOrders(); // cancelled there
   }
 
   Future<void> _cancelOrder(Order order) async {
-    if (!order.canBeCancelled) {
-      showAmToast(context, 'This order cannot be cancelled', tone: AmTone.danger);
-      return;
-    }
-
-    final result = await showAmSheet<Map<String, dynamic>>(
-      context,
-      title: 'Cancel order #${order.orderNumber ?? ''}?',
-      child: (_) => const _CancelOrderSheet(),
-    );
-
-    if (result != null && result['cancelled'] == true) {
-      // Call API to cancel order
-      try {
-        final userId = _localStorage.getUserId() ?? (throw StateError('Please sign in again'));
-        final cancelResult = await _ordersApiService.cancelOrder(
-          orderId: order.id ?? '',
-          userId: userId,
-          reason: result['reason'] ?? 'Cancelled by customer',
-        );
-        
-        if (!mounted) return;
-        if (cancelResult['success']) {
-          // Update local state
-          setState(() {
-            final index = _allOrders.indexWhere((o) => o.id == order.id);
-            if (index >= 0) {
-              _allOrders[index] = Order(
-                id: order.id,
-                orderNumber: order.orderNumber,
-                userId: order.userId,
-                items: order.items,
-                subtotal: order.subtotal,
-                shippingCost: order.shippingCost,
-                taxAmount: order.taxAmount,
-                totalAmount: order.totalAmount,
-                status: OrderStatus.cancelled,
-                paymentStatus: order.paymentStatus,
-                paymentMethod: order.paymentMethod,
-                paymentId: order.paymentId,
-                razorpayOrderId: order.razorpayOrderId,
-                shippingAddress: order.shippingAddress,
-                billingAddress: order.billingAddress,
-                orderDate: order.orderDate,
-                expectedDeliveryDate: order.expectedDeliveryDate,
-                deliveredDate: order.deliveredDate,
-                trackingNumber: order.trackingNumber,
-                notes: order.notes,
-                createdAt: order.createdAt,
-                updatedAt: DateTime.now(),
-              );
-            }
-          });
-
-          if (mounted) {
-            showAmToast(context, 'Order cancelled successfully', tone: AmTone.success);
-          }
-        } else {
-          throw Exception(cancelResult['error'] ?? 'Failed to cancel order');
-        }
-      } catch (e) {
-        if (mounted) {
-          showAmToast(context, 'Could not cancel this order. Please try again.', tone: AmTone.danger);
-        }
-      }
-    }
+    if (await cancelOrderFlow(context, order) && mounted) _loadOrders();
   }
 
   @override
@@ -234,18 +99,19 @@ class _OrdersListScreenState extends State<OrdersListScreen> {
         foregroundColor: B.ink,
         elevation: 0,
         leading: IconButton(tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: B.ink),
+          icon: const Icon(Icons.chevron_left, size: 28, color: B.ink),
           onPressed: () => Navigator.pop(context),
         ),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: B.red))
-          : _allOrders.isEmpty
-              ? _buildEmptyState()
-              : RefreshIndicator(
-                  onRefresh: _loadOrders,
+          : RefreshIndicator(
+                  onRefresh: () => _loadOrders(spinner: false),
                   color: B.red,
-                  child: ListView.builder(
+                  child: _allOrders.isEmpty
+                      // scrollable so pull-to-refresh also works here (the retry after a failed load)
+                      ? ListView(children: [const SizedBox(height: 120), _buildEmptyState()])
+                      : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     itemCount: _allOrders.length + (_hasMore ? 1 : 0),
@@ -272,6 +138,16 @@ class _OrdersListScreenState extends State<OrdersListScreen> {
   }
 
   Widget _buildEmptyState() {
+    if (_loadFailed) {
+      return Center(
+        child: AmEmpty(
+          icon: Icons.cloud_off_outlined,
+          title: 'Could not load your orders',
+          text: 'Check your connection and try again',
+          action: AmButton('Try again', expand: false, onPressed: _loadOrders),
+        ),
+      );
+    }
     return Center(
       child: AmEmpty(
         icon: Icons.shopping_bag_outlined,
@@ -340,75 +216,5 @@ class _OrdersListScreenState extends State<OrdersListScreen> {
       OrderStatus.cancelled || OrderStatus.refunded => AmTone.danger,
     };
     return AmBadge(order.statusDisplayName, tone: tone);
-  }
-}
-
-class _CancelOrderSheet extends StatefulWidget {
-  const _CancelOrderSheet();
-
-  @override
-  State<_CancelOrderSheet> createState() => _CancelOrderSheetState();
-}
-
-class _CancelOrderSheetState extends State<_CancelOrderSheet> {
-  final TextEditingController _reasonController = TextEditingController();
-  String _selectedReason = '';
-  static const _other = 'Other';
-
-  final List<String> _commonReasons = const [
-    'Changed my mind',
-    'Found a better price',
-    'Ordered by mistake',
-    'Product no longer needed',
-    'Delivery taking too long',
-    _other,
-  ];
-
-  @override
-  void dispose() {
-    _reasonController.dispose();
-    super.dispose();
-  }
-
-  String get _reason => _selectedReason == _other ? _reasonController.text.trim() : _selectedReason;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text('Why are you cancelling?', style: TextStyle(color: B.mute, fontSize: 13.5)),
-        const SizedBox(height: 10),
-        AmChips(
-          options: _commonReasons,
-          selected: {if (_selectedReason.isNotEmpty) _selectedReason},
-          onToggle: (r) => setState(() => _selectedReason = r),
-        ),
-        if (_selectedReason == _other) ...[
-          const SizedBox(height: 14),
-          AmField(
-            label: 'Your reason',
-            controller: _reasonController,
-            hint: 'Tell us why',
-            maxLines: 2,
-            onChanged: (_) => setState(() {}),
-          ),
-        ],
-        const SizedBox(height: 20),
-        AmButton(
-          'Yes, cancel order',
-          kind: AmButtonKind.danger,
-          onPressed: _reason.isEmpty
-              ? null
-              : () => Navigator.of(context).pop({
-                    'cancelled': true,
-                    'reason': _reason,
-                  }),
-        ),
-        const SizedBox(height: 6),
-        AmButton('Keep order', kind: AmButtonKind.text, onPressed: () => Navigator.of(context).pop()),
-      ],
-    );
   }
 }

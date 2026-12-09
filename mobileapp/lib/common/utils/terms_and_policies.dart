@@ -48,7 +48,7 @@ class TermsAndPolicies {
         'Additionally, by using this Site/App, you give your consent to receive communications from us via SMS/WhatsApp/Email/Call. Your continued use of the Site/App, including any updates or modifications to the Terms of Usage, signifies your acceptance and agreement to be legally bound by these terms till your account is deleted from Site/App. If you have any objection in collecting/processing your personal data, we advise you not to register with our Site.',
       ),
       _buildParagraph(
-        'If you want to withdraw this consent or if you have any objection in continuous collection or storage of your personal details, you must discontinue using our Service and delete your account by sending an email from your registered email ID to support@astromate.online as we shall not be able to provide you any Service without having your personally identifiable information listed above.',
+        'If you want to withdraw this consent or if you have any objection in continuous collection or storage of your personal details, you must discontinue using our Service and delete your account from the app (Profile → Delete account), as we shall not be able to provide you any Service without having your personally identifiable information listed above.',
       ),
 
       _buildSectionTitle('Registration and Eligibility'),
@@ -229,7 +229,7 @@ class TermsAndPolicies {
 
       _buildSectionTitle('Your Rights'),
       _buildParagraph(
-        'Depending on your jurisdiction, you may have rights regarding your personal data, including the right to access, update, or delete your information. You can exercise these rights by contacting us at support@astromate.online.',
+        'Depending on your jurisdiction, you may have rights regarding your personal data, including the right to access, update, or delete your information. You can update your details and delete your account in the app (Profile → Delete account), or contact us at support@astromate.online.',
       ),
 
       _buildSectionTitle('Camera, Voice and Microphone Access'),
@@ -256,52 +256,6 @@ class TermsAndPolicies {
       _buildParagraph(
         'For questions or concerns about this policy, please email us at support@astromate.online or contact us at the address - Near DAV Nageswar Public School, Chandaghasi, Ranchi-834010.',
       ),
-    ]);
-  }
-
-  /// Shows combined Terms & Policies dialog (for signup screen checkbox)
-  static void showDialog(BuildContext context) {
-    _show(context, 'Terms & Policies', [
-      // Terms of Use Section
-      Text(
-        '📜 TERMS OF USE',
-        style: TextStyle(fontSize: 14, color: B.red, fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 12),
-      _buildBulletPoint('By using Astromate, you agree to these terms and conditions.'),
-      _buildBulletPoint('Users must provide accurate and complete information during registration.'),
-      _buildBulletPoint('You are responsible for maintaining the confidentiality of your account.'),
-      _buildBulletPoint('Prohibited activities include: fraudulent transactions, harassment, or misuse of services.'),
-      _buildBulletPoint('We reserve the right to suspend or terminate accounts that violate our terms.'),
-      _buildBulletPoint('All consultations are for entertainment and guidance purposes only.'),
-      const SizedBox(height: 20),
-
-      // Privacy Policy Section
-      Text(
-        '🔒 PRIVACY POLICY',
-        style: TextStyle(fontSize: 14, color: B.red, fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 12),
-      _buildBulletPoint('We collect personal information to provide and improve our services.'),
-      _buildBulletPoint('Your data is encrypted and stored securely on our servers.'),
-      _buildBulletPoint('We do not sell, rent, or share your personal information with third parties.'),
-      _buildBulletPoint('Payment information is processed through secure, PCI-compliant payment gateways.'),
-      _buildBulletPoint('You can request data deletion or modification by contacting support.'),
-      _buildBulletPoint('We use cookies to enhance your browsing experience.'),
-      const SizedBox(height: 20),
-
-      // Refund Policy Section
-      Text(
-        '💳 REFUND POLICY',
-        style: TextStyle(fontSize: 14, color: B.red, fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 12),
-      _buildBulletPoint('Wallet recharges can be refunded within 48 hours if unused.'),
-      _buildBulletPoint('Consultation refunds are processed only if the astrologer fails to join the session.'),
-      _buildBulletPoint('Refund requests must be submitted through the app or by contacting support.'),
-      _buildBulletPoint('Processing time: 5-7 business days for wallet refunds.'),
-      _buildBulletPoint('Partial refunds may apply for interrupted sessions (pro-rated basis).'),
-      _buildBulletPoint('No refunds for completed consultations or services already delivered.'),
     ]);
   }
 

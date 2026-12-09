@@ -138,7 +138,10 @@ export async function GET(request: NextRequest) {
         'completed': 'completed',
         'finished': 'completed',
         'cancelled': 'cancelled',
-        'rejected': 'cancelled'
+        'rejected': 'cancelled',
+        'connected': 'active', // live call
+        'ringing': 'upcoming',
+        'missed': 'cancelled'
       };
       return statusMap[status] || status;
     }

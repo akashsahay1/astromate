@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
-import '../../common/utils/validation_patterns.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
+import '../auth/auth_kit.dart';
 
 class EditSessionRatesScreen extends StatefulWidget {
   const EditSessionRatesScreen({super.key});
@@ -21,7 +21,6 @@ class _EditSessionRatesScreenState extends State<EditSessionRatesScreen> {
   final _callRateController = TextEditingController();
   final _videoRateController = TextEditingController();
 
-  bool _isLoading = true;
   bool _isUpdating = false;
 
   @override
@@ -39,17 +38,11 @@ class _EditSessionRatesScreenState extends State<EditSessionRatesScreen> {
     super.dispose();
   }
 
-  Future<void> _loadUserData() async {
-    try {
-      final user = _authService.currentUser;
-      if (user != null) {
-        _chatRateController.text = user.chatRate?.toString() ?? '';
-        _callRateController.text = user.callRate?.toString() ?? '';
-        _videoRateController.text = user.videoRate?.toString() ?? '';
-      }
-    } finally {
-      setState(() => _isLoading = false);
-    }
+  void _loadUserData() {
+    final user = _authService.currentUser;
+    _chatRateController.text = user?.chatRate?.toString() ?? '';
+    _callRateController.text = user?.callRate?.toString() ?? '';
+    _videoRateController.text = user?.videoRate?.toString() ?? '';
   }
 
   // Rates stay editable after approval; the server enforces what may change (and returns a plain message if not).
@@ -71,21 +64,21 @@ class _EditSessionRatesScreenState extends State<EditSessionRatesScreen> {
         Navigator.of(context).pop(true);
       }
     } catch (e) {
-      final errorMessage = ValidationPatterns.extractExceptionMessage(e.toString()) ?? 'Failed to update rates';
-      if (mounted) {
-        showAmToast(context, errorMessage, tone: AmTone.danger);
-      }
+      if (mounted) showAmToast(context, errorText(e, 'Failed to update rates'), tone: AmTone.danger);
     } finally {
       if (mounted) setState(() => _isUpdating = false);
     }
   }
 
+  // Same limits as the server (admin/src/lib/rate-validation.ts RATE_LIMITS)
+  static const _limits = {'chat': (5, 500), 'call': (10, 1000), 'video': (15, 1500)};
+
   String? _validateRate(String? value, String rateType) {
     if (value == null || value.trim().isEmpty) return 'Please enter $rateType rate';
     final rate = double.tryParse(value.trim());
     if (rate == null) return 'Please enter a valid number';
-    if (rate < 1) return 'Rate must be at least ₹1';
-    if (rate > 10000) return 'Rate cannot exceed ₹10,000';
+    final (min, max) = _limits[rateType]!;
+    if (rate < min || rate > max) return '₹$min to ₹$max';
     return null;
   }
 
@@ -154,53 +147,49 @@ class _EditSessionRatesScreenState extends State<EditSessionRatesScreen> {
     return Scaffold(
       backgroundColor: B.bg,
       appBar: AppBar(title: const Text('Consultation rates')),
-      bottomNavigationBar: _isLoading
-          ? null
-          : AmDock(children: [AmButton('Save rates', loading: _isUpdating, onPressed: _isUpdating ? null : _updateProfile)]),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: B.red))
-          : Form(
-              key: _formKey,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  AmGroup(children: [
-                    _rateRow(Icons.chat_bubble_outline, 'Chat', 'chat', _chatRateController),
-                    _rateRow(Icons.phone_outlined, 'Voice call', 'call', _callRateController),
-                    _rateRow(Icons.videocam_outlined, 'Video call', 'video', _videoRateController),
-                  ]),
-                  const SizedBox(height: 14),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _callRateController,
-                    builder: (_, v, _) {
-                      final r = double.tryParse(v.text.trim()) ?? 0;
-                      // ponytail: preview assumes the default 25% platform commission; per-expert rates live only on the server.
-                      final earn = (r * 10 * 0.75).floor();
-                      return AmNote(
-                        '',
-                        icon: Icons.currency_rupee,
-                        tone: AmTone.success,
-                        child: Text.rich(
-                          TextSpan(style: const TextStyle(fontSize: 13, color: B.success, height: 1.4), children: [
-                            const TextSpan(text: 'You keep 75% (standard commission). '),
-                            if (r > 0) ...[
-                              TextSpan(text: 'A 10-minute call at ₹${_fmt(r)} earns you '),
-                              TextSpan(text: '₹$earn', style: const TextStyle(fontWeight: FontWeight.w700)),
-                              const TextSpan(text: '.'),
-                            ],
-                          ]),
-                        ),
-                      );
-                    },
+      bottomNavigationBar: AmDock(children: [AmButton('Save rates', loading: _isUpdating, onPressed: _isUpdating ? null : _updateProfile)]),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            AmGroup(children: [
+              _rateRow(Icons.chat_bubble_outline, 'Chat', 'chat', _chatRateController),
+              _rateRow(Icons.phone_outlined, 'Voice call', 'call', _callRateController),
+              _rateRow(Icons.videocam_outlined, 'Video call', 'video', _videoRateController),
+            ]),
+            const SizedBox(height: 14),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _callRateController,
+              builder: (_, v, _) {
+                final r = double.tryParse(v.text.trim()) ?? 0;
+                // ponytail: preview assumes the default 25% platform commission; per-expert rates live only on the server.
+                final earn = (r * 10 * 0.75).floor();
+                return AmNote(
+                  '',
+                  icon: Icons.currency_rupee,
+                  tone: AmTone.neutral, // informational, not a success
+                  child: Text.rich(
+                    TextSpan(style: const TextStyle(fontSize: 13, color: B.ink2, height: 1.4), children: [
+                      const TextSpan(text: 'You keep 75% (standard commission). '),
+                      if (r > 0) ...[
+                        TextSpan(text: 'A 10-minute call at ₹${_fmt(r)} earns you '),
+                        TextSpan(text: '₹$earn', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        const TextSpan(text: '.'),
+                      ],
+                    ]),
                   ),
-                  const SizedBox(height: 10),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 2),
-                    child: Text('Allowed: ₹1 to ₹10,000 per minute.', style: TextStyle(fontSize: 12, color: B.mute)),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
+            const SizedBox(height: 10),
+            const Padding(
+              padding: EdgeInsets.only(left: 2),
+              child: Text('Allowed per minute: chat ₹5–500, voice ₹10–1,000, video ₹15–1,500.', style: TextStyle(fontSize: 12, color: B.mute)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

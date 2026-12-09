@@ -20,11 +20,12 @@ class _LuckyNumberScreenState extends State<LuckyNumberScreen> {
   (int, int)? _result;
 
   Future<void> _pick() async {
-    final d = await showDatePicker(context: context, initialDate: _dob ?? DateTime(2000, 1, 1), firstDate: DateTime(1900), lastDate: DateTime.now());
+    final d = await pickDob(context, _dob);
     if (d != null) {
       setState(() {
         _dob = d;
         _error = null;
+        _result = null; // edited input → calculate again
       });
     }
   }
@@ -57,7 +58,7 @@ class _LuckyNumberScreenState extends State<LuckyNumberScreen> {
               backgroundColor: B.red,
               child: Text(
                 '$digit',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                style: const TextStyle(color: B.surface, fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(width: 12),

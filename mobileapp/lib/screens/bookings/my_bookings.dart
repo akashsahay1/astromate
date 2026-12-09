@@ -8,6 +8,7 @@ import '../../services/service_locator.dart';
 import '../../services/wallet/wallet_service.dart';
 import '../wallet/wallet.dart';
 import 'puja_services.dart';
+import '../../common/utils/format.dart';
 
 /// Status badge shared by the customer and pandit booking cards.
 class BookingStatusChip extends StatelessWidget {
@@ -33,6 +34,9 @@ final bookingDateFormat = DateFormat('EEE, d MMM y · h:mm a');
 class MyBookingsScreen extends StatefulWidget {
   const MyBookingsScreen({super.key});
 
+  /// Route name used when the puja catalogue opens this screen, so "Browse pujas" goes back instead of stacking a second catalogue.
+  static const fromCatalogue = 'my-bookings-from-catalogue';
+
   @override
   State<MyBookingsScreen> createState() => _MyBookingsScreenState();
 }
@@ -42,7 +46,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   final Set<String> _busy = {};
   bool _past = false;
 
-  static bool _isPast(Booking b) => b.status == 'completed' || b.status == 'cancelled';
+  // Open bookings whose time has passed are Past too, not Upcoming
+  static bool _isPast(Booking b) => b.status == 'completed' || b.status == 'cancelled' || b.scheduledAt.isBefore(DateTime.now());
 
   Future<void> _refresh() async {
     setState(() => _future = BookingsApi.myBookings());
@@ -144,7 +149,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                       icon: Icons.event_note,
                       text: 'No bookings yet. Book a puja, mantra jaap or price plan consultation.',
                       action: 'Browse pujas',
-                      onAction: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PujaServicesScreen())),
+                      onAction: () => ModalRoute.of(context)?.settings.name == MyBookingsScreen.fromCatalogue
+                          ? Navigator.pop(context)
+                          : Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PujaServicesScreen())),
                     );
                   }
                   return ListView.separated(
@@ -167,7 +174,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     final busy = _busy.contains(b.bookingId);
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+      decoration: B.card(B.rCard),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Text('${b.bookingId} · ${b.typeLabel}', style: const TextStyle(fontSize: 11.5, color: B.mute, fontFeatures: [FontFeature.tabularFigures()])),

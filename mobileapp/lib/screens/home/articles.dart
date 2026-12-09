@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
-import '../../common/design/account_widgets.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/design/astro_design.dart' show DesignImage;
+import '../../common/design/brand.dart';
 import '../../models/site_content.dart';
 import '../../services/api/bookings_api_service.dart';
-import '../bookings/puja_services.dart' show BookingsMessage, BookingsTopBar;
+import '../../common/design/am_widgets.dart';
 
 /// Loading / error / empty / list states for a site-content list screen.
 class _ContentList<T> extends StatefulWidget {
@@ -33,21 +33,21 @@ class _ContentListState<T> extends State<_ContentList<T>> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AC.sheet,
+    backgroundColor: B.bg,
     body: SafeArea(
       child: Column(
         children: [
           BookingsTopBar(widget.title),
           Expanded(
             child: RefreshIndicator(
-              color: AD.offer,
+              color: B.red,
               onRefresh: _refresh,
               child: FutureBuilder<List<T>>(
                 future: _future,
                 builder: (context, snap) {
                   if (snap.connectionState != ConnectionState.done) {
                     return const Center(
-                      child: CircularProgressIndicator(color: AD.astro),
+                      child: CircularProgressIndicator(color: B.ink),
                     );
                   }
                   if (snap.hasError) {
@@ -100,7 +100,7 @@ Widget _rowCard({
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.all(12),
-      decoration: AD.card(radius: 18),
+      decoration: B.card(),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -112,7 +112,7 @@ Widget _rowCard({
               children: text,
             ),
           ),
-          const Icon(Icons.chevron_right, color: AD.mutedFg),
+          const Icon(Icons.chevron_right, color: B.mute),
         ],
       ),
     ),
@@ -169,14 +169,7 @@ class BlogListScreen extends StatelessWidget {
       ),
       text: [
         if (p.tagEn != null)
-          Text(
-            p.tagEn!.toUpperCase(),
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AD.primary,
-            ),
-          ),
+          _tag(p.tagEn!, 11),
         Text(
           p.titleEn,
           maxLines: 3,
@@ -184,7 +177,7 @@ class BlogListScreen extends StatelessWidget {
           style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w800,
-            color: AD.ink,
+            color: B.ink,
           ),
         ),
         if (p.summaryEn != null) ...[
@@ -193,7 +186,7 @@ class BlogListScreen extends StatelessWidget {
             p.summaryEn!,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12.5, color: AD.mutedFg),
+            style: const TextStyle(fontSize: 12.5, color: B.mute),
           ),
         ],
         const SizedBox(height: 4),
@@ -201,7 +194,7 @@ class BlogListScreen extends StatelessWidget {
           readTime(p),
           style: const TextStyle(
             fontSize: 12,
-            color: AD.mutedFg,
+            color: B.mute,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -223,7 +216,7 @@ class BlogPostScreen extends StatelessWidget {
       if (p.createdAt != null) DateFormat('d MMM y').format(p.createdAt!),
     ].whereType<String>().join(' · ');
     return Scaffold(
-      backgroundColor: AD.white,
+      backgroundColor: B.surface,
       body: SafeArea(
         child: Column(
           children: [
@@ -233,7 +226,7 @@ class BlogPostScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(AD.radiusCard),
+                    borderRadius: BorderRadius.circular(B.rCard),
                     child: _netImage(
                       p.imageUrl,
                       height: 200,
@@ -242,32 +235,25 @@ class BlogPostScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   if (p.tagEn != null)
-                    Text(
-                      p.tagEn!.toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AD.primary,
-                      ),
-                    ),
+                    _tag(p.tagEn!, 12),
                   Text(
                     p.titleEn,
                     style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
-                      color: AD.astro,
+                      color: B.ink,
                       height: 1.2,
                     ),
                   ),
                   if (p.titleHi.isNotEmpty && p.titleHi != p.titleEn)
                     Text(
                       p.titleHi,
-                      style: const TextStyle(fontSize: 16, color: AD.mutedFg),
+                      style: const TextStyle(fontSize: 16, color: B.mute),
                     ),
                   const SizedBox(height: 8),
                   Text(
                     meta,
-                    style: const TextStyle(fontSize: 13, color: AD.mutedFg),
+                    style: const TextStyle(fontSize: 13, color: B.mute),
                   ),
                   if (p.summaryEn != null) ...[
                     const SizedBox(height: 14),
@@ -276,29 +262,29 @@ class BlogPostScreen extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 16,
                         fontStyle: FontStyle.italic,
-                        color: AD.ink,
+                        color: B.ink,
                         height: 1.4,
                       ),
                     ),
                   ],
                   if (p.bodyEn != null) ...[
                     const SizedBox(height: 14),
-                    _body(p.bodyEn!, AD.ink, 15.5),
+                    _body(p.bodyEn!, B.ink, 15.5),
                   ],
                   if (p.bodyHi != null) ...[
                     const SizedBox(height: 20),
-                    const Divider(color: AD.border),
+                    const Divider(color: B.line),
                     const SizedBox(height: 8),
                     const Text(
                       'हिंदी में',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
-                        color: AD.astro,
+                        color: B.ink,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    _body(p.bodyHi!, AD.mutedFg, 15),
+                    _body(p.bodyHi!, B.mute, 15),
                   ],
                 ],
               ),
@@ -348,7 +334,7 @@ class AstroInsightsScreen extends StatelessWidget {
         width: 52,
         height: 52,
         decoration: BoxDecoration(
-          color: AD.muted,
+          color: B.fill,
           borderRadius: BorderRadius.circular(14),
         ),
         alignment: Alignment.center,
@@ -357,7 +343,7 @@ class AstroInsightsScreen extends StatelessWidget {
           style: const TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w800,
-            color: AD.astro,
+            color: B.ink,
           ),
         ),
       ),
@@ -367,7 +353,7 @@ class AstroInsightsScreen extends StatelessWidget {
           style: const TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w800,
-            color: AD.ink,
+            color: B.ink,
           ),
         ),
         if (a.short != null) ...[
@@ -378,7 +364,7 @@ class AstroInsightsScreen extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 13,
-              color: AD.mutedFg,
+              color: B.mute,
               height: 1.35,
             ),
           ),
@@ -396,7 +382,7 @@ class AstroArticleScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = article;
     return Scaffold(
-      backgroundColor: AD.white,
+      backgroundColor: B.surface,
       body: SafeArea(
         child: Column(
           children: [
@@ -408,8 +394,8 @@ class AstroArticleScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      gradient: AD.offerGradient,
-                      borderRadius: BorderRadius.circular(AD.radiusCard),
+                      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [B.red, B.red600]),
+                      borderRadius: BorderRadius.circular(B.rCard),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -419,7 +405,7 @@ class AstroArticleScreen extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.w800,
-                            color: AD.white,
+                            color: Colors.white,
                           ),
                         ),
                         if (a.heroSub ?? a.short case final sub?) ...[
@@ -429,7 +415,7 @@ class AstroArticleScreen extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 14,
                               height: 1.4,
-                              color: AD.white.withValues(alpha: 0.9),
+                              color: Colors.white.withValues(alpha: 0.9),
                             ),
                           ),
                         ],
@@ -443,7 +429,7 @@ class AstroArticleScreen extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 15.5,
                         height: 1.5,
-                        color: AD.ink,
+                        color: B.ink,
                       ),
                     ),
                   ],
@@ -470,7 +456,7 @@ class AstroArticleScreen extends StatelessWidget {
                               child: Icon(
                                 Icons.star_rounded,
                                 size: 16,
-                                color: AD.gold,
+                                color: B.yellow,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -480,7 +466,7 @@ class AstroArticleScreen extends StatelessWidget {
                                 style: const TextStyle(
                                   fontSize: 14.5,
                                   height: 1.4,
-                                  color: AD.ink,
+                                  color: B.ink,
                                 ),
                               ),
                             ),
@@ -493,7 +479,7 @@ class AstroArticleScreen extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: AD.service,
+                        color: B.yellow50,
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Column(
@@ -504,7 +490,7 @@ class AstroArticleScreen extends StatelessWidget {
                             style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
-                              color: AD.astro,
+                              color: B.ink,
                             ),
                           ),
                           if (a.ctaSub != null) ...[
@@ -514,7 +500,7 @@ class AstroArticleScreen extends StatelessWidget {
                               style: const TextStyle(
                                 fontSize: 14,
                                 height: 1.4,
-                                color: AD.ink,
+                                color: B.ink,
                               ),
                             ),
                           ],
@@ -531,14 +517,15 @@ class AstroArticleScreen extends StatelessWidget {
     );
   }
 
-  Widget _heading(String? text) => Padding(
+  /// Section heading; nothing at all when the article has none (no blank gap).
+  Widget _heading(String? text) => text == null || text.isEmpty ? const SizedBox.shrink() : Padding(
     padding: const EdgeInsets.only(top: 22, bottom: 10),
     child: Text(
-      text ?? '',
+      text,
       style: const TextStyle(
         fontSize: 19,
         fontWeight: FontWeight.w800,
-        color: AD.astro,
+        color: B.ink,
       ),
     ),
   );
@@ -546,11 +533,11 @@ class AstroArticleScreen extends StatelessWidget {
   Widget _tile(String title, String desc, IconData icon) => Container(
     margin: const EdgeInsets.only(bottom: 10),
     padding: const EdgeInsets.all(14),
-    decoration: AD.card(radius: 16),
+    decoration: B.card(),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: AD.primary, size: 20),
+        Icon(icon, color: B.red, size: 20),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -561,7 +548,7 @@ class AstroArticleScreen extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
-                  color: AD.ink,
+                  color: B.ink,
                 ),
               ),
               if (desc.isNotEmpty) ...[
@@ -571,7 +558,7 @@ class AstroArticleScreen extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 13.5,
                     height: 1.4,
-                    color: AD.mutedFg,
+                    color: B.mute,
                   ),
                 ),
               ],
@@ -582,3 +569,6 @@ class AstroArticleScreen extends StatelessWidget {
     ),
   );
 }
+
+/// Red caps tag above a post title.
+Widget _tag(String tag, double size) => Text(tag.toUpperCase(), style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: B.red));

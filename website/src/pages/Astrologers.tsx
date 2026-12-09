@@ -112,8 +112,8 @@ const AstrologersPage = () => {
                     className="w-full h-56 object-cover"
                   />
                   {a.available && (
-                    <Badge className="absolute top-3 right-3 bg-cta text-cta-foreground">
-                      ● {t("Available", "उपलब्ध")}
+                    <Badge className={`absolute top-3 right-3 ${a.busy ? "bg-muted text-foreground" : "bg-cta text-cta-foreground"}`}>
+                      ● {a.busy ? t("Busy", "व्यस्त") : t("Available", "उपलब्ध")}
                     </Badge>
                   )}
                   <div className="absolute bottom-3 left-3 flex items-center gap-1 bg-black/60 text-white px-2 py-1 rounded-full text-sm">

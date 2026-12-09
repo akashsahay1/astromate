@@ -50,20 +50,29 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
   // Sellers: contact details, business, pickup address, bank + PAN.
   late final List<_WizardStep> _steps = _isMerch
       ? const [
-          _WizardStep(id: 'email', title: 'Contact details', description: 'Email verified, phone added', icon: Icons.contact_phone_outlined),
-          _WizardStep(id: 'business', title: 'Business details', description: 'Shop name, GST (optional)', icon: Icons.storefront_outlined),
-          _WizardStep(id: 'address', title: 'Pickup address', description: 'Where you ship orders from', icon: Icons.location_on_outlined),
-          _WizardStep(id: 'bank', title: 'Bank & PAN', description: 'For payouts', icon: Icons.account_balance_outlined),
+          _WizardStep(id: 'email', title: 'Contact details', description: 'Email verified, phone added'),
+          _WizardStep(id: 'business', title: 'Business details', description: 'Shop name, GST (optional)'),
+          _WizardStep(id: 'address', title: 'Pickup address', description: 'Where you ship orders from'),
+          _WizardStep(id: 'bank', title: 'Bank & PAN', description: 'For payouts'),
         ]
       : _allSteps.where((s) => !(_isPandit && s.id == 'rates')).toList(); // address is needed for every expert
 
   static const List<_WizardStep> _allSteps = [
-    _WizardStep(id: 'email', title: 'Contact details', description: 'Email verified, phone added', icon: Icons.email_outlined),
-    _WizardStep(id: 'professional', title: 'Professional details', description: 'Bio, skills, languages', icon: Icons.work_outline),
-    _WizardStep(id: 'address', title: 'Address', description: 'Where you are based', icon: Icons.location_on_outlined),
-    _WizardStep(id: 'rates', title: 'Rates', description: 'Chat, call and video', icon: Icons.currency_rupee),
-    _WizardStep(id: 'bank', title: 'Bank & PAN', description: 'For payouts', icon: Icons.account_balance_outlined),
+    _WizardStep(id: 'email', title: 'Contact details', description: 'Email verified, phone added'),
+    _WizardStep(id: 'professional', title: 'Professional details', description: 'Bio, skills, languages'),
+    _WizardStep(id: 'address', title: 'Address', description: 'Where you are based'),
+    _WizardStep(id: 'rates', title: 'Rates', description: 'Chat, call and video'),
+    _WizardStep(id: 'bank', title: 'Bank & PAN', description: 'For payouts'),
   ];
+
+  static const _screens = <String, Widget>{
+    'email': EditPersonalInfoScreen(),
+    'professional': EditProfessionalInfoScreen(),
+    'rates': EditSessionRatesScreen(),
+    'bank': EditBankDetailsScreen(),
+    'address': EditAddressScreen(),
+    'business': EditBusinessInfoScreen(),
+  };
 
   @override
   void initState() {
@@ -74,20 +83,19 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
   }
 
   Future<void> _loadData() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     _currentUser = await _authService.refreshCurrentUser();
+    if (!mounted) return;
     _profileCompletionService.updateUser(_currentUser);
 
-    // Determine starting step based on completion status
-    _determineCurrentStep();
+    // First incomplete step from the current one on (so "Skip for now" sticks), then any skipped earlier one
+    var i = _steps.indexWhere((st) => !_isStepComplete(st.id), _currentStep.clamp(0, _steps.length));
+    if (i < 0) i = _steps.indexWhere((st) => !_isStepComplete(st.id));
+    _currentStep = i < 0 ? _steps.length : i; // all complete → wizard done
 
     setState(() => _isLoading = false);
-  }
-
-  void _determineCurrentStep() {
-    final i = _steps.indexWhere((st) => !_isStepComplete(st.id));
-    _currentStep = i < 0 ? _steps.length : i; // all complete → wizard done
   }
 
   void _navigateToStep(int stepIndex) {
@@ -97,39 +105,9 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
       return;
     }
 
-    final step = _steps[stepIndex];
-    Widget? screen;
-
-    switch (step.id) {
-      case 'email':
-        screen = const EditPersonalInfoScreen();
-        break;
-      case 'professional':
-        screen = const EditProfessionalInfoScreen();
-        break;
-      case 'rates':
-        screen = const EditSessionRatesScreen();
-        break;
-      case 'bank':
-        screen = const EditBankDetailsScreen();
-        break;
-      case 'address':
-        screen = const EditAddressScreen();
-        break;
-      case 'business':
-        screen = const EditBusinessInfoScreen();
-        break;
-    }
-
-    if (screen != null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => screen!),
-      ).then((_) {
-        // Refresh data and check if step is now complete
-        _loadData();
-      });
-    }
+    final screen = _screens[_steps[stepIndex].id]!;
+    // Refresh data and check if the step is now complete
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen)).then((_) => _loadData());
   }
 
   void _skipCurrentStep() {
@@ -214,7 +192,7 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
                 color: ok ? B.success : null,
                 border: ok ? null : Border.all(color: current ? B.red : B.line, width: 2),
               ),
-              child: ok ? const Icon(Icons.check, size: 16, color: Colors.white) : null,
+              child: ok ? const Icon(Icons.check, size: 16, color: B.surface) : null,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -264,12 +242,10 @@ class _WizardStep {
   final String id;
   final String title;
   final String description;
-  final IconData icon;
 
   const _WizardStep({
     required this.id,
     required this.title,
     required this.description,
-    required this.icon,
   });
 }

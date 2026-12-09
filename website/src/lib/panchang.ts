@@ -31,7 +31,8 @@ export function getPanchang(year: number, month: number, day: number) {
   const na = ((jd - 2451549.5) % nPer + nPer) % nPer;
   const nNum = Math.floor(na / nPer * 27);
   const yNum = Math.floor((jd - 2451545.0) % 27 + 27) % 27;
-  const masaNum = (((Math.floor((jd - 2451548.5) / 29.53) % 12) + 12) % 12);
+  // Same lunation clock as the tithi, so the month turns exactly at Shukla Pratipada (amanta)
+  const masaNum = (((Math.floor((jd - 2451550.1) / syn) % 12) + 12) % 12);
   const samvat = year + 57 + (month >= 4 ? 0 : -1);
 
   return {

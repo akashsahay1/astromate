@@ -1,4 +1,5 @@
 import 'email_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:material_ui/material_ui.dart';
 import 'phone_code.dart';
 import 'package:flutter/services.dart';
@@ -50,7 +51,7 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
 
   bool get _isPandit => widget.role == 'pandit';
   bool get _isMerch => widget.role == 'merch';
-  String get _home => _isMerch ? '/seller/home' : _isPandit ? '/pandit/home' : '/astrologer/dashboard';
+  String get _home => _isMerch ? '/seller/home' : _isPandit ? '/pandit/home' : '/home';
   bool _isRole(app_user.User u) => _isMerch ? u.isMerch : _isPandit ? u.isPandit : u.isAstrologer;
 
   /// Astrologers and pandits pick a public username; sellers don't have one.
@@ -70,10 +71,6 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
     try {
       await _authService.updateUserProfile({'username': u});
     } catch (_) {/* keeps the automatic username; editable later in the profile */}
-  }
-
-  void _triggerHaptic() {
-    HapticFeedback.lightImpact();
   }
 
   Future<void> _continueWithGoogle() async {
@@ -101,13 +98,14 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
   Future<void> _sendOTP() async {
     if (!_validateForm()) return;
 
-    _triggerHaptic();
+    HapticFeedback.lightImpact();
     setState(() => _isLoading = true);
 
     try {
-      final phone = '+91${_phoneController.text.replaceAll(RegExp(r'\D'), '')}';
+      final phone = '+91${_phoneController.text.trim()}';
       int? resendToken;
-      final verificationId = await _authService.startFirebasePhone(phone, onResendToken: (t) => resendToken = t);
+      final verificationId =
+          await _authService.startFirebasePhone(phone, onResendToken: (t) => resendToken = t, onAutoVerified: _onAutoVerified);
       if (!mounted) return;
       Navigator.push(context, MaterialPageRoute(
         builder: (_) => PhoneCodeScreen(
@@ -120,9 +118,24 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
         ),
       ));
     } catch (e) {
-      _toast(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      // after an instant verification the send itself times out; that error is not news
+      if (mounted && !_autoVerified) _toast(errorText(e), isError: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  bool _autoVerified = false;
+
+  /// Android read the SMS itself (often before any code screen): log in straight away.
+  Future<void> _onAutoVerified(fb.PhoneAuthCredential credential) async {
+    _autoVerified = true;
+    try {
+      await phoneLogin(context, credential: credential, userType: widget.role, fullName: _nameController.text.trim(), username: _username);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      _toast(errorText(e), isError: true);
     }
   }
 
@@ -137,10 +150,10 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
         Navigator.pushNamedAndRemoveUntil(context, _home, (route) => false);
       } else {
         await _authService.signOut();
-        _toast('This Apple ID is already registered with another account type. Use a different account.', isError: true);
+        if (mounted) _toast('This Apple ID is already registered with another account type. Use a different account.', isError: true);
       }
     } catch (e) {
-      if (mounted && !e.toString().contains('canceled')) _toast(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      if (mounted && !e.toString().contains('canceled')) _toast(errorText(e, 'Apple sign-in failed. Please try again.'), isError: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -183,11 +196,7 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.name],
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) return 'Please enter your name';
-                      if (value.trim().length < 2) return 'Name must be at least 2 characters';
-                      return null;
-                    },
+                    validator: nameProblem,
                   ),
                   if (_wantsUsername) ...[
                     const SizedBox(height: 12),
@@ -203,11 +212,7 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
                     autofillHints: const [AutofillHints.telephoneNumberNational],
                     prefix: const AmPrefixText('+91'),
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) return 'Please enter your phone number';
-                      if (value.replaceAll(RegExp(r'\D'), '').length != 10) return 'Phone number must be 10 digits';
-                      return null;
-                    },
+                    validator: phoneProblem,
                   ),
                   const SizedBox(height: 16),
                   AmButton('Send OTP', loading: _isLoading, onPressed: _sendOTP),

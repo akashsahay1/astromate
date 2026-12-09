@@ -9,6 +9,7 @@ import { assigneeType, BOOKING_TYPES, createBooking, createPaidBooking, SERVICE_
 // POST { pay_now: true } debits the wallet and creates the booking already paid (nothing is created when short).
 // Otherwise bookings start unpaid; pay later with POST /api/bookings/{booking_id}/pay.
 const PUBLIC_FIELDS = { _id: 0, status_history: 0 };
+const LEAD_MS = 2 * 60 * 60 * 1000;
 
 export async function GET(request: NextRequest) {
   const user = await customer(request);
@@ -36,7 +37,9 @@ export async function POST(request: NextRequest) {
   const collection = SERVICE_COLLECTION[type];
   if (typeof body.service_id !== 'string' || !body.service_id) return fail(400, 'INVALID_SERVICE', 'service_id is required');
   const when = new Date(body.scheduled_at);
-  if (isNaN(when.getTime()) || when.getTime() < Date.now()) return fail(400, 'INVALID_DATE', 'scheduled_at must be a future date/time (ISO 8601)');
+  if (isNaN(when.getTime())) return fail(400, 'INVALID_DATE', 'scheduled_at must be a date/time (ISO 8601)');
+  // 2h lead time so the team can assign a pandit / astrologer (the app checks the same before sending)
+  if (when.getTime() < Date.now() + LEAD_MS) return fail(400, 'INVALID_DATE', 'Choose a time at least 2 hours from now');
 
   const service = await (await DatabaseService.getCollection(collection)).findOne({ id: body.service_id, status: 'active' });
   if (!service) return fail(404, 'SERVICE_NOT_FOUND', 'This service is not available');

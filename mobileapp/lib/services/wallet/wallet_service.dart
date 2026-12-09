@@ -14,12 +14,9 @@ class WalletService extends ChangeNotifier {
   final LocalStorageService _localStorage = getIt<LocalStorageService>();
 
   double _currentBalance = 0.0;
-  bool _isLoading = false;
-
   bool _loaded = false;
 
   double get currentBalance => _currentBalance;
-  bool get isLoading => _isLoading;
   /// True once a real balance came from the server (so ₹0 means ₹0, not "not loaded yet").
   bool get loaded => _loaded;
 
@@ -31,35 +28,15 @@ class WalletService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Load wallet balance from API
+  /// Fetch the balance from the server. On a network error the last known balance is kept (not ₹0).
   Future<void> loadWalletBalance() async {
-    _isLoading = true;
-    notifyListeners();
-
     try {
-      final token = await _localStorage.getAuthToken();
-      if (token == null) {
-        _currentBalance = 0.0;
-        _isLoading = false;
-        notifyListeners();
-        return;
-      }
-
-      // Use unified wallet balance API for both customers and astrologers
-      final response = await _userApiService.getWalletBalance(token);
-      
-      // Admin API returns: { wallet_balance: number, user_name: string, user_email: string }
-      _currentBalance = (response['wallet_balance'] ?? 0.0).toDouble();
-      _loaded = true;
-      debugPrint('💰 Wallet balance loaded: ₹${_currentBalance.toStringAsFixed(2)}');
+      if (await _localStorage.getAuthToken() == null) return;
+      final response = await _userApiService.getWalletBalance();
+      setBalance(((response['wallet_balance'] ?? 0) as num).toDouble());
     } catch (e) {
-      debugPrint('❌ Failed to load wallet balance: $e');
-      debugPrint('❌ Error details: ${e.toString()}');
-      // keep the last known balance on a network error instead of showing ₹0
+      debugPrint('Wallet balance load failed: $e');
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
   /// Check if user has sufficient balance for chat (minimum 5 minutes)
@@ -74,23 +51,16 @@ class WalletService extends ChangeNotifier {
     return _currentBalance >= minimumRequired;
   }
 
-  /// Calculate minimum amount required for 5 minutes of chat
-  double calculateMinimumChatAmount(Astrologer astrologer) {
-    // Chat rate is per minute, minimum 5 minutes
-    return astrologer.chatRate * 5.0;
-  }
+  /// 5 minutes of chat at the server's rate (admin chat route: (chat_rate || 30) * 5).
+  double calculateMinimumChatAmount(Astrologer astrologer) => (astrologer.chatRate > 0 ? astrologer.chatRate : 30) * 5.0;
 
-  /// Calculate minimum amount required for 5 minutes of call
+  /// 5 minutes of call at the server's rate (admin calls route: video_rate || call_rate || 10, voice call_rate || 8).
   double calculateMinimumCallAmount(Astrologer astrologer, String callType) {
-    // Use different rates for voice/video calls, minimum 5 minutes
-    final double ratePerMinute;
-    if (callType == 'video') {
-      ratePerMinute = astrologer.videoRate;
-    } else {
-      ratePerMinute = astrologer.callRate; // voice call rate
-    }
-
-    return ratePerMinute * 5.0;
+    final call = astrologer.callRate;
+    final rate = callType == 'video'
+        ? (astrologer.videoRate > 0 ? astrologer.videoRate : (call > 0 ? call : 10.0))
+        : (call > 0 ? call : 8.0);
+    return rate * 5.0;
   }
 
   /// Get insufficient balance message for chat
@@ -117,88 +87,8 @@ class WalletService extends ChangeNotifier {
            'Add ₹${shortfall.toStringAsFixed(2)} to continue';
   }
 
-  /// Deduct amount from wallet (called during chat/call)
-  /// Note: This is for LOCAL tracking only during active sessions.
-  /// The actual deduction happens server-side via billing updates.
-  /// After session ends, always call refreshBalance() to sync with server.
-  Future<bool> deductAmount(double amount, String description) async {
-    // Local tracking - actual deduction is done server-side
-    // This keeps the UI responsive during active sessions
-    if (_currentBalance >= amount) {
-      _currentBalance -= amount;
-      notifyListeners();
-      debugPrint('💰 Local balance updated: -₹$amount ($description)');
-      return true;
-    }
-    debugPrint('❌ Insufficient balance for deduction: need ₹$amount, have ₹$_currentBalance');
-    return false;
-  }
-
-  /// Sync local balance with server (call after session ends)
-  Future<void> syncWithServer() async {
-    await refreshBalance();
-    debugPrint('🔄 Wallet synced with server: ₹$_currentBalance');
-  }
-
-  /// Refresh wallet balance from server
-  Future<void> refreshBalance() async {
-    try {
-      final token = await _localStorage.getAuthToken();
-      if (token == null) return;
-
-      final response = await _userApiService.getWalletBalance(token);
-      // response is already the data object from getWalletBalance
-      _currentBalance = (response['wallet_balance'] ?? 0.0).toDouble();
-      _loaded = true;
-      notifyListeners();
-      debugPrint('💰 Wallet balance refreshed: ₹$_currentBalance');
-    } catch (e) {
-      debugPrint('❌ Failed to refresh wallet balance: $e');
-    }
-  }
-
-  /// Get wallet transaction history
-  Future<List<Map<String, dynamic>>> getTransactionHistory() async {
-    try {
-      final token = await _localStorage.getAuthToken();
-      if (token == null) return [];
-
-      final response = await _userApiService.getWalletTransactions(token);
-      return List<Map<String, dynamic>>.from(response['transactions'] ?? []);
-    } catch (e) {
-      debugPrint('❌ Failed to load transaction history: $e');
-      return [];
-    }
-  }
-
-  /// Calculate estimated call/chat duration based on current balance
-  Duration getEstimatedDuration(Astrologer astrologer, String type) {
-    double ratePerMinute;
-    
-    switch (type) {
-      case 'chat':
-        ratePerMinute = astrologer.chatRate;
-        break;
-      case 'video':
-        ratePerMinute = astrologer.videoRate;
-        break;
-      case 'voice':
-      default:
-        ratePerMinute = astrologer.callRate;
-        break;
-    }
-
-    if (ratePerMinute <= 0) return Duration.zero;
-    
-    final minutesAvailable = (_currentBalance / ratePerMinute).floor();
-    return Duration(minutes: minutesAvailable);
-  }
-
   /// Format balance for display
   String get formattedBalance => '₹${_currentBalance.toStringAsFixed(2)}';
-
-  /// Check if wallet needs recharge (below minimum threshold)
-  bool get needsRecharge => _currentBalance < 100.0; // Configurable threshold
 
   /// Initialize wallet service (call this on app start)
   Future<void> initialize() async {

@@ -1,15 +1,23 @@
 // Lo Shu Grid + Lucky Number — ported from website/src/pages/LoShuGrid.tsx and LuckyNumber.tsx.
 
-int _digitSum(int n) => n.toString().split('').fold(0, (s, d) => s + int.parse(d));
+/// Sum of the decimal digits of [n] (an int or a digit string).
+int digitSum(Object n) => '$n'.split('').fold(0, (s, d) => s + (int.tryParse(d) ?? 0));
 
-int _reduce(int n) {
-  while (n > 9) {
-    n = _digitSum(n);
+/// Website `calculateNumerology`: digit sum, reduced to one digit; keeps 11/22/33 unless [force].
+int reduceNumber(String digits, {bool force = false}) {
+  var sum = digitSum(digits);
+  while (sum > 9 && (force || (sum != 11 && sum != 22 && sum != 33))) {
+    sum = digitSum(sum);
   }
-  return n;
+  return sum;
 }
 
-const _chaldean = {
+/// The Name number scores A-Z only, so a name without Latin letters would silently score 0.
+String? numerologyNameError(String name) => name.trim().isEmpty
+    ? 'Please enter your name'
+    : (!RegExp('[A-Za-z]').hasMatch(name) ? 'Please enter your name in English letters' : null);
+
+const chaldean = {
   'A': 1,
   'I': 1,
   'J': 1,
@@ -75,17 +83,17 @@ LoShuResult loShu({required String name, required DateTime dob, required bool ma
   var nameSum = 0;
   final breakdown = <String>[];
   for (final l in letters.split('')) {
-    final v = _chaldean[l] ?? 0;
+    final v = chaldean[l] ?? 0;
     nameSum += v;
     breakdown.add('$l=$v');
   }
 
-  final daySum = _digitSum(int.parse(day));
-  final driver = daySum > 9 ? _digitSum(daySum) : daySum;
+  final daySum = digitSum(int.parse(day));
+  final driver = daySum > 9 ? digitSum(daySum) : daySum;
   final conductorSum = allDigits.fold(0, (s, d) => s + d);
 
-  final yearSum = _digitSum(int.parse(year));
-  final kuaBase = yearSum > 9 ? _digitSum(yearSum) : yearSum;
+  final yearSum = digitSum(int.parse(year));
+  final kuaBase = yearSum > 9 ? digitSum(yearSum) : yearSum;
   int kua;
   String kuaCalc;
   if (male) {
@@ -93,7 +101,7 @@ LoShuResult loShu({required String name, required DateTime dob, required bool ma
     kuaCalc = '11 - $kuaBase = $kua';
     if (kua > 9) {
       final temp = kua;
-      kua = _digitSum(kua);
+      kua = digitSum(kua);
       kuaCalc = '11 - $kuaBase = $temp → $kua';
     }
   } else {
@@ -101,7 +109,7 @@ LoShuResult loShu({required String name, required DateTime dob, required bool ma
     kuaCalc = '4 + $kuaBase = $kua';
     if (kua > 9) {
       final temp = kua;
-      kua = _digitSum(kua);
+      kua = digitSum(kua);
       kuaCalc = '4 + $kuaBase = $temp → ${temp.toString().split('').join('+')} = $kua';
     }
   }
@@ -109,11 +117,11 @@ LoShuResult loShu({required String name, required DateTime dob, required bool ma
   return LoShuResult(
     allDigits: allDigits,
     driverNumber: driver,
-    conductorNumber: _reduce(conductorSum),
+    conductorNumber: reduceNumber('$conductorSum', force: true),
     conductorSum: conductorSum,
     kuaNumber: kua,
     kuaCalculation: kuaCalc,
-    nameNumber: _reduce(nameSum),
+    nameNumber: reduceNumber('$nameSum', force: true),
     nameSum: nameSum,
     nameBreakdown: breakdown,
     frequency: {for (var i = 1; i <= 9; i++) i: allDigits.where((d) => d == i).length},
@@ -251,19 +259,6 @@ const loShuMeanings = {
 };
 
 // ---------------- Lucky number ----------------
-
-/// Lucky mobile number: the digits of the number reduce to a root (1-9), compared with the
-/// birth number (day of birth reduced) and the destiny number (all DOB digits reduced).
-/// It matches when the root equals either. Null when [phone] does not have 10 digits.
-({int total, int root, int birth, int destiny})? luckyMobile(String phone, DateTime dob) {
-  var digits = phone.replaceAll(RegExp(r'\D'), '');
-  if (digits.length > 10) digits = digits.substring(digits.length - 10); // drop +91 / 0 prefixes
-  if (digits.length != 10) return null;
-  final total = digits.split('').fold(0, (s, d) => s + int.parse(d));
-  final dobDigits = '${dob.day}${dob.month}${dob.year}'.split('').fold(0, (s, d) => s + int.parse(d));
-  return (total: total, root: _reduce(total), birth: _reduce(dob.day), destiny: _reduce(dobDigits));
-}
-
 
 /// Website rule: first digit = day if day < 10 else the tens digit of the day; second = last digit of the year.
 (int, int) luckyNumber(DateTime dob) => (dob.day < 10 ? dob.day : dob.day ~/ 10, dob.year % 10);

@@ -75,9 +75,9 @@ class _PanchangScreenState extends State<PanchangScreen> {
         Semantics(
           button: true,
           label: 'Change date',
-          child: GestureDetector(
+          child: ToolCard(
             onTap: _pick,
-            child: ToolCard(children: [
+            children: [
               Row(
                 children: [
                   const DesignImage('panchang-kalash', width: 52, height: 52),
@@ -95,7 +95,7 @@ class _PanchangScreenState extends State<PanchangScreen> {
                   const Icon(Icons.calendar_today_outlined, size: 18, color: B.faint),
                 ],
               ),
-            ]),
+            ],
           ),
         ),
         ToolCard(

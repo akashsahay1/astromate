@@ -9,23 +9,6 @@ enum ChatStatus {
   cancelled,
 }
 
-extension ChatStatusExtension on ChatStatus {
-  String get name {
-    switch (this) {
-      case ChatStatus.pending:
-        return 'Pending';
-      case ChatStatus.active:
-        return 'Active';
-      case ChatStatus.completed:
-        return 'Completed';
-      case ChatStatus.cancelled:
-        return 'Cancelled';
-    }
-  }
-
-  String get displayName => name;
-}
-
 enum MessageType {
   text,
   image,
@@ -105,7 +88,7 @@ class ChatSession {
       'id': id,
       'user': user.toJson(),
       'astrologer': astrologer.toJson(),
-      'status': status.name.toLowerCase(),
+      'status': status.name,
       'rate_per_minute': ratePerMinute,
       'start_time': startTime.toIso8601String(),
       'end_time': endTime?.toIso8601String(),
@@ -129,6 +112,8 @@ class ChatSession {
       case 'completed':
         return ChatStatus.completed;
       case 'cancelled':
+      case 'rejected':
+      case 'missed':
         return ChatStatus.cancelled;
       default:
         return ChatStatus.pending;

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/astro_design.dart';
 import '../../common/design/brand.dart';
+import '../../common/utils/format.dart';
 import '../../common/widgets/google_places_address_field.dart';
 import '../../models/address.dart';
 import '../../models/booking.dart';
@@ -13,45 +14,6 @@ import '../../services/service_locator.dart';
 import '../../services/wallet/wallet_service.dart';
 import '../wallet/wallet.dart';
 import 'my_bookings.dart';
-
-String rupees(double v) => '₹${NumberFormat.decimalPattern('en_IN').format(v % 1 == 0 ? v.toInt() : v)}';
-
-/// Round white back button + title.
-class BookingsTopBar extends StatelessWidget {
-  final String title;
-  final Widget? trailing;
-  final bool back;
-  const BookingsTopBar(this.title, {super.key, this.trailing, this.back = true});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-    child: Row(
-      children: [
-        if (back) ...[
-          Container(
-            decoration: BoxDecoration(color: B.surface, shape: BoxShape.circle, boxShadow: B.sh1),
-            child: Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => Navigator.maybePop(context),
-                child: const SizedBox(width: 36, height: 36, child: Icon(Icons.chevron_left, color: B.ink, semanticLabel: 'Back')),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-        ] else
-          const SizedBox(width: 4),
-        Expanded(
-          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: B.ink)),
-        ),
-        ?trailing,
-      ],
-    ),
-  );
-}
 
 /// Network image with the design's placeholder art when missing or failing.
 class ServiceImage extends StatelessWidget {
@@ -128,7 +90,10 @@ class _PujaServicesScreenState extends State<PujaServicesScreen> {
             BookingsTopBar(
               plans ? 'Price plans' : 'Puja & mantra',
               trailing: TextButton.icon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBookingsScreen())),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(settings: const RouteSettings(name: MyBookingsScreen.fromCatalogue), builder: (_) => const MyBookingsScreen()),
+                ),
                 icon: const Icon(Icons.event_note, size: 18, color: B.red),
                 label: const Text('My bookings', style: TextStyle(color: B.red, fontWeight: FontWeight.w600, fontSize: 13)),
               ),
@@ -253,29 +218,6 @@ class _ServiceCard extends StatelessWidget {
   }
 }
 
-/// Centered icon + text + one action (empty and error states).
-class BookingsMessage extends StatelessWidget {
-  final IconData icon;
-  final String text;
-  final String action;
-  final VoidCallback onAction;
-  const BookingsMessage({super.key, required this.icon, required this.text, required this.action, required this.onAction});
-
-  @override
-  Widget build(BuildContext context) => ListView(
-    // scrollable so pull-to-refresh parents still work
-    padding: const EdgeInsets.all(16),
-    children: [
-      const SizedBox(height: 24),
-      AmEmpty(
-        icon: icon,
-        title: text,
-        action: AmButton(action, kind: AmButtonKind.outline, small: true, expand: false, onPressed: onAction),
-      ),
-    ],
-  );
-}
-
 class PujaDetailScreen extends StatelessWidget {
   final PujaService service;
   const PujaDetailScreen({super.key, required this.service});
@@ -298,7 +240,7 @@ class PujaDetailScreen extends StatelessWidget {
                     height: 210,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(26),
-                      gradient: const RadialGradient(colors: [Color(0xFFFFE9A8), B.yellow50], radius: 0.7),
+                      gradient: const RadialGradient(colors: [B.yellow100, B.yellow50], radius: 0.7),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: ServiceImage(s, height: 210),
@@ -334,15 +276,11 @@ class PujaDetailScreen extends StatelessWidget {
                   ],
                   const SizedBox(height: 18),
                   AmNote(
-                    '',
-                    child: Text(
-                      s.type == 'consultation'
-                          ? 'Pick a date and time. We assign a verified astrologer, who confirms before the session. '
-                                'Paid from your wallet; cancel before the astrologer confirms for a full refund to your wallet.'
-                          : 'Pick a date, time and address. We assign a verified pandit, who confirms before the day. '
-                                'Paid from your wallet; cancel before the pandit confirms for a full refund to your wallet.',
-                      style: const TextStyle(fontSize: 13, height: 1.4, color: B.warnInk),
-                    ),
+                    s.type == 'consultation'
+                        ? 'Pick a date and time. We assign a verified astrologer, who confirms before the session. '
+                              'Paid from your wallet; cancel before the astrologer confirms for a full refund to your wallet.'
+                        : 'Pick a date, time and address. We assign a verified pandit, who confirms before the day. '
+                              'Paid from your wallet; cancel before the pandit confirms for a full refund to your wallet.',
                   ),
                 ],
               ),
@@ -381,6 +319,7 @@ Future<void> showBookingSheet(BuildContext context, PujaService s) async {
     context: context,
     isScrollControlled: true,
     backgroundColor: B.surface,
+    showDragHandle: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(B.rSheet))),
     builder: (_) => _BookingSheet(s),
   );
@@ -393,8 +332,11 @@ Future<void> showBookingSheet(BuildContext context, PujaService s) async {
     message: '${booked.bookingId} · ${booked.serviceName}\n${DateFormat('EEE d MMM, h:mm a').format(booked.scheduledAt)}\n'
         'Paid from your wallet. We will assign ${booked.type == 'consultation' ? 'an astrologer' : 'a pandit'} shortly.',
     button: 'View my bookings',
+    // Only on the button: swiping the result away stays on this screen
+    onButton: () {
+      if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBookingsScreen()));
+    },
   );
-  if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBookingsScreen()));
 }
 
 class _BookingSheet extends StatefulWidget {
@@ -439,8 +381,13 @@ class _BookingSheetState extends State<_BookingSheet> {
   Future<void> _loadAddresses() async {
     final u = getIt<AuthService>().currentUser;
     if (u == null) return;
-    final r = await getIt<AddressesApiService>().getAddresses(u.id);
-    final list = r['addresses'] is List<Address> ? r['addresses'] as List<Address> : <Address>[];
+    List<Address> list;
+    try {
+      final r = await getIt<AddressesApiService>().getAddresses();
+      list = r['addresses'] is List<Address> ? r['addresses'] as List<Address> : <Address>[];
+    } catch (_) {
+      list = []; // saved-address chips are a shortcut; the address field still works
+    }
     if (!mounted) return;
     setState(() {
       _saved = list;
@@ -514,12 +461,14 @@ class _BookingSheetState extends State<_BookingSheet> {
       _wallet.loadWalletBalance(); // keep the cached balance fresh for other screens
       if (mounted) Navigator.pop(context, b);
     } on InsufficientBalance catch (e) {
+      if (!mounted) return;
       setState(() {
         _balance = e.available;
         _error = e.toString();
       });
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (!mounted) return;
+      setState(() => _error = e is Exception ? e.toString().replaceFirst('Exception: ', '') : 'Could not book. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -531,7 +480,21 @@ class _BookingSheetState extends State<_BookingSheet> {
     final balance = _balance;
     final short = balance == null ? 0.0 : (s.price - balance);
     final insets = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
+    // "Home · Pune" twice would collide (both highlighted, first always picked): number the repeats
+    final chips = <String, Address>{};
+    for (final a in _saved.take(4)) {
+      final base = '${a.addressTypeDisplayName} · ${a.city}';
+      var label = base;
+      for (var n = 2; chips.containsKey(label); n++) {
+        label = '$base ($n)';
+      }
+      chips[label] = a;
+    }
+    // While paying, the sheet can't be closed: closing it mid-request took the money and booked, but
+    // the confirmation never showed
+    return PopScope(
+      canPop: !_busy,
+      child: Padding(
       padding: EdgeInsets.only(bottom: insets),
       child: DraggableScrollableSheet(
         expand: false,
@@ -540,23 +503,15 @@ class _BookingSheetState extends State<_BookingSheet> {
         minChildSize: 0.5,
         builder: (_, scroll) => ListView(
           controller: scroll,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: B.line, borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            const SizedBox(height: 12),
             Text('Book ${s.nameEn}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: B.ink)),
             const SizedBox(height: 14),
             Row(
               children: [
-                Expanded(child: _pickerBox('Date', Icons.calendar_today_outlined, _date == null ? null : DateFormat('EEE, d MMM').format(_date!), _pickDate)),
+                Expanded(child: AmPickField(label: 'Date', value: _date == null ? null : DateFormat('EEE, d MMM').format(_date!), onTap: _pickDate)),
                 const SizedBox(width: 10),
-                Expanded(child: _pickerBox('Time', Icons.schedule, _time?.format(context), _pickTime)),
+                Expanded(child: AmPickField(label: 'Time', icon: Icons.schedule, value: _time?.format(context), onTap: _pickTime)),
               ],
             ),
             const Padding(
@@ -567,11 +522,9 @@ class _BookingSheetState extends State<_BookingSheet> {
               const SizedBox(height: 14),
               if (_saved.isNotEmpty) ...[
                 AmChips(
-                  options: [for (final a in _saved.take(4)) '${a.addressTypeDisplayName} · ${a.city}'],
-                  selected: {for (final a in _saved.take(4)) if (_address.text == a.fullAddress) '${a.addressTypeDisplayName} · ${a.city}'},
-                  onToggle: (label) => setState(() {
-                    _address.text = _saved.take(4).firstWhere((a) => '${a.addressTypeDisplayName} · ${a.city}' == label).fullAddress;
-                  }),
+                  options: chips.keys.toList(),
+                  selected: {for (final e in chips.entries) if (_address.text == e.value.fullAddress) e.key},
+                  onToggle: (label) => setState(() => _address.text = chips[label]!.fullAddress),
                 ),
                 const SizedBox(height: 10),
               ],
@@ -626,38 +579,9 @@ class _BookingSheetState extends State<_BookingSheet> {
           ],
         ),
       ),
+    ),
     );
   }
-
-  Widget _pickerBox(String label, IconData icon, String? text, VoidCallback onTap) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(left: 2, bottom: 6),
-        child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
-      ),
-      Material(
-        color: B.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(B.rField), side: const BorderSide(color: B.line)),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(B.rField),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 50),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(text ?? 'Select', style: TextStyle(fontSize: 15, fontWeight: text == null ? FontWeight.w400 : FontWeight.w500, color: text == null ? B.faint : B.ink)),
-                ),
-                Icon(icon, size: 18, color: B.faint),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ],
-  );
 
   Widget _row(String a, String b, {bool bold = false, Color? color}) => Row(
     children: [

@@ -76,8 +76,18 @@ class DioClient {
             return handler.next(error);
           }
 
+          // A refresh already finished since this request was sent: just retry with the new token
+          // (refreshing again would rotate the refresh token for nothing)
+          final sentWith = opts.headers['Authorization'];
+          String? newToken = _token != null && sentWith != 'Bearer $_token' ? _token : null;
           // All concurrent 401s wait on the same refresh, then retry once with the new token.
-          final newToken = await refreshTokens();
+          if (newToken == null) {
+            try {
+              newToken = await refreshTokens();
+            } catch (_) {
+              return handler.next(error); // refresh didn't reach the server (offline): keep the session
+            }
+          }
           if (newToken == null) {
             await _handleAuthFailure('Session expired');
             return handler.next(error);
@@ -101,7 +111,9 @@ class DioClient {
   /// Called with the new access token after a refresh, so AuthService/secure storage stay in sync.
   static Future<void> Function(String token)? onTokenRefreshed;
 
-  /// Single-flight token refresh. Returns the new access token, or null if the session is over.
+  /// Single-flight token refresh. Returns the new access token, null if the server says the session is
+  /// over (401/403 or no refresh token), and throws when the refresh couldn't be done (network, 5xx):
+  /// a flaky connection must not log the user out.
   static Future<String?> refreshTokens() => _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
 
   static Future<String?> _doRefresh() async {
@@ -110,8 +122,15 @@ class DioClient {
       final refreshToken = prefs.getString('refresh_token');
       if (refreshToken == null) return null;
       // bare Dio (no interceptors) so a failing refresh can't recurse; same base URL + transport as the app
-      final response = await (Dio(BaseOptions(baseUrl: _dio.options.baseUrl))..httpClientAdapter = _dio.httpClientAdapter)
-          .post('/auth/refresh', data: {'refresh_token': refreshToken});
+      final Response response;
+      try {
+        response = await (Dio(BaseOptions(baseUrl: _dio.options.baseUrl))..httpClientAdapter = _dio.httpClientAdapter)
+            .post('/auth/refresh', data: {'refresh_token': refreshToken}, options: Options(headers: {'x-client-type': 'mobile'})); // tokens in the body
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        if (status == 401 || status == 403) return null;
+        rethrow;
+      }
       final data = response.data['data'];
       final newToken = data['access_token'] as String;
       await prefs.setString('auth_token', newToken);
@@ -120,8 +139,10 @@ class DioClient {
       await onTokenRefreshed?.call(newToken);
       debugPrint('✅ Token refreshed successfully');
       return newToken;
+    } on DioException {
+      rethrow;
     } catch (e) {
-      debugPrint('❌ Token refresh failed: $e');
+      debugPrint('❌ Token refresh failed: $e'); // malformed answer: treat the session as over
       return null;
     }
   }
@@ -136,7 +157,12 @@ class DioClient {
   }
 
   /// Handle authentication failure - clear data and notify callback
-  static Future<void> _handleAuthFailure(String reason) async {
+  static Future<void>? _failing;
+  /// Runs once even when several requests hit the same dead session at the same time
+  static Future<void> _handleAuthFailure(String reason) =>
+      _failing ??= _doAuthFailure(reason).whenComplete(() => _failing = null);
+
+  static Future<void> _doAuthFailure(String reason) async {
     debugPrint('🔐 Handling auth failure: $reason');
 
     // Clear auth token from Dio

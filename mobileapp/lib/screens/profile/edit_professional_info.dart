@@ -2,9 +2,9 @@ import '../../services/api/bookings_api_service.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
-import '../../common/utils/validation_patterns.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
+import '../auth/auth_kit.dart';
 
 class EditProfessionalInfoScreen extends StatefulWidget {
   const EditProfessionalInfoScreen({super.key});
@@ -56,10 +56,13 @@ class _EditProfessionalInfoScreenState
 
   Future<void> _loadData() async {
     try {
-      // Load available options
-      final options = await _authService.getAstrologerOptions();
-      _availableLanguages = options['languages'] ?? [];
-      _availableSkills = options['skills'] ?? [];
+      // The saved profile is loaded even if the option lists fail (one try around both left the form
+      // empty, and saving it then wiped the bio and skills)
+      try {
+        final options = await _authService.getAstrologerOptions();
+        _availableLanguages = options['languages'] ?? [];
+        _availableSkills = options['skills'] ?? [];
+      } catch (_) {/* saved values below still show */}
       if (_authService.currentUser?.isPandit == true) {
         // Pandit "skills" are the pujas / mantra jaaps they perform, from the bookable catalogue
         try {
@@ -88,15 +91,21 @@ class _EditProfessionalInfoScreenState
           _selectedSkills.addAll(user.skills!);
         }
 
+        // Options failed to load: still show what's saved so it isn't dropped
+        for (final l in _selectedLanguages) {
+          if (!_availableLanguages.contains(l)) _availableLanguages = [..._availableLanguages, l];
+        }
+        for (final k in _selectedSkills) {
+          if (!_availableSkills.contains(k)) _availableSkills = [..._availableSkills, k];
+        }
+
         // Parse qualifications
         if (user.qualifications != null && user.qualifications!.isNotEmpty) {
           _qualificationsList.addAll(user.qualifications!);
         }
       }
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -140,18 +149,7 @@ class _EditProfessionalInfoScreenState
         Navigator.of(context).pop(true);
       }
     } catch (e) {
-      String errorMessage = 'Failed to update profile';
-      final errorString = e.toString();
-      final extractedMessage = ValidationPatterns.extractExceptionMessage(
-        errorString,
-      );
-      if (extractedMessage != null) {
-        errorMessage = extractedMessage;
-      }
-
-      if (mounted) {
-        showAmToast(context, errorMessage, tone: AmTone.danger);
-      }
+      if (mounted) showAmToast(context, errorText(e, 'Failed to update profile'), tone: AmTone.danger);
     } finally {
       if (mounted) {
         setState(() {
@@ -169,11 +167,6 @@ class _EditProfessionalInfoScreenState
       });
     }
   }
-
-  Widget _over(String text) => Padding(
-        padding: const EdgeInsets.only(left: 2, top: 20, bottom: 8),
-        child: Text(text.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
-      );
 
   /// AmChips that can be shown read-only (approved profiles).
   Widget _chips(List<String> available, Set<String> selected, {bool locked = false}) {
@@ -204,7 +197,7 @@ class _EditProfessionalInfoScreenState
           ),
         )
       else
-        _over('Qualifications'),
+        overline('Qualifications'),
       if (_qualificationsList.isNotEmpty) ...[
         const SizedBox(height: 10),
         Wrap(spacing: 6, runSpacing: 6, children: [
@@ -287,9 +280,9 @@ class _EditProfessionalInfoScreenState
                       },
                     ),
                   ),
-                  _over(isPandit ? 'Puja specialties · pick at least 2' : 'Skills · pick at least 2'),
+                  overline(isPandit ? 'Puja specialties · pick at least 2' : 'Skills · pick at least 2'),
                   _chips(_availableSkills, _selectedSkills, locked: locked),
-                  _over('Languages · pick at least 1'),
+                  overline('Languages · pick at least 1'),
                   _chips(_availableLanguages, _selectedLanguages),
                   const SizedBox(height: 20),
                   _qualifications(locked),

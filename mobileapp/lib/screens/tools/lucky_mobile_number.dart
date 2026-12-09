@@ -5,6 +5,7 @@ import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../widgets/home/tool_kit.dart';
 import '../../services/astro/mobile_numerology.dart';
+import '../../services/astro/numerology.dart' show numerologyNameError;
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 
@@ -37,11 +38,12 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
   }
 
   Future<void> _pick() async {
-    final d = await showDatePicker(context: context, initialDate: _dob ?? DateTime(2000, 1, 1), firstDate: DateTime(1900), lastDate: DateTime.now());
+    final d = await pickDob(context, _dob);
     if (d != null) {
       setState(() {
         _dob = d;
         _dobError = null;
+        _result = null; // edited input → check again
       });
     }
   }
@@ -49,10 +51,12 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
   void _calculate() {
     FocusScope.of(context).unfocus();
     setState(() {
-      _nameError = _name.text.trim().isEmpty ? 'Please enter your name' : null;
+      _nameError = numerologyNameError(_name.text); // a non-Latin name would score Name number 0
       _phoneError = _phone.text.isEmpty
           ? 'Please enter your mobile number'
-          : (_phone.text.length != 10 ? 'Please enter a 10-digit mobile number' : null);
+          : (_phone.text.length != 10
+                ? 'Please enter a 10-digit mobile number'
+                : (!RegExp('^[6-9]').hasMatch(_phone.text) ? 'Indian mobile numbers start with 6, 7, 8 or 9' : null));
       _dobError = _dob == null ? 'Please enter your date of birth' : null;
       if (_nameError != null || _phoneError != null || _dobError != null) return;
       _result = mobileReport(name: _name.text, dob: _dob!, mobile: _phone.text);
@@ -75,7 +79,10 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
               controller: _name,
               hint: 'Your full name',
               textCapitalization: TextCapitalization.words,
-              onChanged: (_) => _nameError == null ? null : setState(() => _nameError = null),
+              onChanged: (_) => setState(() {
+                _nameError = null;
+                _result = null;
+              }),
               validator: (_) => _nameError,
             ),
             const SizedBox(height: 12),
@@ -86,7 +93,10 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
               prefix: const AmPrefixText('+91'),
               keyboardType: TextInputType.phone,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-              onChanged: (_) => _phoneError == null ? null : setState(() => _phoneError = null),
+              onChanged: (_) => setState(() {
+                _phoneError = null;
+                _result = null;
+              }),
               validator: (_) => _phoneError,
             ),
           ]),
@@ -133,24 +143,22 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
   Widget _digitCount(MobileReport r) => ToolCard(children: [
     _head(Icons.pin_outlined, 'Digit count'),
     _grid(5, [
-      for (var d = 0; d < 10; d++)
-        () {
-          final c = r.mobile.split('').where((x) => x == '$d').length;
-          return Container(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            decoration: BoxDecoration(
-              color: c == 0 ? B.fill : B.red50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c == 0 ? B.fill : B.red100),
-            ),
-            child: Column(children: [
-              Text('$d', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c == 0 ? B.faint : B.red)),
-              Text('$c times', style: TextStyle(fontSize: 11, color: c == 0 ? B.faint : B.mute)),
-            ]),
-          );
-        }(),
+      for (var d = 0; d < 10; d++) _countCell(d, r.mobile.split('').where((x) => x == '$d').length),
     ]),
   ]);
+
+  Widget _countCell(int d, int c) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    decoration: BoxDecoration(
+      color: c == 0 ? B.fill : B.red50,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: c == 0 ? B.fill : B.red100),
+    ),
+    child: Column(children: [
+      Text('$d', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c == 0 ? B.faint : B.red)),
+      Text('$c times', style: TextStyle(fontSize: 11, color: c == 0 ? B.faint : B.mute)),
+    ]),
+  );
 
   /// PositionAnalysis (digit grid, combination groups, last-4 analysis)
   Widget _positions(MobileReport r) {
@@ -203,14 +211,13 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
   Widget _compatibility(MobileReport r) => ToolCard(children: [
     _head(Icons.handshake_outlined, 'Compatibility with mobile number'),
     for (final (label, n) in [('Moolank ${r.moolank}', r.moolank), ('Bhagyank ${r.bhagyank}', r.bhagyank), ('Name Number ${r.namank}', r.namank)])
-      () {
-        final (rel, text) = compatibility(r.mobileYog, n);
-        return Row(children: [
-          Expanded(child: Text('Mobile number ${r.mobileYog} and $label', style: const TextStyle(fontSize: 13, color: B.ink2))),
-          const SizedBox(width: 8),
-          AmBadge(text, tone: switch (rel) { Relation.good => AmTone.success, Relation.bad => AmTone.danger, Relation.neutral => AmTone.neutral }),
-        ]);
-      }(),
+      _compatRow('Mobile number ${r.mobileYog} and $label', compatibility(r.mobileYog, n)),
+  ]);
+
+  Widget _compatRow(String label, (Relation, String) c) => Row(children: [
+    Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: B.ink2))),
+    const SizedBox(width: 8),
+    AmBadge(c.$2, tone: switch (c.$1) { Relation.good => AmTone.success, Relation.bad => AmTone.danger, Relation.neutral => AmTone.neutral }),
   ]);
 
   /// SpecialRulesCard
@@ -277,15 +284,8 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
     return ToolCard(children: [
       _head(Icons.lightbulb_outline, 'Special suggestions for Moolank ${r.moolank} and Bhagyank ${r.bhagyank}'),
       AmNote(
-        '',
+        'Important: as per Moolank ${r.moolank} and Bhagyank ${r.bhagyank}, use only the friendly numbers ${friends.join(', ')}.',
         icon: Icons.warning_amber_rounded,
-        child: Text.rich(
-          TextSpan(children: [
-            const TextSpan(text: 'Important: ', style: TextStyle(fontWeight: FontWeight.w700)),
-            TextSpan(text: 'As per Moolank ${r.moolank} and Bhagyank ${r.bhagyank}, use only the friendly numbers ${friends.join(', ')}.'),
-          ]),
-          style: const TextStyle(fontSize: 13, color: B.warnInk, height: 1.4),
-        ),
       ),
       if (change.contains(true)) ...[
         const Text('Your number needs changes', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.red)),
@@ -298,39 +298,39 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
       if (options.isNotEmpty) ...[
         _sub('Auspicious last-4-digit options for you'),
         _grid(3, [
-          for (var i = 0; i < options.length; i++)
-            () {
-              final selected = i == _option;
-              final matching = options[i].join() == current.join();
-              return InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => setState(() => _option = i),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    color: selected ? B.yellow100 : (matching ? B.yellow50 : B.surface),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: selected ? B.yellow600 : (matching ? B.yellow : B.line), width: selected || matching ? 2 : 1),
-                  ),
-                  child: Column(children: [
-                    Text('Option ${i + 1}', style: const TextStyle(fontSize: 11, color: B.mute)),
-                    Text(options[i].join(), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: selected ? B.ink : B.red)),
-                  ]),
-                ),
-              );
-            }(),
+          for (var i = 0; i < options.length; i++) _optionTile(i, options[i].join(), matching: options[i].join() == current.join()),
         ]),
       ],
       _sub('Analysis of each position:'),
       for (var i = 0; i < 4; i++)
         _digitRow(best[i], '${['7th', '8th', '9th', '10th'][i]} Position - ${planetNames[best[i]]}', positionReason(i + 7, best[i]), _posBg(i + 7), _posFg(i + 7)),
       _sub('Common friendly numbers — use only these digits:'),
-      _chips(friends, B.red, Colors.white),
+      _chips(friends, B.red, B.surface),
       _sub('Auspicious total numbers'),
       _chips(friends, B.success50, B.success),
       _sub('Avoid these numbers'),
       _chips(avoidNumbers(r.moolank, r.bhagyank), B.red50, B.red),
     ]);
+  }
+
+  Widget _optionTile(int i, String digits, {required bool matching}) {
+    final selected = i == _option;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => setState(() => _option = i),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? B.yellow100 : (matching ? B.yellow50 : B.surface),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: selected ? B.yellow600 : (matching ? B.yellow : B.line), width: selected || matching ? 2 : 1),
+        ),
+        child: Column(children: [
+          Text('Option ${i + 1}', style: const TextStyle(fontSize: 11, color: B.mute)),
+          Text(digits, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: selected ? B.ink : B.red)),
+        ]),
+      ),
+    );
   }
 
   /// PersonalSuggestions (static text on the website too)
@@ -370,7 +370,7 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
   // ---------------- Pieces ----------------
 
   static Color _posBg(int p) => switch (p) { 7 => B.yellow600, 8 || 10 => B.red, 9 => B.yellow, _ => B.yellow50 };
-  static Color _posFg(int p) => p == 8 || p == 10 || p == 7 ? Colors.white : B.ink;
+  static Color _posFg(int p) => p == 8 || p == 10 || p == 7 ? B.surface : B.ink;
 
   Widget _head(IconData icon, String title) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Icon(icon, size: 20, color: B.red),
@@ -434,7 +434,7 @@ class _LuckyMobileNumberScreenState extends State<LuckyMobileNumberScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(6)),
-                child: Text(p.info.pair, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                child: Text(p.info.pair, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: B.surface)),
               ),
               const SizedBox(height: 6),
               Text(p.info.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: B.ink)),

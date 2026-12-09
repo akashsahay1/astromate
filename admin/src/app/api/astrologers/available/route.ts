@@ -108,13 +108,15 @@ export async function GET(request: NextRequest) {
           experience_years: astrologer.experience_years ?? 0,
           // "Online" = switch on AND a phone that can ring; accounts never signed in on a phone stay offline
           is_online: canRing(astrologer),
+          // live 'online' | 'busy' | 'offline' kept by server.mjs (the apps then follow socket updates)
+          status: (globalThis as { __astromateStatus?: Map<string, string> }).__astromateStatus?.get(astrologer.user_id) ?? (canRing(astrologer) ? 'online' : 'offline'),
           is_featured: astrologer.is_featured === true,
           account_status: astrologer.account_status,
           verification_status: astrologer.verification_status || 'pending', // Include verification status
           rating: astrologer.rating ?? 0, // real rating only; new astrologers have none
           total_reviews: astrologer.total_reviews || 0,
           total_consultations: realSessionCount, // Use real count from sessions collection
-          chat_rate: astrologer.chat_rate || 15,
+          chat_rate: astrologer.chat_rate || 30, // same default chat creation and billing use (chat/route.ts, server.mjs)
           call_rate: astrologer.call_rate || 25,
           video_rate: astrologer.video_rate || 35,
           is_available: canRing(astrologer),

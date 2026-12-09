@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as socket_io;
 import '../../models/chat.dart';
 import '../../models/user.dart';
-import '../../models/enums.dart';
 import '../../config/config.dart';
 import '../service_locator.dart';
 import '../local/local_storage_service.dart';
@@ -17,6 +16,10 @@ class SocketService extends ChangeNotifier {
   SocketService._();
 
   socket_io.Socket? _socket;
+
+  /// Astrologer id → 'online' | 'busy' | 'offline', pushed by the server the moment it changes
+  /// (a full snapshot on connect, then one change at a time). Cards listen to this to update in place.
+  static final ValueNotifier<Map<String, String>> liveStatus = ValueNotifier(const {});
   final LocalStorageService _localStorage = getIt<LocalStorageService>();
   
   // Connection state
@@ -25,16 +28,9 @@ class SocketService extends ChangeNotifier {
   String? _currentChatSessionId;
   User? _currentUser;
   
-  // Activity tracking
-  Timer? _heartbeatTimer;
-  DateTime _lastActivity = DateTime.now();
-  static const int _heartbeatIntervalSeconds = 30; // Send heartbeat every 30 seconds
-  
   // Stream controllers for real-time data
   final StreamController<ChatMessage> _messageStreamController =
       StreamController<ChatMessage>.broadcast();
-  final StreamController<ChatSession> _sessionUpdateStreamController =
-      StreamController<ChatSession>.broadcast();
   final StreamController<bool> _connectionStreamController =
       StreamController<bool>.broadcast();
   final StreamController<Map<String, dynamic>> _typingStreamController =
@@ -57,12 +53,9 @@ class SocketService extends ChangeNotifier {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _callEndedStreamController =
       StreamController<Map<String, dynamic>>.broadcast();
-  final StreamController<Map<String, dynamic>> _callErrorStreamController =
-      StreamController<Map<String, dynamic>>.broadcast();
 
   // Getters
   bool get isConnected => _isConnected;
-  bool get isConnecting => _isConnecting;
   String? get currentChatSessionId => _currentChatSessionId;
 
   /// Ensure socket is connected, with retry logic
@@ -72,8 +65,6 @@ class SocketService extends ChangeNotifier {
 
     for (int attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        debugPrint('🔌 Connection attempt $attempt of $maxRetries');
-
         if (!_isConnecting) {
           await connect();
         }
@@ -81,12 +72,8 @@ class SocketService extends ChangeNotifier {
         // Wait for connection with timeout
         await waitForConnection(timeout: timeout);
 
-        if (_isConnected) {
-          debugPrint('✅ Socket connected on attempt $attempt');
-          return;
-        }
+        if (_isConnected) return;
       } catch (e) {
-        debugPrint('❌ Connection attempt $attempt failed: $e');
         if (attempt == maxRetries) {
           throw Exception('Failed to connect to server after $maxRetries attempts');
         }
@@ -133,7 +120,6 @@ class SocketService extends ChangeNotifier {
   
   // Streams
   Stream<ChatMessage> get messageStream => _messageStreamController.stream;
-  Stream<ChatSession> get sessionUpdateStream => _sessionUpdateStreamController.stream;
   Stream<bool> get connectionStream => _connectionStreamController.stream;
   Stream<Map<String, dynamic>> get typingStream => _typingStreamController.stream;
   Stream<Map<String, dynamic>> get incomingCallStream => _incomingCallStreamController.stream;
@@ -146,7 +132,6 @@ class SocketService extends ChangeNotifier {
   Stream<Map<String, dynamic>> get callAnsweredStream => _callAnsweredStreamController.stream;
   Stream<Map<String, dynamic>> get callRejectedStream => _callRejectedStreamController.stream;
   Stream<Map<String, dynamic>> get callEndedStream => _callEndedStreamController.stream;
-  Stream<Map<String, dynamic>> get callErrorStream => _callErrorStreamController.stream;
 
   /// Initialize socket connection
   Future<void> connect({String? serverUrl}) async {
@@ -169,12 +154,7 @@ class SocketService extends ChangeNotifier {
       
       // Socket.IO server URL (use provided or from config)
       final socketUrl = serverUrl ?? await Config.socketUrl;
-      
-      debugPrint('🔌 Connecting to Socket.IO server: $socketUrl');
-      
-      // Determine user type based on role - use standardized types: 'customer' or 'astrologer'
-      final userType = _currentUser!.role.value == 'astrologer' ? 'astrologer' : 'customer';
-      debugPrint('🔌 Socket connecting as: $userType (role: ${_currentUser!.role.value})');
+
 
       // Fresh socket every time: the io() cache would otherwise hand back the old Manager and we'd stack
       // a second set of handlers on it (duplicate messages, duplicate incoming-call screens).
@@ -194,7 +174,6 @@ class SocketService extends ChangeNotifier {
       
     } catch (e) {
       _isConnecting = false;
-      debugPrint('❌ Socket connection failed: $e');
       notifyListeners();
       rethrow;
     }
@@ -205,63 +184,42 @@ class SocketService extends ChangeNotifier {
     if (_socket == null) return;
     
     // Connection events
+    // The server joins our user room from the token at connect (no separate "authenticate" step)
     _socket!.onConnect((_) {
-      debugPrint('✅ Socket connected successfully');
       _isConnected = true;
       _isConnecting = false;
       _connectionStreamController.add(true);
-      _startHeartbeat();
 
       // After a network drop the server forgets our rooms — rejoin the open chat
       if (_currentChatSessionId != null) {
         _socket!.emit('join_chat_session', {'sessionId': _currentChatSessionId});
       }
 
-      // CRITICAL: Emit authenticate event so backend joins user to their room
-      // Without this, user won't receive incoming_call or other targeted events
-      if (_currentUser != null) {
-        final userType = _currentUser!.role.value == 'astrologer' ? 'astrologer' : 'customer';
-        debugPrint('🔐 Emitting authenticate event: userId=${_currentUser!.id}, userType=$userType');
-        _socket!.emit('authenticate', {
-          'userId': _currentUser!.id,
-          'userType': userType,
-        });
-      }
+      notifyListeners();
+    });
 
-      notifyListeners();
-    });
-    
     _socket!.onDisconnect((_) {
-      debugPrint('🔌 Socket disconnected');
       _isConnected = false;
       _isConnecting = false;
-      _stopHeartbeat();
       _connectionStreamController.add(false);
       notifyListeners();
     });
-    
+
     _socket!.onConnectError((error) {
-      debugPrint('❌ Socket connection error: $error');
+      debugPrint('Socket connection error: $error');
       _isConnected = false;
       _isConnecting = false;
       _connectionStreamController.add(false);
       notifyListeners();
-    });
-    
-    // Authentication events
-    _socket!.on('authenticated', (data) {
-      debugPrint('✅ Socket authenticated: $data');
     });
     
     _socket!.on('authentication_error', (data) {
-      debugPrint('❌ Socket authentication error: $data');
-      // Check if error indicates user not found / deleted
+      // User not found / deleted / token dead: log out
       final errorMsg = data?.toString().toLowerCase() ?? '';
       if (errorMsg.contains('not found') ||
           errorMsg.contains('invalid') ||
           errorMsg.contains('expired') ||
           errorMsg.contains('deleted')) {
-        debugPrint('🚨 Socket auth error indicates user issue - triggering forced logout');
         if (DioClient.onAuthFailure != null) {
           DioClient.onAuthFailure!('Socket authentication failed');
         }
@@ -270,344 +228,102 @@ class SocketService extends ChangeNotifier {
 
     // Force logout event - triggered when admin deletes the user
     _socket!.on('force_logout', (data) {
-      debugPrint('🚨 [SOCKET] Force logout received: $data');
       final reason = data?['reason']?.toString() ?? 'Account deleted';
       if (DioClient.onAuthFailure != null) {
         DioClient.onAuthFailure!(reason);
       }
     });
 
-    // Chat events
+    // Chat events (no payloads in logs: they carry message text)
     _socket!.on('new_message', (data) {
-      debugPrint('📨 Received new message: $data');
       try {
-        final message = ChatMessage.fromJson(data);
-        _messageStreamController.add(message);
+        _messageStreamController.add(ChatMessage.fromJson(data));
       } catch (e) {
-        debugPrint('❌ Failed to parse message: $e');
+        debugPrint('Failed to parse message: $e');
       }
     });
-    
-    _socket!.on('chat_history', (data) {
-      debugPrint('📚 Received chat history: ${data['messages']?.length ?? 0} messages');
-    });
-    
-    _socket!.on('typing_start', (data) {
-      debugPrint('✍️ User typing: $data');
-      _typingStreamController.add({...data, 'isTyping': true});
-    });
-    
-    _socket!.on('typing_stop', (data) {
-      debugPrint('✋ User stopped typing: $data');
-      _typingStreamController.add({...data, 'isTyping': false});
-    });
-    
-    _socket!.on('messages_read', (data) {
-      debugPrint('👁️ Messages marked as read: $data');
-    });
-    
-    // WebRTC Call events
-    _socket!.on('incoming_call', (data) {
-      debugPrint('📞 [SOCKET] Incoming call received: $data');
-      try {
-        final callData = Map<String, dynamic>.from(data);
-        _incomingCallStreamController.add(callData);
-        debugPrint('📞 [SOCKET] Incoming call pushed to stream');
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling incoming call: $e');
-      }
-    });
-
-    // Chat session events (similar to call flow)
-    _socket!.on('incoming_chat', (data) {
-      debugPrint('💬 [SOCKET] Incoming chat received: $data');
-      try {
-        final chatData = Map<String, dynamic>.from(data);
-        _incomingChatStreamController.add(chatData);
-        debugPrint('💬 [SOCKET] Incoming chat pushed to stream');
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling incoming chat: $e');
-      }
-    });
-
-    _socket!.on('chat_initiated', (data) {
-      debugPrint('💬 [SOCKET] Chat initiated response: $data');
-    });
-
-    _socket!.on('chat_accepted', (data) {
-      debugPrint('✅ [SOCKET] Chat accepted: $data');
-      try {
-        final chatData = Map<String, dynamic>.from(data);
-        _chatAcceptedStreamController.add(chatData);
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling chat accepted: $e');
-      }
-    });
-
-    _socket!.on('chat_rejected', (data) {
-      debugPrint('❌ [SOCKET] Chat rejected: $data');
-      try {
-        final chatData = Map<String, dynamic>.from(data);
-        _chatRejectedStreamController.add(chatData);
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling chat rejected: $e');
-      }
-    });
-
-    _socket!.on('chat_error', (data) {
-      debugPrint('❌ [SOCKET] Chat error: $data');
-    });
-
-    // Listen for message sent confirmation (for sender to add message to UI)
+    // The sender's own message comes back in 'message'
     _socket!.on('message_sent', (data) {
-      debugPrint('✅ [SOCKET] Message sent confirmation: $data');
       try {
-        // The server sends the full message in the 'message' field
-        if (data['message'] != null) {
-          final message = ChatMessage.fromJson(data['message']);
-          _messageStreamController.add(message);
-        }
+        if (data['message'] != null) _messageStreamController.add(ChatMessage.fromJson(data['message']));
       } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling message_sent: $e');
+        debugPrint('Failed to parse sent message: $e');
+      }
+    });
+    _socket!.on('typing_start', (data) => _typingStreamController.add({...data, 'isTyping': true}));
+    _socket!.on('typing_stop', (data) => _typingStreamController.add({...data, 'isTyping': false}));
+
+    void forward(String event, StreamController<Map<String, dynamic>> to) => _socket!.on(event, (data) {
+          if (data is Map) to.add(Map<String, dynamic>.from(data));
+        });
+    forward('incoming_call', _incomingCallStreamController);
+    forward('incoming_chat', _incomingChatStreamController);
+    forward('chat_accepted', _chatAcceptedStreamController);
+    forward('chat_rejected', _chatRejectedStreamController);
+    forward('chat_ended', _chatEndedStreamController);
+    forward('call_answered', _callAnsweredStreamController);
+    forward('call_rejected', _callRejectedStreamController);
+    forward('call_ended', _callEndedStreamController);
+    _socket!.on('astrologer_statuses', (data) {
+      if (data is Map) liveStatus.value = data.map((k, v) => MapEntry('$k', '$v'));
+    });
+    _socket!.on('astrologer_status', (data) {
+      if (data is Map && data['astrologer_id'] != null) {
+        liveStatus.value = {...liveStatus.value, '${data['astrologer_id']}': '${data['status']}'};
       }
     });
 
-    _socket!.on('chat_ended', (data) {
-      debugPrint('🔚 [SOCKET] Chat ended: $data');
-      try {
-        final chatData = Map<String, dynamic>.from(data);
-        _chatEndedStreamController.add(chatData);
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling chat ended: $e');
-      }
-    });
-    
-    _socket!.on('call_initiated', (data) {
-      debugPrint('📞 [SOCKET] Call initiated: $data');
-    });
-
-    _socket!.on('call_answered', (data) {
-      debugPrint('✅ [SOCKET] Call answered: $data');
-      try {
-        final callData = Map<String, dynamic>.from(data);
-        _callAnsweredStreamController.add(callData);
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling call_answered: $e');
-      }
-    });
-
-    _socket!.on('call_rejected', (data) {
-      debugPrint('❌ [SOCKET] Call rejected: $data');
-      try {
-        final callData = Map<String, dynamic>.from(data);
-        _callRejectedStreamController.add(callData);
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling call_rejected: $e');
-      }
-    });
-
-    _socket!.on('call_ended', (data) {
-      debugPrint('📴 [SOCKET] Call ended: $data');
-      try {
-        final callData = Map<String, dynamic>.from(data);
-        _callEndedStreamController.add(callData);
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling call_ended: $e');
-      }
-    });
-
-    _socket!.on('call_error', (data) {
-      debugPrint('❌ [SOCKET] Call error: $data');
-      try {
-        final callData = Map<String, dynamic>.from(data);
-        _callErrorStreamController.add(callData);
-      } catch (e) {
-        debugPrint('❌ [SOCKET] Error handling call_error: $e');
-      }
-    });
-    
     // Re-attach listeners other services registered via on(), so they survive logout/login and new sockets
     _externalListeners.forEach((event, callbacks) {
       for (final cb in callbacks) {
         _socket!.on(event, cb);
       }
     });
+  }
 
-    // WebRTC Signaling events
-    _socket!.on('webrtc_offer', (data) {
-      debugPrint('📨 WebRTC offer received: $data');
-    });
-    
-    _socket!.on('webrtc_answer', (data) {
-      debugPrint('📨 WebRTC answer received: $data');
-    });
-    
-    _socket!.on('webrtc_ice_candidate', (data) {
-      debugPrint('🧊 ICE candidate received: $data');
-    });
-    
-    // Presence events
-    _socket!.on('user_online', (data) {
-      debugPrint('🟢 User online: $data');
-    });
-    
-    _socket!.on('user_offline', (data) {
-      debugPrint('🔴 User offline: $data');
-    });
-    
-    // Error events
-    _socket!.on('error', (error) {
-      debugPrint('❌ Socket error: $error');
-    });
+  /// User actions that must not silently wait for a reconnect: throws when offline so the UI can say so.
+  void _emitOrThrow(String event, Map<String, dynamic> data) {
+    if (!_isConnected || _socket == null) throw Exception('Socket not connected');
+    _socket!.emit(event, data);
   }
 
   /// Join a chat session room
   Future<void> joinChatSession(String chatSessionId) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-    
-    debugPrint('🏠 Joining chat session: $chatSessionId');
+    _emitOrThrow('join_chat_session', {'sessionId': chatSessionId});
     _currentChatSessionId = chatSessionId;
-    
-    _socket!.emit('join_chat_session', {
-      'sessionId': chatSessionId,
-    });
   }
 
   /// Leave current chat session room
   Future<void> leaveChatSession() async {
-    if (!_isConnected || _socket == null || _currentChatSessionId == null) {
-      return;
-    }
-    
-    debugPrint('🚪 Leaving chat session: $_currentChatSessionId');
-    
-    _socket!.emit('leave_chat_session', {
-      'sessionId': _currentChatSessionId,
-    });
-    
+    if (_currentChatSessionId == null) return;
+    emit('leave_chat_session', {'sessionId': _currentChatSessionId});
     _currentChatSessionId = null;
   }
 
-  /// Send a text message
-  Future<void> sendMessage(String chatSessionId, String content, {String messageType = 'text', String? imageUrl, String? voiceUrl}) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('💬 Sending message: $content');
-
-    final messageData = {
+  /// Send a text (or, with [imageUrl], an image) message
+  Future<void> sendMessage(String chatSessionId, String content, {String messageType = 'text', String? imageUrl}) async {
+    _emitOrThrow('send_message', {
       'sessionId': chatSessionId,
       'content': content,
       'messageType': messageType,
       'imageUrl': ?imageUrl,
-      'voiceUrl': ?voiceUrl,
-    };
-
-    _socket!.emit('send_message', messageData);
+    });
   }
 
-  /// Send an image message
-  Future<void> sendImageMessage(String chatSessionId, String imageUrl) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('📷 Sending image message: $imageUrl');
-
-    final messageData = {
-      'sessionId': chatSessionId,
-      'content': '',
-      'messageType': 'image',
-      'imageUrl': imageUrl,
-    };
-
-    _socket!.emit('send_message', messageData);
-  }
-
-  /// Send typing indicator
+  /// Send typing indicator (best effort)
   Future<void> sendTyping(String chatSessionId, bool isTyping) async {
-    if (!_isConnected || _socket == null) return;
-    
-    final typingData = {
-      'sessionId': chatSessionId,
-    };
-    
-    _socket!.emit(isTyping ? 'typing_start' : 'typing_stop', typingData);
+    if (_isConnected) emit(isTyping ? 'typing_start' : 'typing_stop', {'sessionId': chatSessionId});
   }
 
-  /// Start a new chat session
-  Future<void> startChatSession(String astrologerId) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-    
-    debugPrint('🎯 Starting new chat session with astrologer: $astrologerId');
-    
-    _socket!.emit('start_chat_session', {
-      'userId': _currentUser!.id,
-      'astrologerId': astrologerId,
-      'sessionType': 'chat',
-    });
-  }
-
-  /// End current chat session
+  /// End a chat session
   Future<void> endChatSession(String chatSessionId) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('🔚 Ending chat session: $chatSessionId');
-
-    _socket!.emit('end_chat_session', {
-      'chatSessionId': chatSessionId,
-      'userId': _currentUser!.id,
-    });
+    _emitOrThrow('end_chat_session', {'chatSessionId': chatSessionId, 'userId': _currentUser!.id});
   }
 
-  /// Initiate a chat session with an astrologer (emits socket event)
+  /// Initiate a chat session with an astrologer
   Future<void> initiateChatSession(String astrologerId) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('💬 Initiating chat session with astrologer: $astrologerId');
-
-    _socket!.emit('initiate_chat', {
-      'astrologerId': astrologerId,
-    });
+    _emitOrThrow('initiate_chat', {'astrologerId': astrologerId});
   }
-
-  /// Accept an incoming chat session (for astrologers)
-  Future<void> acceptChatSession(String sessionId) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('✅ Accepting chat session: $sessionId');
-
-    _socket!.emit('accept_chat', {
-      'sessionId': sessionId,
-    });
-  }
-
-  /// Reject an incoming chat session (for astrologers)
-  Future<void> rejectChatSession(String sessionId, {String reason = 'busy'}) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('❌ Rejecting chat session: $sessionId');
-
-    _socket!.emit('reject_chat', {
-      'sessionId': sessionId,
-      'reason': reason,
-    });
-  }
-
-  // ============ CALL SESSION METHODS (matching chat pattern) ============
 
   /// Initiate a call session with an astrologer
   Future<void> initiateCallSession({
@@ -615,13 +331,7 @@ class SocketService extends ChangeNotifier {
     required String astrologerId,
     required String callType,
   }) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('📞 [SOCKET] Initiating call: session_id=$sessionId, astrologer_id=$astrologerId, call_type=$callType');
-
-    _socket!.emit('initiate_call', {
+    _emitOrThrow('initiate_call', {
       'session_id': sessionId,
       'astrologer_id': astrologerId,
       'caller_id': _currentUser!.id,
@@ -631,61 +341,13 @@ class SocketService extends ChangeNotifier {
     });
   }
 
-  /// Answer an incoming call (for astrologers)
-  Future<void> answerCallSession(String sessionId) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('✅ [SOCKET] Answering call: session_id=$sessionId');
-
-    _socket!.emit('answer_call', {
-      'session_id': sessionId,
-    });
-  }
-
-  /// Reject an incoming call (for astrologers)
+  /// Reject an incoming call. Buffered while reconnecting, so the caller still learns of it.
   Future<void> rejectCallSession(String sessionId, {String reason = 'busy'}) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('❌ [SOCKET] Rejecting call: session_id=$sessionId, reason=$reason');
-
-    _socket!.emit('reject_call', {
-      'session_id': sessionId,
-      'reason': reason,
-    });
-  }
-
-  /// End an active call
-  Future<void> endCallSession(String sessionId) async {
-    if (!_isConnected || _socket == null) {
-      throw Exception('Socket not connected');
-    }
-
-    debugPrint('📴 [SOCKET] Ending call: session_id=$sessionId');
-
-    _socket!.emit('end_call', {
-      'session_id': sessionId,
-    });
-  }
-
-  /// Mark messages as read
-  Future<void> markMessagesAsRead(String chatSessionId, List<String> messageIds) async {
-    if (!_isConnected || _socket == null) return;
-    
-    _socket!.emit('mark_messages_read', {
-      'sessionId': chatSessionId,
-      'messageIds': messageIds,
-    });
+    emit('reject_call', {'session_id': sessionId, 'reason': reason});
   }
 
   /// Disconnect socket
   Future<void> disconnect() async {
-    debugPrint('🔌 Disconnecting socket');
-    
-    _stopHeartbeat();
     await leaveChatSession();
     
     _socket?.disconnect();
@@ -700,42 +362,11 @@ class SocketService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Start heartbeat to maintain connection and track activity
-  void _startHeartbeat() {
-    _stopHeartbeat(); // Stop any existing timer
-    
-    _heartbeatTimer = Timer.periodic(Duration(seconds: _heartbeatIntervalSeconds), (timer) {
-      if (_isConnected && _socket != null) {
-        _lastActivity = DateTime.now();
-        _socket!.emit('heartbeat', {
-          'timestamp': _lastActivity.millisecondsSinceEpoch,
-          'userId': _currentUser?.id,
-        });
-        debugPrint('💓 Heartbeat sent');
-      } else {
-        _stopHeartbeat();
-      }
-    });
-  }
-
-  /// Stop heartbeat timer
-  void _stopHeartbeat() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-  }
-
-  /// Update activity timestamp (call this when user performs any action)
-  void updateActivity() {
-    _lastActivity = DateTime.now();
-  }
-
   /// Cleanup resources
   @override
   void dispose() {
-    _stopHeartbeat();
     disconnect();
     _messageStreamController.close();
-    _sessionUpdateStreamController.close();
     _connectionStreamController.close();
     _typingStreamController.close();
     _incomingCallStreamController.close();
@@ -747,30 +378,13 @@ class SocketService extends ChangeNotifier {
     _callAnsweredStreamController.close();
     _callRejectedStreamController.close();
     _callEndedStreamController.close();
-    _callErrorStreamController.close();
     super.dispose();
   }
 
-  /// Reconnect socket
-  Future<void> reconnect() async {
-    await disconnect();
-    await Future.delayed(const Duration(seconds: 2));
-    await connect();
-  }
-
-  /// Get connection status message
-  String get connectionStatusMessage {
-    if (_isConnecting) return 'Connecting...';
-    if (_isConnected) return 'Connected';
-    return 'Disconnected';
-  }
-
   /// Emit socket event (for use by other services)
-  void emit(String event, dynamic data) {
-    if (_socket != null && _isConnected) {
-      _socket!.emit(event, data);
-    }
-  }
+  /// While reconnecting, socket.io buffers the event and sends it on connect; dropping it here lost
+  /// answer_call / end_call / accept_chat whenever the connection blinked (e.g. answering from CallKit).
+  void emit(String event, dynamic data) => _socket?.emit(event, data);
 
   final Map<String, List<Function(dynamic)>> _externalListeners = {};
 
@@ -781,13 +395,12 @@ class SocketService extends ChangeNotifier {
   }
 
   /// Remove a listener registered via on() (all of them for [event] if no callback given).
+  /// Only those: SocketService's own handlers for the same event stay.
   void off(String event, [Function(dynamic)? callback]) {
-    if (callback == null) {
-      _externalListeners.remove(event);
-      _socket?.off(event);
-    } else {
-      _externalListeners[event]?.remove(callback);
-      _socket?.off(event, callback);
+    final removed = callback == null ? (_externalListeners.remove(event) ?? []) : [callback];
+    if (callback != null) _externalListeners[event]?.remove(callback);
+    for (final cb in removed) {
+      _socket?.off(event, cb);
     }
   }
 }

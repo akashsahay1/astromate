@@ -6,10 +6,13 @@ import '../../models/order.dart';
 
 class OrderSuccessScreen extends StatefulWidget {
   final Order order;
+  /// false when the payment went through but our server couldn't verify it yet: don't claim "confirmed"
+  final bool confirmed;
 
   const OrderSuccessScreen({
     super.key,
     required this.order,
+    this.confirmed = true,
   });
 
   @override
@@ -26,7 +29,7 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen> {
 
     // Start confetti animation after a short delay
     Future.delayed(const Duration(milliseconds: 500), () {
-      if (mounted) {
+      if (mounted && widget.confirmed) {
         _confettiController.play();
       }
     });
@@ -41,7 +44,13 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen> {
   @override
   Widget build(BuildContext context) {
     final o = widget.order;
-    return Scaffold(
+    // Back goes home, not to the emptied cart or the finished checkout
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.popUntil(context, (route) => route.isFirst);
+      },
+      child: Scaffold(
       backgroundColor: B.bg,
       body: Stack(
         children: [
@@ -69,16 +78,17 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen> {
                               const TextSpan(text: 'Order '),
                               if (o.orderNumber != null)
                                 TextSpan(text: '${o.orderNumber} ', style: const TextStyle(fontWeight: FontWeight.w700, color: B.ink)),
-                              const TextSpan(text: "is confirmed. We'll notify you when it ships."),
+                              TextSpan(text: widget.confirmed
+                                  ? "is confirmed. We'll notify you when it ships."
+                                  : 'is being confirmed. Your payment was received; contact support with this number if it stays pending.'),
                             ]),
                             textAlign: TextAlign.center,
                             style: const TextStyle(fontSize: 14, color: B.mute, height: 1.45),
                           ),
                           const SizedBox(height: 18),
                           _ticket([
-                            ('Paid', '${o.formattedTotal} via ${o.paymentMethodDisplayName}'),
+                            ('Total', '${o.formattedTotal} via ${o.paymentMethodDisplayName}'),
                             ('Payment', o.paymentStatusDisplayName),
-                            ('Arrives', o.formattedDeliveryDate),
                             ('Deliver to', o.shippingAddress.shortAddress),
                             if (o.trackingNumber != null) ('Tracking', o.trackingNumber!),
                             if (o.paymentId != null) ('Payment ID', o.paymentId!),
@@ -90,7 +100,7 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen> {
                 ),
                 AmDock(children: [
                   AmButton('Track order', onPressed: () {
-                    Navigator.pushNamedAndRemoveUntil(context, '/orders', ModalRoute.withName('/home'));
+                    Navigator.pushNamedAndRemoveUntil(context, '/orders', (route) => route.isFirst); // home isn't registered as '/home', so withName removed everything
                   }),
                   const SizedBox(height: 8),
                   AmButton('Continue shopping', kind: AmButtonKind.outline, onPressed: () {
@@ -118,13 +128,14 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
   Widget _ticket(List<(String, String)> rows) => Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+        decoration: B.card(B.rCard),
         child: Column(children: [
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0) const Divider(height: 1, color: B.line),

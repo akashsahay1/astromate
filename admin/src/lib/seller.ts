@@ -54,7 +54,7 @@ export function sellerProduct(p: Document, urls: Map<string, string>) {
     approval_status: p.approval_status || 'approved',
     approval_note: p.approval_note || '',
     featured_image: (p.image_id && urls.get(String(p.image_id))) || p.image_url || null,
-    gallery_images: images.map(i => urls.get(i)).filter(Boolean),
+    gallery_images: images.map(i => urls.get(i) ?? null), // aligned with `images`: null where a file is missing
   };
 }
 

@@ -29,45 +29,23 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     _cartService = getIt<CartService>();
   }
 
-  Future<void> _addToCart() async {
-    if (!widget.product.isInStock) return;
+  // How many more fit: stock minus what is already in the cart (the server refuses more)
+  int get _room => widget.product.stockQuantity - _cartService.getQuantity(widget.product.id);
 
-    setState(() {
-      _isAddingToCart = true;
-    });
-
-    try {
-      await _cartService.addToCart(widget.product, _quantity);
-      
-      setState(() {
-        _isAddingToCart = false;
-      });
-      
-      if (mounted) {
-        // ponytail: no "View cart" action on the toast; the cart icon is in the top bar
-        showAmToast(context, '${widget.product.name} added to cart', tone: AmTone.success, actionLabel: 'View cart',
-            onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())));
-      }
-    } catch (e) {
-      setState(() {
-        _isAddingToCart = false;
-      });
-      
-      if (mounted) {
-        showAmToast(context, 'Could not add to cart. Please try again.', tone: AmTone.danger);
-      }
-    }
-  }
-
-
-  // There is no standalone checkout route: add to cart, then open the cart (Checkout is one tap from there)
-  Future<void> _buyNow() async {
+  /// Add to cart, then show a toast or (Buy now: there is no standalone checkout route) open the cart.
+  Future<void> _add({bool openCart = false}) async {
+    if (_isAddingToCart || !widget.product.isInStock) return;
+    setState(() => _isAddingToCart = true);
     final ok = await _cartService.addToCart(widget.product, _quantity);
     if (!mounted) return;
-    if (ok) {
+    setState(() => _isAddingToCart = false);
+    if (!ok) {
+      showAmToast(context, _cartService.error ?? 'Could not add to cart. Please try again.', tone: AmTone.danger);
+    } else if (openCart) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen()));
     } else {
-      showAmToast(context, 'Could not add this item to your cart. Please try again.', tone: AmTone.danger);
+      showAmToast(context, '${widget.product.name} added to cart', tone: AmTone.success, actionLabel: 'View cart',
+          onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())));
     }
   }
 
@@ -95,8 +73,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             height: 260,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              gradient: const RadialGradient(center: Alignment(0, -0.2), radius: 0.8, colors: [Color(0xFFFFF3D1), B.yellow50]),
+              borderRadius: BorderRadius.circular(B.rCard),
+              gradient: const RadialGradient(center: Alignment(0, -0.2), radius: 0.8, colors: [B.yellow100, B.yellow50]),
             ),
             child: _buildProductImage(),
           ),
@@ -130,11 +108,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 _qtyStepper(),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: AmButton('Add to cart', loading: _isAddingToCart, onPressed: _addToCart, icon: const Icon(Icons.shopping_cart_outlined)),
+                  child: AmButton('Add to cart', loading: _isAddingToCart, onPressed: _isAddingToCart ? null : _add, icon: const Icon(Icons.shopping_cart_outlined)),
                 ),
               ]),
               const SizedBox(height: 8),
-              AmButton('Buy now', kind: AmButtonKind.outline, small: true, onPressed: _buyNow),
+              AmButton('Buy now', kind: AmButtonKind.outline, small: true, onPressed: _isAddingToCart ? null : () => _add(openCart: true)),
             ]),
     );
   }
@@ -158,7 +136,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$_quantity', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15))),
           _buildQuantityButton(
             icon: Icons.add,
-            onPressed: _quantity < widget.product.stockQuantity ? () => setState(() => _quantity++) : null,
+            onPressed: _quantity < _room ? () => setState(() => _quantity++) : null,
           ),
         ]),
       );
@@ -169,10 +147,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         widget.product.fixedImageUrl!,
         fit: BoxFit.contain,
         width: double.infinity,
-        errorBuilder: (context, error, stackTrace) {
-          debugPrint('❌ Failed to load product image: $error');
-          return _buildPlaceholderImage();
-        },
+        errorBuilder: (context, error, stackTrace) => _buildPlaceholderImage(),
         loadingBuilder: (context, child, loadingProgress) {
           if (loadingProgress == null) return child;
           return Center(
@@ -203,7 +178,6 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   Widget _buildProductDetails() => AmGroup(header: 'Product details', children: [
         AmRow(title: 'Category', value: widget.product.category, trailing: const SizedBox.shrink()),
-        AmRow(title: 'Stock', value: '${widget.product.stockQuantity} units', trailing: const SizedBox.shrink()),
         AmRow(title: 'Added', value: _formatDate(widget.product.createdAt), trailing: const SizedBox.shrink()),
         AmRow(title: 'Updated', value: _formatDate(widget.product.updatedAt), trailing: const SizedBox.shrink()),
       ]);
@@ -211,15 +185,4 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   String _formatDate(DateTime date) {
     return '${date.day}/${date.month}/${date.year}';
   }
-
-  // Hidden for now - Share and Wishlist functionality not implemented
-  // void _shareProduct() {
-  //   // Implement share functionality
-  //   debugPrint('Sharing product: ${widget.product.name}');
-  // }
-
-  // void _toggleWishlist() {
-  //   // Implement wishlist functionality
-  //   debugPrint('Toggle wishlist for: ${widget.product.name}');
-  // }
 }

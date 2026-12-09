@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'enums.dart';
 
 class User {
@@ -158,114 +157,25 @@ class User {
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
-    try {
-      debugPrint('🔍 User.fromJson parsing data: ${json.keys.join(', ')}');
-      
-      // Test each field parsing individually to catch exact failure point
-      String testId;
-      String? testPhone;
-      String? testEmail; 
-      String testName;
-      UserRole testRole;
-      AccountStatus testAccountStatus;
-      VerificationStatus testVerificationStatus;
-      AuthType testAuthType;
-      
-      try {
-        testId = (json['id'] ?? json['user_id'] ?? json['_id'] ?? '').toString();
-        debugPrint('✅ ID parsing successful: $testId');
-      } catch (e) {
-        debugPrint('❌ ID parsing failed: $e');
-        rethrow;
-      }
-      
-      String? testCountryCode;
-      try {
-        testCountryCode = json['country_code']?.toString();
-        debugPrint('✅ Country code parsing successful: $testCountryCode');
-      } catch (e) {
-        debugPrint('❌ Country code parsing failed: $e');
-        rethrow;
-      }
-
-      try {
-        testPhone = (json['phone_number'] ?? json['phone'])?.toString(); // 'phone' is what toJson saves locally
-        debugPrint('✅ Phone parsing successful: $testPhone');
-      } catch (e) {
-        debugPrint('❌ Phone parsing failed: $e');
-        rethrow;
-      }
-      
-      try {
-        testEmail = json['email_address']?.toString() ?? json['email']?.toString();
-        debugPrint('✅ Email parsing successful: $testEmail');
-      } catch (e) {
-        debugPrint('❌ Email parsing failed: $e');
-        rethrow;
-      }
-      
-      try {
-        testName = json['full_name']?.toString() ?? json['name']?.toString() ?? '';
-        // Each word starts with a capital ("akash sahay" → "Akash Sahay"); the rest is left as typed
-        testName = testName.trim().split(RegExp(r'\s+')).map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1)).join(' ');
-        debugPrint('✅ Name parsing successful: $testName');
-      } catch (e) {
-        debugPrint('❌ Name parsing failed: $e');
-        rethrow;
-      }
-      
-      try {
-        testRole = UserRoleExtension.fromString(json['user_type']?.toString() ?? json['role']?.toString() ?? 'customer');
-        debugPrint('✅ Role parsing successful: $testRole');
-      } catch (e) {
-        debugPrint('❌ Role parsing failed with user_type: ${json['user_type']}, role: ${json['role']}');
-        debugPrint('❌ Role parsing error: $e');
-        rethrow;
-      }
-      
-      try {
-        testAccountStatus = AccountStatusExtension.fromString(json['account_status']?.toString() ?? 'active');
-        debugPrint('✅ Account status parsing successful: $testAccountStatus');
-      } catch (e) {
-        debugPrint('❌ Account status parsing failed with: ${json['account_status']}');
-        debugPrint('❌ Account status parsing error: $e');
-        rethrow;
-      }
-      
-      try {
-        testVerificationStatus = _parseVerificationStatus(json);
-        debugPrint('✅ Verification status parsing successful: $testVerificationStatus');
-      } catch (e) {
-        debugPrint('❌ Verification status parsing failed with: ${json['verification_status']}');
-        debugPrint('❌ Verification status parsing error: $e');
-        rethrow;
-      }
-      
-      try {
-        testAuthType = AuthTypeExtension.fromString(json['auth_type']?.toString() ?? 'email');
-        debugPrint('✅ Auth type parsing successful: $testAuthType');
-      } catch (e) {
-        debugPrint('❌ Auth type parsing failed with: ${json['auth_type']}');
-        debugPrint('❌ Auth type parsing error: $e');
-        rethrow;
-      }
-
-      return User(
-        // Basic user fields (using tested variables)
-        id: testId,
-        countryCode: testCountryCode,
-        phone: testPhone,
-        email: testEmail,
-        name: testName,
+    var name = (json['full_name'] ?? json['name'] ?? '').toString();
+    // Each word starts with a capital ("akash sahay" → "Akash Sahay"); the rest is left as typed
+    name = name.trim().split(RegExp(r'\s+')).map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1)).join(' ');
+    return User(
+        id: (json['id'] ?? json['user_id'] ?? json['_id'] ?? '').toString(),
+        countryCode: json['country_code']?.toString(),
+        phone: (json['phone_number'] ?? json['phone'])?.toString(), // 'phone' is what toJson saves locally
+        email: json['email_address']?.toString() ?? json['email']?.toString(),
+        name: name,
         username: json['username']?.toString(),
         displayId: json['display_id']?.toString(),
-        role: testRole,
-        accountStatus: testAccountStatus,
-        verificationStatus: testVerificationStatus,
-        authType: testAuthType,
-        createdAt: json['created_at'] != null ? DateTime.parse(json['created_at'].toString()) : DateTime.now(),
-        updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at'].toString()) : DateTime.now(),
-        verifiedAt: json['verified_at'] != null ? DateTime.parse(json['verified_at'].toString()) : null,
+        role: UserRoleExtension.fromString(json['user_type']?.toString() ?? json['role']?.toString() ?? 'customer'),
+        accountStatus: AccountStatusExtension.fromString(json['account_status']?.toString() ?? 'active'),
+        verificationStatus: _parseVerificationStatus(json),
+        authType: AuthTypeExtension.fromString(json['auth_type']?.toString() ?? 'email'),
+        // tryParse: one odd date must not make the whole login fail
+        createdAt: DateTime.tryParse('${json['created_at'] ?? ''}') ?? DateTime.now(),
+        updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}') ?? DateTime.now(),
+        verifiedAt: DateTime.tryParse('${json['verified_at'] ?? ''}'),
         verifiedBy: json['verified_by']?.toString(),
         rejectionReason: json['rejection_reason']?.toString(),
         profileMissing: json['profile_missing'] is List ? (json['profile_missing'] as List).map((e) => e.toString()).toList() : null,
@@ -325,12 +235,6 @@ class User {
         totalReviews: _parseInt(json['total_reviews']),
         totalConsultations: _parseInt(json['total_consultations']),
       );
-    } catch (e, stackTrace) {
-      debugPrint('❌ Error parsing User.fromJson: $e');
-      debugPrint('📋 JSON data: $json');
-      debugPrint('🔍 Stack trace: $stackTrace');
-      rethrow;
-    }
   }
 
   /// Name to show in the app: the username for astrologers/pandits when set, else the full name.
@@ -346,10 +250,10 @@ class User {
       'name': name,
       'username': username,
       'display_id': displayId,
-      'role': role.value,
-      'account_status': accountStatus.value,
-      'verification_status': verificationStatus.value,
-      'auth_type': authType.value,
+      'role': role.name,
+      'account_status': accountStatus.name,
+      'verification_status': verificationStatus.name,
+      'auth_type': authType.name,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
       'verified_at': verifiedAt?.toIso8601String(),
@@ -466,9 +370,6 @@ class User {
     // Professional details
     String? education,
     String? experience,
-    String? sampleVideoUrl,
-    List<String>? certificateUrls,
-    String? identityDocumentUrl,
 
     // Payment details
     String? upiId,
@@ -752,7 +653,7 @@ class User {
   }
 
   static String? _getProfilePicture(Map<String, dynamic> json) {
-    // Simple: just use profile_image (already resolved URL from API)
-    return json['profile_image']?.toString();
+    // API sends profile_image (resolved URL); the copy cached by toJson() has profile_picture
+    return (json['profile_image'] ?? json['profile_picture'])?.toString();
   }
 }

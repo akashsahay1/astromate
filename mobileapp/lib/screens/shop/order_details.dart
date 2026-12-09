@@ -5,7 +5,35 @@ import '../../common/design/am_widgets.dart';
 import '../../models/order.dart';
 import '../../services/service_locator.dart';
 import '../../services/api/orders_api_service.dart';
-import '../../services/local/local_storage_service.dart';
+import '../../services/wallet/wallet_service.dart';
+import '../../common/utils/format.dart' show rupees;
+
+/// Shared cancel flow (orders list and order details): asks for a reason, cancels on the server and
+/// says what happens to the money. Returns true when the order was cancelled.
+Future<bool> cancelOrderFlow(BuildContext context, Order order) async {
+  final reason = await showAmSheet<String>(context, title: 'Cancel order #${order.orderNumber ?? ''}?', child: (_) => const _CancelOrderSheet());
+  if (reason == null || !context.mounted) return false;
+  showAmLoading(context, 'Cancelling your order…'); // also blocks a second tap
+  final r = await getIt<OrdersApiService>().cancelOrder(orderId: order.id ?? '', reason: reason);
+  if (!context.mounted) return r['success'] == true;
+  hideAmLoading(context);
+  if (r['success'] != true) {
+    showAmToast(context, r['error'] ?? 'Could not cancel this order. Please try again.', tone: AmTone.danger);
+    return false;
+  }
+  final refunded = (r['refunded_to_wallet'] as num?) ?? 0;
+  if (refunded > 0) WalletService.instance.loadWalletBalance();
+  showAmToast(
+    context,
+    refunded > 0
+        ? 'Order cancelled. ${rupees(refunded)} is back in your wallet.'
+        : order.paymentStatus == PaymentStatus.completed
+            ? 'Order cancelled. Your refund is on its way.'
+            : 'Order cancelled',
+    tone: AmTone.success,
+  );
+  return true;
+}
 
 class OrderDetailsScreen extends StatefulWidget {
   final Order order;
@@ -20,74 +48,14 @@ class OrderDetailsScreen extends StatefulWidget {
 }
 
 class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
-  late final OrdersApiService _ordersApiService;
-  late final LocalStorageService _localStorage;
-  bool _isUpdating = false;
-  
-  @override
-  void initState() {
-    super.initState();
-    _ordersApiService = getIt<OrdersApiService>();
-    _localStorage = getIt<LocalStorageService>();
-  }
-
   Future<void> _cancelOrder() async {
-    if (!widget.order.canBeCancelled) {
-      showAmToast(context, 'This order cannot be cancelled', tone: AmTone.danger);
-      return;
-    }
-
-    final result = await amConfirm(
-      context,
-      title: 'Cancel this order?',
-      message: 'Order #${widget.order.orderNumber} will be cancelled.',
-      confirm: 'Yes, cancel',
-      cancel: 'Keep order',
-      destructive: true,
-      icon: Icons.close_rounded,
-    );
-
-    if (result) {
-      setState(() {
-        _isUpdating = true;
-      });
-
-      try {
-        // Call API to cancel order
-        final userId = _localStorage.getString('user_id') ?? (throw StateError('Please sign in again'));
-        final result = await _ordersApiService.cancelOrder(
-          orderId: widget.order.id ?? '',
-          userId: userId,
-          reason: 'Cancelled by customer',
-        );
-        
-        if (!result['success']) {
-          throw Exception(result['error'] ?? 'Failed to cancel order');
-        }
-        
-        if (mounted) {
-          showAmToast(context, 'Order cancelled successfully', tone: AmTone.success);
-          Navigator.pop(context); // Return to orders list
-        }
-      } catch (e) {
-        if (mounted) {
-          showAmToast(context, 'Could not cancel this order. Please try again.', tone: AmTone.danger);
-        }
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isUpdating = false;
-          });
-        }
-      }
-    }
+    // true tells the orders list to reload
+    if (await cancelOrderFlow(context, widget.order) && mounted) Navigator.pop(context, true);
   }
 
-  void _copyTrackingNumber() {
-    if (widget.order.trackingNumber != null) {
-      Clipboard.setData(ClipboardData(text: widget.order.trackingNumber!));
-      showAmToast(context, 'Tracking number copied', tone: AmTone.success, duration: const Duration(seconds: 2));
-    }
+  void _copyTrackingNumber(String tracking) {
+    Clipboard.setData(ClipboardData(text: tracking));
+    showAmToast(context, 'Tracking number copied', tone: AmTone.success, duration: const Duration(seconds: 2));
   }
 
   void _copyPaymentId() {
@@ -110,38 +78,32 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         foregroundColor: B.ink,
         elevation: 0,
         leading: IconButton(tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: B.ink),
+          icon: const Icon(Icons.chevron_left, size: 28, color: B.ink),
           onPressed: () => Navigator.pop(context),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          _card(_buildTimeline()),
+          AmCard(child: _buildTimeline()),
           const SizedBox(height: 12),
-          _card(_buildItemsAndTotal()),
+          AmCard(child: _buildItemsAndTotal()),
           const SizedBox(height: 12),
-          _card(_buildDeliveryAddress()),
+          AmCard(child: _buildDeliveryAddress()),
           const SizedBox(height: 12),
-          _card(_buildPaymentInfo()),
+          AmCard(child: _buildPaymentInfo()),
           if (o.notes != null) ...[
             const SizedBox(height: 12),
             AmNote(o.notes!, icon: Icons.sticky_note_2_outlined, tone: AmTone.neutral),
           ],
           if (o.canBeCancelled) ...[
             const SizedBox(height: 16),
-            AmButton('Cancel order', kind: AmButtonKind.danger, loading: _isUpdating, onPressed: _isUpdating ? null : _cancelOrder),
+            AmButton('Cancel order', kind: AmButtonKind.danger, onPressed: _cancelOrder),
           ],
         ],
       ),
     );
   }
-
-  Widget _card(Widget child) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
-        child: child,
-      );
 
   static const _title = TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.ink);
 
@@ -169,7 +131,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       ('Packed', reached >= 1 ? 'Done' : 'Pending'),
       (o.status == OrderStatus.outForDelivery ? 'Out for delivery' : 'Shipped',
           o.trackingNumber != null ? 'Tracking ${o.trackingNumber}' : (reached >= 2 ? 'Done' : 'Pending')),
-      ('Delivered', d != null ? '${d.day}/${d.month}/${d.year}' : 'Expected ${o.formattedDeliveryDate}'),
+      ('Delivered', d != null ? '${d.day}/${d.month}/${d.year}' : (reached >= 3 ? 'Done' : 'Pending')),
     ];
     return Column(children: [
       for (var k = 0; k < steps.length; k++)
@@ -196,7 +158,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             if (k == 2 && o.trackingNumber != null)
               IconButton(
                 icon: const Icon(Icons.copy, size: 16, color: B.mute),
-                onPressed: _copyTrackingNumber,
+                onPressed: () => _copyTrackingNumber(o.trackingNumber!),
                 tooltip: 'Copy tracking number',
                 visualDensity: VisualDensity.compact,
               ),
@@ -208,13 +170,36 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Widget _buildItemsAndTotal() {
     final o = widget.order;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (var i = 0; i < o.items.length; i++)
+      for (var i = 0; i < o.items.length; i++) ...[
         _kv('${o.items[i].productName} × ${o.items[i].quantity}', o.items[i].formattedTotalPrice, top: i > 0),
+        if (o.items[i].fulfilmentStatus != null) _itemShipping(o.items[i]),
+      ],
       _kv('Subtotal', o.formattedSubtotal),
       _kv('Shipping', o.formattedShipping),
-      _kv('GST (18%)', o.formattedTax),
+      // the rate the server charged (admin-set), not a fixed 18%
+      _kv(o.subtotal > 0 ? 'GST (${(o.taxAmount / o.subtotal * 100).round()}%)' : 'GST', o.formattedTax),
       _kv('Total', o.formattedTotal, bold: true),
     ]);
+  }
+
+  /// A seller-fulfilled item ships on its own: its status and the tracking the seller entered.
+  Widget _itemShipping(OrderItem item) {
+    final status = item.fulfilmentStatus!;
+    final tracking = item.trackingNumber;
+    final text = '${status[0].toUpperCase()}${status.substring(1)}'
+        '${tracking != null ? ' · ${item.courier ?? 'Tracking'} $tracking' : ''}';
+    return InkWell(
+      onTap: tracking == null ? null : () => _copyTrackingNumber(tracking),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(children: [
+          const Icon(Icons.local_shipping_outlined, size: 14, color: B.mute),
+          const SizedBox(width: 6),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 11.5, color: B.mute))),
+          if (tracking != null) const Icon(Icons.copy, size: 13, color: B.mute),
+        ]),
+      ),
+    );
   }
 
   Widget _kv(String k, String v, {bool bold = false, bool top = true}) => Container(
@@ -260,5 +245,72 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           ]),
         ),
     ]);
+  }
+}
+
+class _CancelOrderSheet extends StatefulWidget {
+  const _CancelOrderSheet();
+
+  @override
+  State<_CancelOrderSheet> createState() => _CancelOrderSheetState();
+}
+
+class _CancelOrderSheetState extends State<_CancelOrderSheet> {
+  final TextEditingController _reasonController = TextEditingController();
+  String _selectedReason = '';
+  static const _other = 'Other';
+
+  final List<String> _commonReasons = const [
+    'Changed my mind',
+    'Found a better price',
+    'Ordered by mistake',
+    'Product no longer needed',
+    'Delivery taking too long',
+    _other,
+  ];
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  String get _reason => _selectedReason == _other ? _reasonController.text.trim() : _selectedReason;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Why are you cancelling?', style: TextStyle(color: B.mute, fontSize: 13.5)),
+        const SizedBox(height: 10),
+        AmChips(
+          options: _commonReasons,
+          selected: {if (_selectedReason.isNotEmpty) _selectedReason},
+          onToggle: (r) => setState(() => _selectedReason = r),
+        ),
+        if (_selectedReason == _other) ...[
+          const SizedBox(height: 14),
+          AmField(
+            label: 'Your reason',
+            controller: _reasonController,
+            hint: 'Tell us why',
+            maxLines: 2,
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+        const SizedBox(height: 20),
+        AmButton(
+          'Yes, cancel order',
+          kind: AmButtonKind.danger,
+          onPressed: _reason.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_reason),
+        ),
+        const SizedBox(height: 6),
+        AmButton('Keep order', kind: AmButtonKind.text, onPressed: () => Navigator.of(context).pop()),
+      ],
+    );
   }
 }

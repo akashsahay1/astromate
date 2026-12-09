@@ -10,7 +10,8 @@ class RingtoneService {
   RingtoneService._();
   
   AudioPlayer? _player;
-  Timer? _ringtoneTimer;
+  Timer? _ringtoneTimer; // 30s auto-stop
+  Timer? _hapticTimer; // fallback buzz when the MP3 can't play
   bool _isPlaying = false;
   
   /// Initialize the ringtone service
@@ -54,6 +55,8 @@ class RingtoneService {
       
       _ringtoneTimer?.cancel();
       _ringtoneTimer = null;
+      _hapticTimer?.cancel();
+      _hapticTimer = null;
       
       if (_player != null) {
         await _player!.stop();
@@ -68,10 +71,7 @@ class RingtoneService {
   /// Play custom MP3 ringtone
   Future<void> _playCustomRingtone() async {
     try {
-      if (_player == null) {
-        debugPrint('❌ Audio player not initialized');
-        return;
-      }
+      if (_player == null) return await _playFallbackRingtone();
 
       // Try to load and play custom ringtone
       try {
@@ -104,8 +104,8 @@ class RingtoneService {
       HapticFeedback.heavyImpact();
       
       // Create a repeating pattern
-      _ringtoneTimer?.cancel();
-      _ringtoneTimer = Timer.periodic(const Duration(milliseconds: 800), (timer) {
+      _hapticTimer?.cancel();
+      _hapticTimer = Timer.periodic(const Duration(milliseconds: 800), (timer) {
         if (!_isPlaying) {
           timer.cancel();
           return;

@@ -16,8 +16,8 @@ import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:uuid/uuid.dart';
 import 'firebase_options.dart';
 import 'config/config.dart';
+import 'common/themes/app_theme.dart';
 import 'screens/onboarding/welcome.dart';
-import 'screens/auth/login.dart';
 import 'screens/auth/signup_completion.dart';
 import 'screens/auth/otp_verification.dart';
 import 'screens/auth/signup.dart';
@@ -32,11 +32,9 @@ import 'screens/consultation/details.dart';
 import 'screens/astrologer/consultations.dart';
 import 'services/service_locator.dart';
 import 'services/auth/auth_service.dart';
-import 'services/theme/theme_service.dart';
 import 'services/local/local_storage_service.dart';
 import 'services/network/dio_client.dart';
 import 'services/payment/razorpay_service.dart';
-import 'services/deep_link_service.dart';
 import 'services/app_info_service.dart';
 import 'services/api/user_api_service.dart';
 
@@ -48,15 +46,12 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (Firebase.apps.isEmpty) {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   }
-  debugPrint('🔔 Handling background message: ${message.messageId}');
-  debugPrint('🔔 Message data: ${message.data}');
 
   // Check if this is an incoming call notification
   final data = message.data;
   final notificationType = data['type'];
 
   if (notificationType == 'incoming_call') {
-    debugPrint('📞 Incoming call notification received in background');
     await _showCallKitIncoming(data);
   } else if (notificationType == 'call_missed') {
     // Caller cancelled or nobody answered: stop ringing (the OS shows the "Missed call" notification)
@@ -117,9 +112,9 @@ Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
         isCustomNotification: false,
         isShowLogo: true,
         ringtonePath: 'system_ringtone_default',
-        backgroundColor: '#FF6A1B',
+        backgroundColor: '#120E0C',
         backgroundUrl: null,
-        actionColor: '#4CAF50',
+        actionColor: '#1E8C4E',
         textColor: '#ffffff',
         incomingCallNotificationChannelName: 'Incoming Calls',
         missedCallNotificationChannelName: 'Missed Calls',
@@ -154,8 +149,6 @@ Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
 /// Initialize app dependencies during splash screen
 Future<void> _initializeAppDependencies() async {
   try {
-    debugPrint('🔧 Initializing app dependencies...');
-
     // Fetch and cache astrologer options (skills and languages)
     final userApiService = getIt<UserApiService>();
     final options = await userApiService.getAstrologerOptions();
@@ -167,13 +160,9 @@ Future<void> _initializeAppDependencies() async {
 
     await prefs.setStringList('astrologer_skills', skills);
     await prefs.setStringList('astrologer_languages', languages);
-
-    debugPrint('✅ Dependencies initialized successfully'); 
-    debugPrint('   Skills: ${skills.length}, Languages: ${languages.length}');
   } catch (e) {
     // Log error but don't block app launch
     debugPrint('⚠️ Failed to initialize dependencies: $e');
-    debugPrint('   App will continue with cached data if available');
   }
 }
 
@@ -187,7 +176,6 @@ void main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
-  debugPrint('🚀 Starting app initialization...');
 
   // Initialize network client with auto IP detection
   await DioClient.initialize();
@@ -204,9 +192,6 @@ void main() async {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
-      debugPrint('✅ Firebase initialized successfully');
-    } else {
-      debugPrint('✅ Firebase already initialized, reusing existing app');
     }
 
     // Set background message handler
@@ -217,16 +202,12 @@ void main() async {
     await crashlytics.setCrashlyticsCollectionEnabled(!kDebugMode);
     FlutterError.onError = crashlytics.recordFlutterFatalError;
     PlatformDispatcher.instance.onError = (error, stack) {
-      crashlytics.recordError(error, stack, fatal: true);
+      crashlytics.recordError(error, stack); // non-fatal: the app keeps running after these
       return true;
     };
   } on FirebaseException catch (e) {
     // Handle duplicate-app error gracefully - Firebase is already initialized
-    if (e.code == 'duplicate-app') {
-      debugPrint('✅ Firebase already initialized (duplicate-app), continuing...');
-    } else {
-      debugPrint('❌ Firebase initialization failed: $e');
-    }
+    if (e.code != 'duplicate-app') debugPrint('❌ Firebase initialization failed: $e');
   } catch (e) {
     debugPrint('❌ Firebase initialization failed: $e');
   }
@@ -246,17 +227,14 @@ void main() async {
 
   // Initialize payment services (without server config - will load when user logs in)
   try {
-    debugPrint('🔧 Initializing RazorpayService...');
     RazorpayService.instance.initialize();
-    debugPrint('✅ Payment services initialized successfully');
   } catch (e) {
     debugPrint('❌ Payment service initialization failed: $e');
   }
 
-  // Initialize app dependencies (astrologer options, etc.)
-  await _initializeAppDependencies();
+  // Only refreshes a cache: not awaited, or the splash waited up to 60s with no internet
+  _initializeAppDependencies();
 
-  debugPrint('✅ App initialization complete!');
 
   // Set system UI overlay style
   SystemChrome.setSystemUIOverlayStyle(
@@ -274,47 +252,22 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
 
-  // Initialize deep linking service
-  DeepLinkService().initialize();
-
   runApp(const AstromateApp());
 }
 
-class AstromateApp extends StatefulWidget {
+/// The app's one navigator: services (forced logout, notification taps) navigate through it.
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+class AstromateApp extends StatelessWidget {
   const AstromateApp({super.key});
-
-  @override
-  State<AstromateApp> createState() => _AstromateAppState();
-}
-
-class _AstromateAppState extends State<AstromateApp> {
-  late final ThemeService _themeService;
-
-  @override
-  void initState() {
-    super.initState();
-    _themeService = getIt<ThemeService>();
-    _themeService.addListener(_onThemeChanged);
-  }
-
-  @override
-  void dispose() {
-    _themeService.removeListener(_onThemeChanged);
-    super.dispose();
-  }
-
-  void _onThemeChanged() {
-    setState(() {});
-  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: Config.appName,
       debugShowCheckedModeBanner: false,
-      navigatorKey: navigatorKey, // Global navigator key for deep linking
-      // Theme configuration - dynamic based on user type
-      theme: _themeService.currentTheme,
+      navigatorKey: navigatorKey,
+      theme: AppTheme.light,
       themeMode: ThemeMode.light,
 
       // Initial route - Check auth state
@@ -322,11 +275,9 @@ class _AstromateAppState extends State<AstromateApp> {
 
       // Routes
       routes: {
-        '/onboarding': (context) => const WelcomeScreen(), // logout/delete still route here; slides are gone
         '/welcome': (context) => const WelcomeScreen(),
 
         // Unified auth flow
-        '/auth': (context) => const LoginScreen(),
         '/signup-completion': (context) => const SignupCompletionScreen(),
         '/otp-verification': (context) => const OTPVerificationScreen(),
 
@@ -336,10 +287,8 @@ class _AstromateAppState extends State<AstromateApp> {
         '/seller-signup': (context) => const AstrologerSignupScreen(role: 'merch'),
 
         // Home screens
-        // AppHome sends pandits to their dashboard, so every login path can keep using these routes
+        // AppHome picks the logged-in role's home (customer, astrologer, pandit, seller)
         '/home': (context) => const AppHome(),
-        '/customer/home': (context) => const AppHome(),
-        '/astrologer/dashboard': (context) => const AppHome(),
         '/pandit/home': (context) => const PanditHomeScreen(),
         '/seller/home': (context) => const SellerHomeScreen(),
         '/bookings': (context) => const MyBookingsScreen(),
@@ -404,20 +353,11 @@ class _AuthWrapperState extends State<AuthWrapper> {
 
   Future<void> _checkInitialState() async {
     try {
-      // Initialize auth service
       await _authService.initialize();
-
-      setState(() => _isLoading = false);
-
-      // Remove native splash screen now that app is ready
-      FlutterNativeSplash.remove();
-      debugPrint('🎨 Native splash removed - app ready!');
-    } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
-
-      // Remove splash even if there's an error
+    } catch (_) {
+      // logged out / cached state: the wrapper still shows the right screen
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
       FlutterNativeSplash.remove();
     }
   }

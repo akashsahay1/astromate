@@ -62,36 +62,22 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
     }
   }
 
-  Future<void> _loadProducts() async {
-    try {
-      setState(() {
-        _isLoading = true;
-      });
-
-      final result = await _productsApiService.getProducts();
-      
-      if (!result['success']) {
-        throw Exception(result['error']);
-      }
-      
-      final products = result['products'] as List<Product>;
-      
-      setState(() {
-        _products = products;
-        _filteredProducts = products;
-        _categories = ['All', ...{for (final p in products) if (p.category.trim().isNotEmpty) p.category.trim()}];
-        _isLoading = false;
-      });
-    } catch (e) {
-      debugPrint('❌ Error loading products: $e');
-      setState(() {
-        _isLoading = false;
-      });
-      
-      if (mounted) {
-        showAmToast(context, 'Could not load products. Pull to refresh.', tone: AmTone.danger);
-      }
+  /// [spinner] false on pull-to-refresh, which shows its own indicator.
+  Future<void> _loadProducts({bool spinner = true}) async {
+    if (spinner) setState(() => _isLoading = true);
+    // ponytail: one page of 200 so search, chips and sort run locally over the whole shop; page it when the shop outgrows that
+    final result = await _productsApiService.getProducts(limit: 200);
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (result['success'] != true) {
+      showAmToast(context, 'Could not load products.', tone: AmTone.danger, actionLabel: 'Retry', onAction: _loadProducts);
+      return;
     }
+    final products = result['products'] as List<Product>;
+    _products = products;
+    _categories = ['All', ...{for (final p in products) if (p.category.trim().isNotEmpty) p.category.trim()}];
+    if (!_categories.contains(_selectedCategory)) _selectedCategory = 'All';
+    _filterProducts(); // keeps the search (e.g. from the home tile), category and sort across reloads
   }
 
   void _filterProducts() {
@@ -133,9 +119,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
   }
 
   void _onCategorySelected(String category) {
-    setState(() {
-      _selectedCategory = category;
-    });
+    _selectedCategory = category;
     _filterProducts();
   }
 
@@ -233,7 +217,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
               Expanded(
                 child: Container(
                   height: 44,
-                  decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(14), boxShadow: B.sh1),
+                  decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rField), boxShadow: B.sh1),
                   child: TextField(
                     controller: _searchController,
                     onChanged: (_) => _filterProducts(),
@@ -261,7 +245,7 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
               ),
               const SizedBox(width: 8),
               Container(
-                decoration: BoxDecoration(color: _sortBy == 'default' ? B.surface : B.ink, borderRadius: BorderRadius.circular(14), boxShadow: B.sh1),
+                decoration: BoxDecoration(color: _sortBy == 'default' ? B.surface : B.ink, borderRadius: BorderRadius.circular(B.rField), boxShadow: B.sh1),
                 child: IconButton(
                   tooltip: 'Sort: ${_sortOptions[_sortBy]}',
                   icon: Icon(Icons.swap_vert, color: _sortBy == 'default' ? B.ink : Colors.white, size: 20),
@@ -301,22 +285,26 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator(color: B.red))
-                : _filteredProducts.isEmpty
-                    ? _buildEmptyState()
-                    : RefreshIndicator(
-                        onRefresh: _loadProducts,
-                        color: B.red,
-                        child: _isGridView ? _buildGridView() : _buildListView(),
-                      ),
+                : RefreshIndicator(
+                    onRefresh: () => _loadProducts(spinner: false),
+                    color: B.red,
+                    child: _filteredProducts.isEmpty
+                        ? _buildEmptyState()
+                        : _isGridView
+                            ? _buildGridView()
+                            : _buildListView(),
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyState() => const Center(
-        child: AmEmpty(icon: Icons.shopping_bag_outlined, title: 'No products found', text: 'Try a different search or category'),
-      );
+  // Scrollable so pull-to-refresh works here too (the retry after a failed load)
+  Widget _buildEmptyState() => ListView(children: const [
+        SizedBox(height: 80),
+        AmEmpty(icon: Icons.shopping_bag_outlined, title: 'No products found', text: 'Try a different search or category, or pull to refresh'),
+      ]);
 
   Widget _buildGridView() {
     return GridView.builder(

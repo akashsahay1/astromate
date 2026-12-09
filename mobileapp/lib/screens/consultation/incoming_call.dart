@@ -2,14 +2,13 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../services/socket/socket_service.dart';
-import '../../services/webrtc/webrtc_service.dart';
 import '../../services/audio/ringtone_service.dart';
 import '../../services/notifications/notification_service.dart';
 import '../../services/service_locator.dart';
 import 'active_call.dart';
+import 'chat.dart' show initialsOf;
 
 class IncomingCallScreen extends StatefulWidget {
   final Map<String, dynamic> callData;
@@ -25,7 +24,6 @@ class IncomingCallScreen extends StatefulWidget {
 
 class _IncomingCallScreenState extends State<IncomingCallScreen> {
   late final SocketService _socketService;
-  late final WebRTCService _webrtcService;
   late final RingtoneService _ringtoneService;
 
   bool _isAnswering = false;
@@ -39,7 +37,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   void _closeBecauseGone() {
     if (!mounted || _isAnswering) return;
     _ringtoneService.stopRingtone();
-    NotificationService().endCallKit();
+    NotificationService().endCallKit(sessionId: _sessionId);
     Navigator.of(context).pop();
   }
 
@@ -57,23 +55,16 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   void initState() {
     super.initState();
     _socketService = getIt<SocketService>();
-    _webrtcService = getIt<WebRTCService>();
     _ringtoneService = getIt<RingtoneService>();
 
-    // Debug the callData we received
-    debugPrint('📱 IncomingCallScreen callData: ${widget.callData}');
-
-    // Provide haptic feedback
     HapticFeedback.heavyImpact();
-
-    // Start ringtone
     _ringtoneService.startRingtone();
 
     _endedSub = _socketService.callEndedStream.where(_isMine).listen((_) => _closeBecauseGone());
     // Same 45s window the push notification uses; after that it's a missed call
     _missedTimer = Timer(const Duration(seconds: 45), () {
       if (_isAnswering || _isRejecting) return;
-      _socketService.rejectCallSession(_sessionId, reason: 'missed').catchError((_) {});
+      _socketService.rejectCallSession(_sessionId, reason: 'missed');
       _closeBecauseGone();
     });
   }
@@ -89,7 +80,11 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   @override
   Widget build(BuildContext context) {
     final isVideo = _callType == 'video';
-    return Scaffold(
+    // Back declines (it used to just stop the ringing, and the caller rang on until the timeout)
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) _rejectCall(); },
+      child: Scaffold(
       backgroundColor: B.night,
       body: Container(
         // Dark warm screen with a deep-red glow (was violet)
@@ -119,6 +114,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -163,11 +159,10 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
   }
 
   Widget _buildDefaultAvatar() {
-    final initials = _callerName.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
     return Container(
       color: B.yellow,
       alignment: Alignment.center,
-      child: Text(initials.isEmpty ? '?' : initials,
+      child: Text(initialsOf(_callerName),
           style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w700, color: B.ink)),
     );
   }
@@ -250,79 +245,25 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
     );
   }
 
-  void _rejectCall() async {
+  void _rejectCall() {
     if (_isRejecting || _isAnswering) return;
-
-    setState(() {
-      _isRejecting = true;
-    });
-
-    try {
-      // Stop ringtone
-      _ringtoneService.stopRingtone();
-
-      // End CallKit notification (if shown)
-      await NotificationService().endCallKit();
-
-      // Provide haptic feedback
-      HapticFeedback.mediumImpact();
-
-      // Send reject call event using SocketService method
-      await _socketService.rejectCallSession(_sessionId, reason: 'rejected');
-
-      // Close the screen
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-
-    } catch (e) {
-      debugPrint('❌ Failed to reject call: $e');
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    }
+    setState(() => _isRejecting = true);
+    _ringtoneService.stopRingtone();
+    NotificationService().endCallKit(sessionId: _sessionId);
+    HapticFeedback.mediumImpact();
+    // Buffered while the socket reconnects, so the caller stops ringing either way
+    _socketService.rejectCallSession(_sessionId, reason: 'rejected');
+    Navigator.of(context).pop();
   }
 
-  void _answerCall() async {
+  void _answerCall() {
     if (_isAnswering || _isRejecting) return;
-
-    setState(() {
-      _isAnswering = true;
-    });
-
-    try {
-      // Stop ringtone
-      _ringtoneService.stopRingtone();
-
-      // Provide haptic feedback
-      HapticFeedback.mediumImpact();
-
-      // Initialize WebRTC renderers (but don't create peer connection yet)
-      await _webrtcService.initialize();
-
-      debugPrint('📞 WebRTC initialized, navigating to ActiveCallScreen...');
-
-      // Navigate to active call screen
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (context) => ActiveCallScreen(
-              callData: widget.callData,
-              isIncoming: true,
-            ),
-          ),
-        );
-      }
-
-    } catch (e) {
-      debugPrint('❌ Failed to answer call: $e');
-      setState(() {
-        _isAnswering = false;
-      });
-
-      if (mounted) {
-        showAmToast(context, 'Failed to answer call: $e', tone: AmTone.danger);
-      }
-    }
+    setState(() => _isAnswering = true);
+    _ringtoneService.stopRingtone();
+    HapticFeedback.mediumImpact();
+    // The call screen sets up WebRTC (and reports a failure itself)
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (context) => ActiveCallScreen(callData: widget.callData, isIncoming: true)),
+    );
   }
 }

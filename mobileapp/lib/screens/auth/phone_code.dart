@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../common/design/am_widgets.dart';
@@ -9,6 +10,8 @@ import '../../models/user.dart' as app_user;
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 
+/// Roles that may use the mobile app (staff accounts are refused).
+const appRoles = [UserRole.astrologer, UserRole.customer, UserRole.pandit, UserRole.merch];
 /// Where to go after any app login (phone, Apple, …). Staff accounts never reach here (API refuses them).
 void routeAfterLogin(BuildContext context, app_user.User user, {required bool isNew}) {
   if (user.isMerch) {
@@ -18,14 +21,33 @@ void routeAfterLogin(BuildContext context, app_user.User user, {required bool is
     // new or pending pandits see the complete-profile / under-review state on their dashboard
     Navigator.pushNamedAndRemoveUntil(context, '/pandit/home', (r) => false);
   } else if (user.isAstrologer) {
-    Navigator.pushNamedAndRemoveUntil(context, '/astrologer/dashboard', (r) => false);
+    Navigator.pushNamedAndRemoveUntil(context, '/home', (r) => false);
   } else if (isNew || (user.dateOfBirth == null && (user.placeOfBirth ?? '').isEmpty)) {
     // New customers add their name and birth details first (screen updates the logged-in profile)
     Navigator.pushNamedAndRemoveUntil(context, '/signup-completion', (r) => false,
-        arguments: {'identifier': user.phone ?? '', 'auth_type': 'phone', if (user.name.isNotEmpty && user.name != 'Astromate user') 'name': user.name});
+        arguments: {if (user.name.isNotEmpty && user.name != 'Astromate user') 'name': user.name});
   } else {
-    Navigator.pushNamedAndRemoveUntil(context, '/customer/home', (r) => false);
+    Navigator.pushNamedAndRemoveUntil(context, '/home', (r) => false);
   }
+}
+
+/// Firebase phone login with a typed code or an Android auto-read [credential], then on to the user's home.
+/// Throws with a message to show when it fails.
+Future<void> phoneLogin(BuildContext context,
+    {String? verificationId, String? code, fb.PhoneAuthCredential? credential, String userType = 'customer', String? fullName, String? username}) async {
+  final auth = getIt<AuthService>();
+  final r = await auth.confirmFirebasePhone(
+      verificationId: verificationId, code: code, credential: credential, userType: userType, fullName: fullName);
+  if (!appRoles.contains(r.user.role)) {
+    await auth.signOut();
+    throw Exception('This account type cannot use the mobile app.');
+  }
+  if (r.isNew && (username ?? '').isNotEmpty) {
+    try {
+      await auth.updateUserProfile({'username': username});
+    } catch (_) {/* keeps the automatic username; editable later in the profile */}
+  }
+  if (context.mounted) routeAfterLogin(context, r.user, isNew: r.isNew);
 }
 
 /// 6-digit SMS code from Firebase phone auth.
@@ -49,6 +71,7 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
   late String _verificationId = widget.verificationId;
   late int? _resendToken = widget.resendToken;
   bool _busy = false;
+  bool _resending = false;
   String? _error;
   int _wait = 30;
   Timer? _timer;
@@ -76,35 +99,25 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
     super.dispose();
   }
 
-  Future<void> _verify() async {
-    if (_code.text.length != 6 || _busy) return;
+  /// Typed code, or [auto] when Android reads the SMS itself (after a resend).
+  Future<void> _verify([fb.PhoneAuthCredential? auto]) async {
+    if (_busy || (auto == null && _code.text.length != OtpBoxes.length)) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       if (widget.changeNumber) {
-        await _auth.changePhoneNumber(verificationId: _verificationId, code: _code.text);
+        await _auth.changePhoneNumber(verificationId: _verificationId, code: _code.text, credential: auto);
         if (mounted) Navigator.pop(context, true);
-        return;
-      }
-      final r = await _auth.confirmFirebasePhone(
-          verificationId: _verificationId, code: _code.text, userType: widget.userType, fullName: widget.fullName);
-      if (!mounted) return;
-      if (const [UserRole.astrologer, UserRole.customer, UserRole.pandit, UserRole.merch].contains(r.user.role)) {
-        if (r.isNew && (widget.username ?? '').isNotEmpty) {
-          try {
-            await _auth.updateUserProfile({'username': widget.username});
-          } catch (_) {/* keeps the automatic username; editable later in the profile */}
-          if (!mounted) return;
-        }
-        routeAfterLogin(context, r.user, isNew: r.isNew);
       } else {
-        await _auth.signOut();
-        setState(() => _error = 'This account type cannot use the mobile app.');
+        await phoneLogin(context,
+            verificationId: _verificationId, code: _code.text, credential: auto,
+            userType: widget.userType, fullName: widget.fullName, username: widget.username);
       }
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (!mounted) return;
+      setState(() => _error = errorText(e));
       _code.clear();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -112,13 +125,21 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
   }
 
   Future<void> _resend() async {
-    setState(() => _error = null);
+    if (_resending) return;
+    setState(() {
+      _resending = true;
+      _error = null;
+    });
     try {
-      _verificationId = await _auth.startFirebasePhone(widget.phone, resendToken: _resendToken, onResendToken: (t) => _resendToken = t);
+      _verificationId = await _auth.startFirebasePhone(widget.phone,
+          resendToken: _resendToken, onResendToken: (t) => _resendToken = t, onAutoVerified: _verify);
+      if (!mounted) return;
       _tick();
-      if (mounted) showAmToast(context, 'A new code has been sent');
+      showAmToast(context, 'A new code has been sent');
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => _error = errorText(e));
+    } finally {
+      if (mounted) setState(() => _resending = false);
     }
   }
 
@@ -133,71 +154,42 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
     final n = _code.text.length;
     return Scaffold(
       backgroundColor: B.bg,
-      appBar: AppBar(backgroundColor: B.bg, foregroundColor: B.ink, elevation: 0, scrolledUnderElevation: 0),
+      appBar: authAppBar(),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-        const Text('Enter the code', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: B.ink)),
-        const SizedBox(height: 6),
-        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-          const Text('We sent a 6-digit code to ', style: TextStyle(fontSize: 14, color: B.mute)),
-          Text(_prettyPhone, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.ink)),
-          const SizedBox(width: 6),
-          GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: const Text('Change', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: B.red)),
-          ),
-        ]),
-        const SizedBox(height: 24),
-        // One hidden field drives six boxes, so iOS/Android SMS autofill still fills the whole code
-        Stack(alignment: Alignment.center, children: [
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var i = 0; i < 6; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Container(
-                width: 46,
-                height: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: i == n ? B.surface : B.fill,
-                  borderRadius: BorderRadius.circular(12),
-                  border: i == n ? Border.all(color: B.ink, width: 1.5) : null,
-                ),
-                child: Text(i < n ? _code.text[i] : '', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: B.ink)),
-              ),
-            ],
-          ]),
-          Positioned.fill(
-            child: Opacity(
-              opacity: 0,
-              child: TextField(
-                controller: _code,
-                autofocus: true,
-                showCursor: false,
-                enabled: !_busy,
-                keyboardType: TextInputType.number,
-                autofillHints: const [AutofillHints.oneTimeCode],
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-                decoration: const InputDecoration(border: InputBorder.none, counterText: ''),
-                onChanged: (v) {
-                  setState(() {});
-                  if (v.length == 6) _verify();
-                },
-              ),
+        AuthHeader(
+          'Enter the code',
+          subtitle: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            const Text('We sent a ${OtpBoxes.length}-digit code to '),
+            Text(_prettyPhone, style: const TextStyle(fontWeight: FontWeight.w700, color: B.ink)),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: () => Navigator.pop(context),
+              child: const Text('Change', style: TextStyle(fontWeight: FontWeight.w600, color: B.red)),
             ),
-          ),
-        ]),
-        if (_error != null) Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: B.red, fontSize: 13, fontWeight: FontWeight.w500, height: 2.4)),
+          ]),
+        ),
+        const SizedBox(height: 24),
+        OtpBoxes(
+          controller: _code,
+          enabled: !_busy,
+          onChanged: (v) {
+            setState(() {});
+            if (v.length == OtpBoxes.length) _verify();
+          },
+        ),
+        AuthError(_error),
         const SizedBox(height: 16),
         Center(
           child: _wait > 0
               ? Text('Resend code in 0:${_wait.toString().padLeft(2, '0')}', style: const TextStyle(fontSize: 13, color: B.mute))
               : TextButton(
-                  onPressed: _resend,
+                  onPressed: _resending ? null : _resend,
                   child: const Text('Resend code', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.red)),
                 ),
         ),
       ]),
       bottomNavigationBar: keyboardDock(context, [
-        AmButton('Verify', loading: _busy, onPressed: n == 6 ? _verify : null),
+        AmButton('Verify', loading: _busy, onPressed: n == OtpBoxes.length ? _verify : null),
       ]),
     );
   }
@@ -229,8 +221,10 @@ class _NewNumberFormState extends State<_NewNumberForm> {
   }
 
   Future<void> _send() async {
+    if (_busy) return;
     final digits = _phone.text.trim();
-    if (digits.length != 10) return setState(() => _error = 'Enter your 10-digit mobile number');
+    final problem = phoneProblem(digits);
+    if (problem != null) return setState(() => _error = problem);
     final e164 = '+91$digits';
     if (e164 == _auth.currentUser?.phone || digits == _auth.currentUser?.phone) {
       return setState(() => _error = 'This is already your number');
@@ -241,22 +235,42 @@ class _NewNumberFormState extends State<_NewNumberForm> {
     });
     try {
       int? resend;
-      final id = await _auth.startFirebasePhone(e164, onResendToken: (t) => resend = t);
+      final id = await _auth.startFirebasePhone(e164, onResendToken: (t) => resend = t, onAutoVerified: _onAutoVerified);
       if (!mounted) return;
       final ok = await Navigator.push<bool>(context,
           MaterialPageRoute(builder: (_) => PhoneCodeScreen(phone: e164, verificationId: id, resendToken: resend, changeNumber: true)));
       if (mounted) Navigator.pop(context, ok == true);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      // after an instant verification the send itself times out; that error is not news
+      if (mounted && !_autoVerified) setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  bool _autoVerified = false;
+
+  /// Android read the SMS itself: move the account to the number without the code screen.
+  Future<void> _onAutoVerified(fb.PhoneAuthCredential credential) async {
+    _autoVerified = true;
+    try {
+      await _auth.changePhoneNumber(credential: credential);
+      // Pops the code screen if it is open (its push above then closes this sheet), else this sheet
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = errorText(e);
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      const Text('We will send a 6-digit code to the new number. Your account moves to it once the code is verified; '
+      const Text('We will send a ${OtpBoxes.length}-digit code to the new number. Your account moves to it once the code is verified; '
           'the old number will no longer log in.', style: TextStyle(fontSize: 13, color: B.mute, height: 1.4)),
       const SizedBox(height: 16),
       AmField(
@@ -268,7 +282,7 @@ class _NewNumberFormState extends State<_NewNumberForm> {
         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
         onSubmitted: (_) => _send(),
       ),
-      if (_error != null) Padding(padding: const EdgeInsets.only(top: 8, left: 2), child: Text(_error!, style: const TextStyle(fontSize: 13, color: B.red))),
+      AuthError(_error),
       const SizedBox(height: 16),
       AmButton('Send code', loading: _busy, onPressed: _send),
     ]);

@@ -1,5 +1,7 @@
 import 'address.dart';
-import 'cart.dart';
+import '../common/utils/format.dart' show rupees;
+
+enum PaymentStatus { pending, completed, failed, refunded }
 
 enum OrderStatus {
   pending,
@@ -9,13 +11,6 @@ enum OrderStatus {
   outForDelivery,
   delivered,
   cancelled,
-  refunded,
-}
-
-enum PaymentStatus {
-  pending,
-  completed,
-  failed,
   refunded,
 }
 
@@ -33,6 +28,10 @@ class OrderItem {
   final String category;
   final int quantity;
   final double totalPrice;
+  // Seller-fulfilled items ship on their own: pending | packed | shipped | delivered (null for shop items)
+  final String? fulfilmentStatus;
+  final String? trackingNumber;
+  final String? courier;
 
   OrderItem({
     required this.productId,
@@ -42,19 +41,10 @@ class OrderItem {
     required this.category,
     required this.quantity,
     required this.totalPrice,
+    this.fulfilmentStatus,
+    this.trackingNumber,
+    this.courier,
   });
-
-  factory OrderItem.fromCartItem(CartItem cartItem) {
-    return OrderItem(
-      productId: cartItem.productId,
-      productName: cartItem.productName,
-      productPrice: cartItem.productPrice,
-      productImage: cartItem.productImage,
-      category: cartItem.category,
-      quantity: cartItem.quantity,
-      totalPrice: cartItem.totalPrice,
-    );
-  }
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
     return OrderItem(
@@ -68,23 +58,13 @@ class OrderItem {
       category: json['category'] ?? '',
       quantity: json['quantity'] ?? 1,
       totalPrice: (json['total_price'] as num?)?.toDouble() ?? 0.0,
+      fulfilmentStatus: json['fulfilment_status'],
+      trackingNumber: json['tracking_number'],
+      courier: json['courier'],
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'product_id': productId,
-      'product_name': productName,
-      'product_price': productPrice,
-      'product_image': productImage,
-      'category': category,
-      'quantity': quantity,
-      'total_price': totalPrice,
-    };
-  }
-
-  String get formattedPrice => '₹${productPrice.toStringAsFixed(2)}';
-  String get formattedTotalPrice => '₹${totalPrice.toStringAsFixed(2)}';
+  String get formattedTotalPrice => rupees(totalPrice);
 }
 
 class Order {
@@ -104,7 +84,6 @@ class Order {
   final Address shippingAddress;
   final Address? billingAddress;
   final DateTime? orderDate;
-  final DateTime? expectedDeliveryDate;
   final DateTime? deliveredDate;
   final String? trackingNumber;
   final String? notes;
@@ -128,7 +107,6 @@ class Order {
     required this.shippingAddress,
     this.billingAddress,
     this.orderDate,
-    this.expectedDeliveryDate,
     this.deliveredDate,
     this.trackingNumber,
     this.notes,
@@ -160,12 +138,8 @@ class Order {
       orderDate: json['order_date'] != null 
           ? DateTime.tryParse(json['order_date'])
           : null,
-      expectedDeliveryDate: json['expected_delivery_date'] != null 
-          ? DateTime.tryParse(json['expected_delivery_date'])
-          : null,
-      deliveredDate: json['delivered_date'] != null 
-          ? DateTime.tryParse(json['delivered_date'])
-          : null,
+      // The server sends delivered_at
+      deliveredDate: DateTime.tryParse('${json['delivered_at'] ?? json['delivered_date'] ?? ''}'),
       trackingNumber: json['tracking_number'],
       notes: json['notes'],
       createdAt: json['created_at'] != null 
@@ -175,33 +149,6 @@ class Order {
           ? DateTime.tryParse(json['updated_at'])
           : null,
     );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      if (id != null) '_id': id,
-      if (orderNumber != null) 'order_number': orderNumber,
-      'user_id': userId,
-      'items': items.map((item) => item.toJson()).toList(),
-      'subtotal': subtotal,
-      'shipping_cost': shippingCost,
-      'tax_amount': taxAmount,
-      'total_amount': totalAmount,
-      'status': status.name,
-      'payment_status': paymentStatus.name,
-      'payment_method': paymentMethod.name,
-      if (paymentId != null) 'payment_id': paymentId,
-      if (razorpayOrderId != null) 'razorpay_order_id': razorpayOrderId,
-      'shipping_address': shippingAddress.toJson(),
-      if (billingAddress != null) 'billing_address': billingAddress!.toJson(),
-      if (orderDate != null) 'order_date': orderDate!.toIso8601String(),
-      if (expectedDeliveryDate != null) 'expected_delivery_date': expectedDeliveryDate!.toIso8601String(),
-      if (deliveredDate != null) 'delivered_date': deliveredDate!.toIso8601String(),
-      if (trackingNumber != null) 'tracking_number': trackingNumber,
-      if (notes != null) 'notes': notes,
-      if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
-      if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
-    };
   }
 
   static OrderStatus _parseOrderStatus(String? status) {
@@ -263,10 +210,10 @@ class Order {
 
   // Getters
   int get totalItems => items.fold(0, (sum, item) => sum + item.quantity);
-  String get formattedSubtotal => '₹${subtotal.toStringAsFixed(2)}';
-  String get formattedShipping => '₹${shippingCost.toStringAsFixed(2)}';
-  String get formattedTax => '₹${taxAmount.toStringAsFixed(2)}';
-  String get formattedTotal => '₹${totalAmount.toStringAsFixed(2)}';
+  String get formattedSubtotal => rupees(subtotal);
+  String get formattedShipping => rupees(shippingCost);
+  String get formattedTax => rupees(taxAmount);
+  String get formattedTotal => rupees(totalAmount);
   
   String get statusDisplayName {
     switch (status) {
@@ -313,30 +260,18 @@ class Order {
     }
   }
 
-  bool get canBeCancelled {
-    return status == OrderStatus.pending || status == OrderStatus.confirmed;
-  }
-
-  bool get isDelivered {
-    return status == OrderStatus.delivered;
-  }
+  /// Same rule as the server (lib/orders.ts cancelOrderByCustomer): until the order or any seller item ships.
+  bool get canBeCancelled =>
+      const [OrderStatus.pending, OrderStatus.confirmed, OrderStatus.processing].contains(status) &&
+      !items.any((i) => i.fulfilmentStatus == 'shipped' || i.fulfilmentStatus == 'delivered');
 
   bool get isCancelled {
     return status == OrderStatus.cancelled;
-  }
-
-  bool get isPaymentCompleted {
-    return paymentStatus == PaymentStatus.completed;
   }
 
   String get formattedOrderDate {
     // Every order must have a date - use orderDate or createdAt
     final date = orderDate ?? createdAt ?? DateTime.now();
     return '${date.day}/${date.month}/${date.year}';
-  }
-
-  String get formattedDeliveryDate {
-    if (expectedDeliveryDate == null) return 'Not available';
-    return '${expectedDeliveryDate!.day}/${expectedDeliveryDate!.month}/${expectedDeliveryDate!.year}';
   }
 }

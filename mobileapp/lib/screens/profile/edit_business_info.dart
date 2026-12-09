@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
-import '../../common/utils/validation_patterns.dart';
 import '../../config/config.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
+import '../auth/auth_kit.dart';
 
 /// Seller (merch) business details: business name + optional GST number. Read-only once the admin approves the seller.
 class EditBusinessInfoScreen extends StatefulWidget {
@@ -40,12 +40,10 @@ class _EditBusinessInfoScreenState extends State<EditBusinessInfoScreen> {
       await _auth.updateUserProfile({'business_name': _name.text.trim(), 'gst_number': _gst.text.trim().toUpperCase()});
       await _auth.refreshCurrentUser();
       if (!mounted) return;
-      showAmToast(context, 'Business details saved');
+      showAmToast(context, 'Business details saved', tone: AmTone.success);
       Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) {
-        showAmToast(context, ValidationPatterns.extractExceptionMessage(e.toString()) ?? 'Could not save. Please try again.');
-      }
+      if (mounted) showAmToast(context, errorText(e, 'Could not save. Please try again.'), tone: AmTone.danger);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

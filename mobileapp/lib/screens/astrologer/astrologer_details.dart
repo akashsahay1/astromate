@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
-import '../../common/design/astro_design.dart';
+import '../../common/utils/error_handler.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
+import '../../common/design/expert_list_widgets.dart' show LiveStatus, statusDot;
 import '../../models/astrologer.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/api/reviews_api_service.dart';
@@ -13,7 +14,7 @@ import '../../services/call/call_service.dart';
 import '../../services/wallet/wallet_service.dart';
 import '../../services/socket/socket_service.dart';
 import '../../models/call.dart';
-import '../../config/config.dart';
+import '../../common/utils/format.dart' show absoluteUrl;
 import 'package:share_plus/share_plus.dart';
 import '../consultation/chat.dart';
 import '../wallet/wallet.dart';
@@ -45,6 +46,11 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _reviewFormKey = GlobalKey();
   bool _showAllReviews = false;
+  int _selectedRating = 0;
+  final TextEditingController _reviewController = TextEditingController();
+  bool _isSubmittingReview = false;
+  bool _isEditMode = false;
+  String? _editingReviewId;
 
   @override
   void initState() {
@@ -89,99 +95,27 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
         });
         _loadReviews();
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-        
-        showAmToast(context, 'Failed to load astrologer details: $e', tone: AmTone.danger);
-      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false); // build shows "Couldn't load" + Try again
     }
   }
 
   Future<void> _loadReviews() async {
-    try {
-      debugPrint('🔍 Loading reviews for astrologer: ${_astrologer!.id}');
-      
-      final reviewsApiService = getIt<ReviewsApiService>();
-      final result = await reviewsApiService.getAstrologerReviews(_astrologer!.id);
-      
-      if (result['success']) {
-        final reviewsList = result['reviews'] as List;
-        if (mounted) {
-          setState(() {
-            _reviews = reviewsList.cast<Map<String, dynamic>>();
-          });
-        }
-        debugPrint('✅ Loaded ${_reviews.length} reviews');
-      } else {
-        debugPrint('❌ Failed to load reviews: ${result['error']}');
-        if (mounted) {
-          setState(() {
-            _reviews = [];
-          });
-        }
-      }
-      
-      // Check if user can add a review
-      await _checkReviewEligibility();
-    } catch (e) {
-      debugPrint('❌ Error loading reviews: $e');
-      if (mounted) {
-        setState(() {
-          _reviews = [];
-        });
-      }
-    }
+    final api = getIt<ReviewsApiService>();
+    final result = await api.getAstrologerReviews(_astrologer!.id);
+    if (mounted) setState(() => _reviews = result['success'] == true ? (result['reviews'] as List).cast<Map<String, dynamic>>() : []);
+    await _checkReviewEligibility();
   }
 
   Future<void> _checkReviewEligibility() async {
-    try {
-      debugPrint('🔍 Checking review eligibility for astrologer: ${_astrologer!.id}');
-      debugPrint('🔍 Astrologer name: ${_astrologer!.fullName}');
-      
-      // Check if user is logged in
-      final authService = getIt<AuthService>();
-      final currentUser = authService.currentUser;
-      debugPrint('🔍 Current user: ${currentUser?.name} (${currentUser?.email}) - ID: ${currentUser?.id}');
-      
-      if (currentUser == null) {
-        debugPrint('❌ User not logged in');
-        return;
-      }
-      
-      final reviewsApiService = getIt<ReviewsApiService>();
-      final result = await reviewsApiService.checkReviewEligibility(_astrologer!.id);
-      
-      debugPrint('🔍 Review eligibility API result: $result');
-      
-      if (result['success']) {
-        if (mounted) {
-          setState(() {
-            _canAddReview = result['canAddReview'] ?? false;
-            _hasUserReviewed = result['hasUserReviewed'] ?? false;
-          });
-        }
-        debugPrint('✅ Review eligibility: canAdd=$_canAddReview, hasReviewed=$_hasUserReviewed');
-      } else {
-        debugPrint('❌ Failed to check review eligibility: ${result['error']}');
-        if (mounted) {
-          setState(() {
-            _canAddReview = false;
-            _hasUserReviewed = false;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('❌ Error checking review eligibility: $e');
-      if (mounted) {
-        setState(() {
-          _canAddReview = false;
-          _hasUserReviewed = false;
-        });
-      }
-    }
+    if (getIt<AuthService>().currentUser == null) return;
+    final result = await getIt<ReviewsApiService>().checkReviewEligibility(_astrologer!.id);
+    if (!mounted) return;
+    final ok = result['success'] == true;
+    setState(() {
+      _canAddReview = ok && result['canAddReview'] == true;
+      _hasUserReviewed = ok && result['hasUserReviewed'] == true;
+    });
   }
 
   @override
@@ -198,11 +132,21 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
             onPressed: () => Navigator.of(context).pop(),
           ),
         ),
-        body: const Center(
-          child: CircularProgressIndicator(
-            valueColor: AlwaysStoppedAnimation<Color>(B.red),
-          ),
-        ),
+        // Load failed: say so with a retry (it used to spin forever)
+        body: !_isLoading && _astrologer == null && widget.astrologerId != null
+            ? Center(
+                child: AmEmpty(
+                  icon: Icons.wifi_off_rounded,
+                  title: "Couldn't load this astrologer",
+                  text: 'Check your connection and try again.',
+                  action: AmButton('Try again', small: true, onPressed: _loadAstrologerData),
+                ),
+              )
+            : const Center(
+                child: CircularProgressIndicator(
+                  valueColor: AlwaysStoppedAnimation<Color>(B.red),
+                ),
+              ),
       );
     }
 
@@ -265,16 +209,17 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
               decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
               child: ClipOval(child: _buildProfileImage()),
             ),
-            if (a.isOnline)
-              Positioned(
-                right: 6,
-                bottom: 6,
-                child: Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(color: B.success, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2.5)),
-                ),
-              ),
+            Positioned(
+              right: 6,
+              bottom: 6,
+              child: LiveStatus(a, (st) => statusDot(st) == null
+                  ? const SizedBox.shrink()
+                  : Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(color: statusDot(st), shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2.5)),
+                    )),
+            ),
           ]),
         ),
         const SizedBox(height: 8),
@@ -291,7 +236,11 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
               textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.mute)),
         const SizedBox(height: 8),
         Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
-          AmBadge(a.isOnline ? 'Online' : 'Offline', tone: a.isOnline ? AmTone.success : AmTone.neutral),
+          LiveStatus(a, (st) => switch (st) {
+                'online' => const AmBadge('Online', tone: AmTone.success),
+                'busy' => const AmBadge('Busy', tone: AmTone.warn),
+                _ => const AmBadge('Offline', tone: AmTone.neutral),
+              }),
           AmBadge('${a.experienceYears} yrs', tone: AmTone.dark),
           if (a.languages.isNotEmpty) AmBadge(a.languages.take(3).join(', ')),
         ]),
@@ -307,7 +256,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard - 4), boxShadow: B.sh1),
+            decoration: B.card(),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('ABOUT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
               const SizedBox(height: 6),
@@ -331,69 +280,28 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     );
   }
 
+  // Sized by the 96px ring in _buildDesignProfileCard
   Widget _buildProfileImage() {
-    return Container(
-      width: 60,
-      height: 60,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-      ),
-      child: ClipOval(
-        child: _astrologer!.profileImage != null && _astrologer!.profileImage!.isNotEmpty
-            ? Image.network(
-                _astrologer!.profileImage!,
-                width: 60,
-                height: 60,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return _buildFallbackAvatar();
-                },
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return _buildLoadingAvatar();
-                },
-              )
-            : _buildFallbackAvatar(),
-      ),
-    );
-  }
-
-  Widget _buildFallbackAvatar() {
+    final url = _astrologer!.profileImage ?? '';
     final name = _astrologer!.displayName;
     final initials = name.isNotEmpty ? name.split(' ').map((n) => n.isNotEmpty ? n[0] : '').take(2).join().toUpperCase() : 'A';
-
-    return Container(
-      width: 60,
-      height: 60,
-      decoration: BoxDecoration(
-        color: B.yellow100,
-        shape: BoxShape.circle,
-      ),
-      child: Center(
-        child: Text(
-          initials,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.warnInk),
-        ),
-      ),
+    final fallback = Container(
+      color: B.yellow100,
+      alignment: Alignment.center,
+      child: Text(initials, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.warnInk)),
+    );
+    if (url.isEmpty) return fallback;
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback,
+      loadingBuilder: (context, child, progress) => progress == null
+          ? child
+          : Container(color: B.line, alignment: Alignment.center, child: const CircularProgressIndicator(strokeWidth: 2, color: B.red)),
     );
   }
-
-  Widget _buildLoadingAvatar() {
-    return Container(
-      width: 60,
-      height: 60,
-      decoration: BoxDecoration(color: B.line, shape: BoxShape.circle),
-      child: const Center(child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(B.red))),
-    );
-  }
-
-
-
-
 
   Widget _buildReviewsSection() {
-    // Reviews are loaded from the API via ReviewsApiService
-    
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -402,80 +310,43 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: Text(
             'User Reviews',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AD.ink),
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: B.ink),
           ),
         ),
         if (_reviews.isEmpty)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: B.surface,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: B.sh1,
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.rate_review_outlined,
-                  size: 48,
-                  color: B.mute,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'No reviews yet',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: B.mute),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Be the first to leave one.',
-                  style: TextStyle(fontSize: 14, color: B.mute),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
+          const AmEmpty(icon: Icons.rate_review_outlined, title: 'No reviews yet', text: 'Be the first to leave one.'),
         if (_reviews.isNotEmpty) ...[
-          // Show first 3 reviews or all if _showAllReviews is true
-          ...(_showAllReviews ? _reviews : _reviews.take(3))
-              .map((review) => _buildReviewCard(review)),
+          ...(_showAllReviews ? _reviews : _reviews.take(3)).map(_buildReviewCard),
           const SizedBox(height: 16),
-          // Show "See all reviews" button only if there are more than 3 reviews and not showing all
-          if (_reviews.length > 3 && !_showAllReviews)
-            _buildSeeAllReviewsButton(),
-          // Show "Show less" button if showing all reviews and there are more than 3
-          if (_reviews.length > 3 && _showAllReviews)
-            _buildShowLessButton(),
+          if (_reviews.length > 3)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextButton(
+                onPressed: () => setState(() => _showAllReviews = !_showAllReviews),
+                child: Text(_showAllReviews ? 'Show less' : 'See all ${_reviews.length} reviews',
+                    style: const TextStyle(fontSize: 16, color: B.red, fontWeight: FontWeight.w600)),
+              ),
+            ),
         ],
       ],
     );
   }
 
-  // Helper function to get profile picture - simple: just use profile_image
-  String? _getProfilePicture(Map<String, dynamic> userData) {
-    return userData['profile_image']?.toString();
-  }
-
   Widget _buildReviewCard(Map<String, dynamic> review) {
     final user = review['user'] as Map<String, dynamic>? ?? {};
     final userName = user['name']?.toString() ?? 'Anonymous';
-    final userEmail = user['email']?.toString() ?? '';
-    final profileImage = _getProfilePicture(user);
+    final profileImage = user['profile_image']?.toString();
     final rating = review['rating'] as int? ?? 0;
     final comment = review['comment']?.toString() ?? '';
     final reviewId = review['_id']?.toString() ?? '';
 
-    // Check if this review belongs to the current user
-    final authService = getIt<AuthService>();
-    final currentUser = authService.currentUser;
-    final isOwnReview = currentUser != null && userEmail == currentUser.email;
+    final isOwnReview = review['is_mine'] == true; // set by the server from the caller's token
 
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
-      decoration: AD.card(),
+      decoration: B.card(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -523,12 +394,6 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                                 ),
                               ),
                             ],
-                          )
-                        else
-                          Icon(
-                            Icons.check_circle,
-                            color: B.success,
-                            size: 18,
                           ),
                       ],
                     ),
@@ -559,52 +424,9 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     );
   }
 
-  Widget _buildSeeAllReviewsButton() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      child: TextButton(
-        onPressed: () {
-          setState(() {
-            _showAllReviews = true;
-          });
-        },
-        child: Text(
-          'See all ${_reviews.length} reviews',
-          style: TextStyle(fontSize: 16, color: B.red, fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildShowLessButton() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      child: TextButton(
-        onPressed: () {
-          setState(() {
-            _showAllReviews = false;
-          });
-        },
-        child: Text(
-          'Show less',
-          style: TextStyle(fontSize: 16, color: B.red, fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-  }
-
   Widget _buildReviewerAvatar(String userName, String? profileImage) {
     // Build image URL if profile image is available
-    String? imageUrl;
-    if (profileImage != null && profileImage.isNotEmpty) {
-      if (profileImage.startsWith('http')) {
-        imageUrl = profileImage;
-      } else {
-        final baseUrl = Config.baseUrlSync.replaceAll('/api', '');
-        final imagePath = profileImage.startsWith('/') ? profileImage : '/$profileImage';
-        imageUrl = baseUrl + imagePath;
-      }
-    }
+    final imageUrl = profileImage == null || profileImage.isEmpty ? null : absoluteUrl(profileImage);
 
     return ClipOval(
       child: SizedBox(
@@ -623,7 +445,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                   return Container(
                     color: B.fill,
                     child: const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: B.red),
                     ),
                   );
                 },
@@ -649,12 +471,6 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       ),
     );
   }
-
-  int _selectedRating = 0;
-  final TextEditingController _reviewController = TextEditingController();
-  bool _isSubmittingReview = false;
-  bool _isEditMode = false;
-  String? _editingReviewId;
 
   Widget _buildAddReviewSection() {
     return Container(
@@ -715,22 +531,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           ),
           const SizedBox(height: 12),
           // Comment input
-          TextField(
-            controller: _reviewController,
-            maxLines: 3,
-            maxLength: 500,
-            decoration: InputDecoration(
-              hintText: 'Write your review (optional)...',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: B.line),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: B.red, width: 2),
-              ),
-            ),
-          ),
+          AmField(label: 'Comment', controller: _reviewController, hint: 'Write your review (optional)…', maxLines: 3, maxLength: 500),
           const SizedBox(height: 16),
           // Submit button
           AmButton(
@@ -762,7 +563,8 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       final currentUser = authService.currentUser;
 
       if (currentUser == null) {
-        throw Exception('User not logged in');
+        showAmToast(context, 'Please log in to leave a review', tone: AmTone.danger);
+        return;
       }
 
       final Map<String, dynamic> result;
@@ -805,12 +607,8 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
 
         // Reload reviews
         await _loadReviews();
-      } else {
-        throw Exception(result['error'] ?? (_isEditMode ? 'Failed to update review' : 'Failed to submit review'));
-      }
-    } catch (e) {
-      if (mounted) {
-        showAmToast(context, _isEditMode ? 'Failed to update review: $e' : 'Failed to submit review: $e', tone: AmTone.danger);
+      } else if (mounted) {
+        showAmToast(context, result['error'] as String, tone: AmTone.danger); // the server's reason
       }
     } finally {
       if (mounted) {
@@ -871,59 +669,29 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
   }
 
   Future<void> _deleteReview(String reviewId) async {
-    try {
-      final reviewsApiService = getIt<ReviewsApiService>();
-      final authService = getIt<AuthService>();
-      final currentUser = authService.currentUser;
-
-      if (currentUser == null) {
-        throw Exception('User not logged in');
-      }
-
-      final result = await reviewsApiService.deleteReview(
-        reviewId: reviewId,
-        userId: currentUser.id,
-      );
-
-      if (result['success']) {
-        // Show success message
-        if (mounted) {
-          showAmToast(context, 'Review deleted', tone: AmTone.success);
-        }
-
-        // Reset edit mode if deleting while editing
-        if (mounted && _isEditMode && _editingReviewId == reviewId) {
-          setState(() {
-            _isEditMode = false;
-            _editingReviewId = null;
-            _selectedRating = 0;
-            _reviewController.clear();
-          });
-        }
-
-        // Reload reviews and update eligibility
-        await _loadReviews();
-      } else {
-        throw Exception(result['error'] ?? 'Failed to delete review');
-      }
-    } catch (e) {
-      if (mounted) {
-        showAmToast(context, 'Failed to delete review: $e', tone: AmTone.danger);
-      }
+    final currentUser = getIt<AuthService>().currentUser;
+    if (currentUser == null) return;
+    final result = await getIt<ReviewsApiService>().deleteReview(reviewId: reviewId, userId: currentUser.id);
+    if (!mounted) return;
+    if (result['success'] != true) {
+      showAmToast(context, result['error'] as String, tone: AmTone.danger);
+      return;
     }
+    showAmToast(context, 'Review deleted', tone: AmTone.success);
+    if (_isEditMode && _editingReviewId == reviewId) _cancelEdit();
+    await _loadReviews();
   }
-
-
-
-
-
-
 
   /// Sticky Chat / Call / Video buttons, each with its per-minute rate.
   Widget _buildBottomActionBar() {
     final a = _astrologer!;
-    final online = a.isOnline;
-    String fmt(double r) => '₹${r.toStringAsFixed(r % 1 == 0 ? 0 : 1)}/min';
+    return LiveStatus(a, (st) => _actionBar(a, st));
+  }
+
+  // Buttons work only while they are online and free; busy = on a call or chat with someone else
+  Widget _actionBar(Astrologer a, String status) {
+    final online = status == 'online';
+    String fmt(double r) => '${formatRate(r)}/min';
     Widget btn(String label, IconData icon, String rate, Color bg, Color fg, VoidCallback onTap, {bool outline = false}) => Expanded(
           child: Semantics(
             button: true,
@@ -932,7 +700,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
             child: TextButton(
               onPressed: online ? onTap : null,
               style: TextButton.styleFrom(
-                backgroundColor: online ? bg : const Color(0xFFE7E1D8),
+                backgroundColor: online ? bg : B.line,
                 foregroundColor: fg,
                 disabledForegroundColor: B.faint,
                 minimumSize: const Size(0, 56),
@@ -954,16 +722,16 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       white: true,
       children: [
         if (!online)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(bottom: 8),
-            child: Text('Currently offline', textAlign: TextAlign.center, style: TextStyle(color: B.mute, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            child: Text(status == 'busy' ? 'Busy with another consultation. Try again in a few minutes.' : 'Currently offline', textAlign: TextAlign.center, style: TextStyle(color: B.mute, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
         Row(children: [
-          btn('Chat', Icons.chat_bubble_outline, fmt(a.chatRate), B.surface, B.ink, _startChat, outline: true),
+          btn('Chat', Icons.chat_bubble_outline, fmt(a.chatRate), B.surface, B.ink, () => _once(_startChat), outline: true),
           const SizedBox(width: 8),
-          btn('Call', Icons.call_outlined, fmt(a.callRate), B.red, Colors.white, () => _startCall(CallType.voice)),
+          btn('Call', Icons.call_outlined, fmt(a.callRate), B.red, B.surface, () => _once(() => _startCall(CallType.voice))),
           const SizedBox(width: 8),
-          btn('Video', Icons.videocam_outlined, fmt(a.videoRate), B.ink, Colors.white, () => _startCall(CallType.video)),
+          btn('Video', Icons.videocam_outlined, fmt(a.videoRate), B.ink, B.surface, () => _once(() => _startCall(CallType.video))),
         ]),
       ],
     );
@@ -978,9 +746,9 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
 💼 Experience: ${_astrologer!.experienceYears} years
 🎯 Specializations: ${_astrologer!.skills.take(3).join(', ')}
 
-💬 Chat: ${_astrologer!.chatRate == 0 ? 'FREE' : '₹${_astrologer!.chatRate.toInt()}/min'}
-📞 Call: ₹${_astrologer!.callRate.toInt()}/min
-🎥 Video: ₹${_astrologer!.videoRate.toInt()}/min
+💬 Chat: ${formatRate(_astrologer!.chatRate)}/min
+📞 Call: ${formatRate(_astrologer!.callRate)}/min
+🎥 Video: ${formatRate(_astrologer!.videoRate)}/min
 
 Connect now on Astromate! 🌟
       ''';
@@ -992,15 +760,24 @@ Connect now on Astromate! 🌟
         subject: '${_astrologer!.displayName} - Expert Astrologer on Astromate',
         sharePositionOrigin: box == null ? null : (box.localToGlobal(Offset.zero) & const Size(1, 1)),
       ));
-    } catch (e) {
-      if (mounted) {
-        showAmToast(context, 'Failed to share: $e', tone: AmTone.danger);
-      }
+    } catch (_) {
+      if (mounted) showAmToast(context, "Couldn't open sharing", tone: AmTone.danger);
     }
   }
 
+  /// A second tap while a chat/call is starting is ignored (it opened two flows / two call screens)
+  bool _starting = false;
+  Future<void> _once(Future<void> Function() start) async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      await start();
+    } finally {
+      _starting = false;
+    }
+  }
 
-  void _startChat() async {
+  Future<void> _startChat() async {
     if (!_astrologer!.isOnline) {
       showAmToast(context, '${_astrologer!.displayName} is currently offline', tone: AmTone.danger);
       return;
@@ -1026,7 +803,7 @@ Connect now on Astromate! 🌟
 
     // Show loading indicator - waiting for astrologer to accept
     if (mounted) {
-      showAmToast(context, 'Requesting chat with ${_astrologer!.displayName}…', tone: AmTone.warn, duration: const Duration(seconds: 30));
+      showAmToast(context, 'Requesting chat with ${_astrologer!.displayName}…', tone: AmTone.warn, duration: const Duration(seconds: 60));
     }
 
     StreamSubscription<Map<String, dynamic>>? acceptedSub;
@@ -1039,19 +816,17 @@ Connect now on Astromate! 🌟
       final socketService = SocketService.instance;
       final chatSession = await chatService.startChatSession(_astrologer!.id);
 
-      // Set up listeners for chat acceptance/rejection
-      final completer = Completer<bool>();
+      // true = accepted, false = declined (home already tells the user), null = no answer in time
+      final completer = Completer<bool?>();
 
       bool mine(Map<String, dynamic> d) => d['sessionId']?.toString() == chatSession.id;
-      acceptedSub = socketService.chatAcceptedStream.where(mine).listen((data) {
-        debugPrint('💬 Chat accepted event received: $data');
+      acceptedSub = socketService.chatAcceptedStream.where(mine).listen((_) {
         if (!completer.isCompleted) {
           completer.complete(true);
         }
       });
 
-      rejectedSub = socketService.chatRejectedStream.where(mine).listen((data) {
-        debugPrint('💬 Chat rejected event received: $data');
+      rejectedSub = socketService.chatRejectedStream.where(mine).listen((_) {
         if (!completer.isCompleted) {
           completer.complete(false);
         }
@@ -1061,7 +836,7 @@ Connect now on Astromate! 🌟
       // and the customer sat in a dead chat.)
       timeoutTimer = Timer(const Duration(seconds: 60), () {
         if (!completer.isCompleted) {
-          completer.complete(false);
+          completer.complete(null);
         }
       });
 
@@ -1076,16 +851,15 @@ Connect now on Astromate! 🌟
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
-        if (accepted) {
+        if (accepted == true) {
           // Home also hears "chat accepted"; whoever claims first opens the one chat screen
           if (ChatScreen.claim(chatSession.id)) {
             Navigator.of(context).push(
               MaterialPageRoute(builder: (context) => ChatScreen(chatSession: chatSession)),
             );
           }
-        } else {
-          // Chat was rejected
-          showAmToast(context, '${_astrologer!.displayName} is busy right now. Try again later.', tone: AmTone.danger, duration: const Duration(seconds: 4));
+        } else if (accepted == null) {
+          showAmToast(context, "${_astrologer!.displayName} didn't answer. Try again later.", tone: AmTone.danger, duration: const Duration(seconds: 4));
         }
       }
     } catch (e) {
@@ -1094,30 +868,12 @@ Connect now on Astromate! 🌟
       rejectedSub?.cancel();
       timeoutTimer?.cancel();
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-
-        // Provide user-friendly error messages
-        String errorMessage = 'Failed to start chat';
-        final errorString = e.toString().toLowerCase();
-
-        if (errorString.contains('socket') || errorString.contains('connection')) {
-          errorMessage = 'Unable to connect to server. Please check your internet connection.';
-        } else if (errorString.contains('timeout')) {
-          errorMessage = 'Connection timed out. Please try again.';
-        } else if (errorString.contains('not logged in') || errorString.contains('authenticated')) {
-          errorMessage = 'Session expired. Please log in again.';
-        } else if (e.toString().isNotEmpty) {
-          errorMessage = 'Failed to start chat: ${e.toString().replaceAll('Exception: ', '')}';
-        }
-
-        _showRetryToast(errorMessage, _startChat);
-      }
+      if (mounted) _startFailed(e, 'chat', _startChat);
     }
   }
 
   /// [type] preset by the Call / Video buttons; null asks with the call-type dialog.
-  void _startCall([CallType? type]) async {
+  Future<void> _startCall([CallType? type]) async {
     if (!_astrologer!.isOnline) {
       showAmToast(context, '${_astrologer!.displayName} is currently offline', tone: AmTone.danger);
       return;
@@ -1146,13 +902,8 @@ Connect now on Astromate! 🌟
       return;
     }
 
-    // Show loading state immediately after dialog closes
     if (mounted) {
-      setState(() {
-        _isLoading = true;
-      });
-      
-      showAmToast(context, 'Starting ${callType.displayName.toLowerCase()} call…', tone: AmTone.warn, duration: const Duration(seconds: 10));
+      showAmToast(context, 'Starting ${callType.name} call…', tone: AmTone.warn, duration: const Duration(seconds: 10));
     }
 
     try {
@@ -1197,36 +948,23 @@ Connect now on Astromate! 🌟
       }
       
     } catch (e) {
-      debugPrint('❌ Call initiation failed: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-
-        // Provide user-friendly error messages
-        String errorMessage = 'Failed to start call';
-        final errorString = e.toString().toLowerCase();
-
-        if (errorString.contains('socket') || errorString.contains('connection')) {
-          errorMessage = 'Unable to connect to server. Please check your internet connection.';
-        } else if (errorString.contains('timeout')) {
-          errorMessage = 'Connection timed out. Please try again.';
-        } else if (errorString.contains('not logged in') || errorString.contains('authenticated')) {
-          errorMessage = 'Session expired. Please log in again.';
-        } else if (errorString.contains('not available') || errorString.contains('offline')) {
-          errorMessage = 'Astrologer is not available right now. Please try again later.';
-        } else if (e.toString().isNotEmpty) {
-          errorMessage = 'Failed to start call: ${e.toString().replaceAll('Exception: ', '')}';
-        }
-
-        _showRetryToast(errorMessage, _startCall);
-      }
-    } finally {
-      // Always hide loading state
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      if (mounted) _startFailed(e, 'call', () => _startCall(callType));
     }
+  }
+
+  /// One place for chat/call start errors. The server's own reason is shown (e.g. its minimum-balance
+  /// rule, which can differ from the app's estimate); a low balance opens the top-up dialog.
+  Future<void> _startFailed(Object e, String what, VoidCallback retry) async {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    // the services wrap the server's message as Exception('<message>'); ErrorHandler unwraps it
+    final message = ErrorHandler.handleError(e, context: what).userMessage;
+    if (message.toLowerCase().contains('insufficient')) {
+      if (await _showInsufficientBalanceDialog(message) == true && mounted) {
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));
+      }
+      return;
+    }
+    _showRetryToast(message.isEmpty ? "Couldn't start the $what. Please try again." : message, retry);
   }
 
   Future<CallType?> _showCallTypeDialog() async {
@@ -1234,8 +972,8 @@ Connect now on Astromate! 🌟
       context,
       title: 'Voice or video call?',
       child: (ctx) => AmGroup(children: [
-        AmRow(icon: Icons.phone_rounded, title: 'Voice call', value: '₹${_astrologer!.callRate.toInt()}/min', onTap: () => Navigator.pop(ctx, CallType.voice)),
-        AmRow(icon: Icons.videocam_rounded, title: 'Video call', value: '₹${_astrologer!.videoRate.toInt()}/min', onTap: () => Navigator.pop(ctx, CallType.video)),
+        AmRow(icon: Icons.phone_rounded, title: 'Voice call', value: '${formatRate(_astrologer!.callRate)}/min', onTap: () => Navigator.pop(ctx, CallType.voice)),
+        AmRow(icon: Icons.videocam_rounded, title: 'Video call', value: '${formatRate(_astrologer!.videoRate)}/min', onTap: () => Navigator.pop(ctx, CallType.video)),
       ]),
     );
   }
@@ -1257,3 +995,6 @@ Connect now on Astromate! 🌟
       showAmToast(context, message, tone: AmTone.danger, duration: const Duration(seconds: 4), actionLabel: 'Retry', onAction: onRetry);
 
 }
+
+/// ₹ amount as shown everywhere for per-minute rates: 7 → ₹7, 7.5 → ₹7.5
+String formatRate(double r) => '₹${r.toStringAsFixed(r % 1 == 0 ? 0 : 1)}';

@@ -24,19 +24,19 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   late final AuthService _authService;
 
   bool _isLoading = false;
-  bool _isGoogleLoading = false;
+  bool _isSocialLoading = false; // Google or Apple sign-in running
   String _selectedCountryCode = '+91';
   String _selectedCountryFlag = '🇮🇳';
   String? _inlineError;
 
-  final List<Map<String, String>> _countries = [
-    {'code': '+91', 'flag': '🇮🇳', 'name': 'India'},
-    {'code': '+1', 'flag': '🇺🇸', 'name': 'USA'},
-    {'code': '+44', 'flag': '🇬🇧', 'name': 'UK'},
-    {'code': '+61', 'flag': '🇦🇺', 'name': 'Australia'},
-    {'code': '+971', 'flag': '🇦🇪', 'name': 'UAE'},
-    {'code': '+65', 'flag': '🇸🇬', 'name': 'Singapore'},
-    {'code': '+60', 'flag': '🇲🇾', 'name': 'Malaysia'},
+  static const _countries = [
+    (code: '+91', flag: '🇮🇳', name: 'India'),
+    (code: '+1', flag: '🇺🇸', name: 'USA'),
+    (code: '+44', flag: '🇬🇧', name: 'UK'),
+    (code: '+61', flag: '🇦🇺', name: 'Australia'),
+    (code: '+971', flag: '🇦🇪', name: 'UAE'),
+    (code: '+65', flag: '🇸🇬', name: 'Singapore'),
+    (code: '+60', flag: '🇲🇾', name: 'Malaysia'),
   ];
 
   @override
@@ -59,19 +59,20 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     super.dispose();
   }
 
-  bool get _isPhoneValid {
-    final phone = _phoneController.text.trim();
-    return phone.length >= 10;
-  }
+  // National number length (min, max) per code; a fixed 10 locked out UAE, Australia and Singapore
+  static const _phoneLen = {'+61': (9, 9), '+971': (9, 9), '+65': (8, 8), '+60': (9, 10)};
+  (int, int) get _len => _phoneLen[_selectedCountryCode] ?? (10, 10);
 
-  void _triggerHaptic() {
-    HapticFeedback.lightImpact();
+  bool get _isPhoneValid {
+    final n = _phoneController.text.trim().length;
+    return n >= _len.$1 && n <= _len.$2;
   }
 
   Future<void> _onContinue() async {
     if (!_isPhoneValid) return;
 
-    _triggerHaptic();
+    HapticFeedback.lightImpact();
+    _autoVerified = false;
     setState(() {
       _isLoading = true;
       _inlineError = null;
@@ -98,11 +99,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
       );
     } catch (e) {
-      if (mounted) {
-        setState(
-          () => _inlineError = e.toString().replaceFirst('Exception: ', ''),
-        );
-      }
+      // startFirebasePhone already turns Firebase errors into plain sentences (AuthService._phoneError).
+      // After an instant verification the send itself times out; that error is not news.
+      if (mounted && !_autoVerified) setState(() => _inlineError = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -110,72 +109,47 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     }
   }
 
-  /// Android can read the SMS itself; finish login without the code screen.
+  bool _autoVerified = false;
+
+  /// Android can read the SMS itself (often before any code screen opens); finish login straight away.
   Future<void> _onPhoneAutoVerified(PhoneAuthCredential credential) async {
+    _autoVerified = true;
     try {
       final r = await _authService.confirmFirebasePhone(credential: credential);
       if (mounted) routeAfterLogin(context, r.user, isNew: r.isNew);
-    } catch (_) {
-      /* the code screen is still there to type the code */
+    } catch (e) {
+      if (mounted) setState(() => _inlineError = ErrorHandler.handleError(e, context: 'login').userMessage);
     }
   }
 
   Future<void> _onAppleSignIn() async {
-    setState(() => _isGoogleLoading = true);
+    setState(() => _isSocialLoading = true);
     try {
       final r = await _authService.signInWithApple();
       if (mounted) routeAfterLogin(context, r.user, isNew: r.isNew);
     } catch (e) {
-      final msg = e.toString();
-      if (mounted &&
-          !msg.contains('canceled') &&
-          !msg.contains('AuthorizationErrorCode.canceled')) {
-        setState(() => _inlineError = msg.replaceFirst('Exception: ', ''));
+      if (mounted && !e.toString().contains('canceled')) {
+        setState(() => _inlineError = ErrorHandler.handleError(e, context: 'login').userMessage);
       }
     } finally {
-      if (mounted) setState(() => _isGoogleLoading = false);
+      if (mounted) setState(() => _isSocialLoading = false);
     }
   }
 
   Future<void> _onGoogleSignIn() async {
-    _triggerHaptic();
-    setState(() => _isGoogleLoading = true);
+    HapticFeedback.lightImpact();
+    setState(() => _isSocialLoading = true);
 
     try {
       final user = await _authService.signInWithGoogle();
-
-      if (mounted) {
-        if (user.isCustomer) {
-          Navigator.pushReplacementNamed(context, '/home');
-        } else if (user.isPandit) {
-          Navigator.pushReplacementNamed(context, '/pandit/home'); // profile completion lives on the dashboard
-        } else if (user.isMerch) {
-          Navigator.pushReplacementNamed(context, '/seller/home');
-        } else if (user.isAstrologer) {
-          if (user.isProfileComplete) {
-            if (user.isActive && user.isEmailVerified) {
-              Navigator.pushReplacementNamed(context, '/astrologer/dashboard');
-            } else {
-              Navigator.pushReplacementNamed(context, '/astrologer/dashboard');
-            }
-          } else {
-            Navigator.pushReplacementNamed(
-              context,
-              '/signup-completion',
-              arguments: {
-                'identifier': user.email ?? user.phone ?? '',
-                'auth_type': 'google',
-                'user_type': 'astrologer',
-                'existing_user': true,
-              },
-            );
-          }
-        } else {
-          // Admin or other roles not allowed on mobile app
-          debugPrint('🚫 User role ${user.role} not allowed on mobile app');
-          await _authService.signOut();
-          _showError('This account type cannot access the mobile app');
-        }
+      if (!mounted) return;
+      if (user.isCustomer || user.isPandit || user.isMerch || user.isAstrologer) {
+        // Same routing as phone and Apple (signInWithGoogle throws GoogleSignUpRequiredException for new users)
+        routeAfterLogin(context, user, isNew: false);
+      } else {
+        // Admin or other roles not allowed on mobile app
+        await _authService.signOut();
+        if (mounted) _showError('This account type cannot access the mobile app');
       }
     } on GoogleSignUpRequiredException catch (googleException) {
       if (mounted) {
@@ -202,7 +176,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() => _isGoogleLoading = false);
+        setState(() => _isSocialLoading = false);
       }
     }
   }
@@ -218,15 +192,15 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       child: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
         for (final c in _countries)
           ListTile(
-            leading: Text(c['flag']!, style: const TextStyle(fontSize: 22)),
-            title: Text(c['name']!),
-            trailing: Text(c['code']!, style: const TextStyle(color: B.mute, fontWeight: FontWeight.w600)),
-            selected: c['code'] == _selectedCountryCode,
+            leading: Text(c.flag, style: const TextStyle(fontSize: 22)),
+            title: Text(c.name),
+            trailing: Text(c.code, style: const TextStyle(color: B.mute, fontWeight: FontWeight.w600)),
+            selected: c.code == _selectedCountryCode,
             selectedColor: B.ink,
             onTap: () {
               setState(() {
-                _selectedCountryCode = c['code']!;
-                _selectedCountryFlag = c['flag']!;
+                _selectedCountryCode = c.code;
+                _selectedCountryFlag = c.flag;
               });
               Navigator.pop(ctx);
             },
@@ -249,7 +223,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = _isLoading || _isGoogleLoading;
+    final busy = _isLoading || _isSocialLoading;
     final sheet = Container(
       width: double.infinity,
       decoration: const BoxDecoration(
@@ -268,7 +242,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           hint: '98765 43210',
           keyboardType: TextInputType.phone,
           autofillHints: const [AutofillHints.telephoneNumberNational],
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(_len.$2)],
           prefix: Semantics(
             button: true,
             label: 'Country code $_selectedCountryCode',

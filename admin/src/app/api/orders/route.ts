@@ -165,6 +165,7 @@ export async function GET(request: NextRequest) {
         status: order.status,
         payment_status: order.payment_status,
         payment_method: order.payment_method,
+        payment_id: order.payment_id, // shown on the order success screen
         total_amount: order.total_amount,
         subtotal: order.subtotal,
         shipping_cost: order.shipping_cost,

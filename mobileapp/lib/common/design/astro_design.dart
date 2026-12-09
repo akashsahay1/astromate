@@ -1,57 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'brand.dart';
 
-/// Client design system (Lovable "astromate app" reference, _context/astromate app.zip).
-/// Colours are the design's OKLCH tokens converted to sRGB.
-class AD {
-  AD._();
-
-  static const ink = B.ink;
-  static const astro = B.ink; // was indigo; brand has none (headings, dark buttons)
-  static const primary = B.red;
-  static const gold = B.yellow;
-  static const offer = B.red;
-  static const offerLight = Color(0xFFEA1A1F);
-  static const offerDark = B.red600;
-  static const offerDeep = B.red700;
-  static const muted = B.fill;
-  static const mutedFg = B.mute;
-  static const border = B.line;
-  static const canvas = B.bg;
-  static const brandSoft = Color(0xFFE98888);
-  static const service = B.yellow50;
-  static const success = B.success;
-  static const white = Colors.white;
-
-  // Calling screen
-  static const callBase = B.night;
-  static const callViolet = B.nightRed;
-  static const callGreen = B.success;
-  static const callRed = B.red;
-
-  static const radiusCard = 22.0; // 1.35rem
-
-  static final shadowCard = [BoxShadow(color: ink.withValues(alpha: 0.10), blurRadius: 15, offset: const Offset(0, 5))];
-  static final shadowNav = [BoxShadow(color: ink.withValues(alpha: 0.10), blurRadius: 25, offset: const Offset(0, -8))];
-
-  static const offerGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [offerLight, offer, offerDark],
-    stops: [0, 0.55, 1],
-  );
-
-  /// White card with border + soft shadow (service-card / quick-card / rounded-card).
-  static BoxDecoration card({double radius = radiusCard, Color? borderColor}) => BoxDecoration(
-        color: white,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor ?? border),
-        boxShadow: shadowCard,
-      );
-
-  static String asset(String name) => 'assets/images/design/$name.png';
-}
-
 /// Design image with a soft placeholder if the file is missing (images are generated placeholders for now).
 class DesignImage extends StatelessWidget {
   final String name;
@@ -61,15 +10,15 @@ class DesignImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Image.asset(
-        AD.asset(name),
+        'assets/images/design/$name.png',
         width: width,
         height: height,
         fit: fit,
         errorBuilder: (_, _, _) => Container(
           width: width,
           height: height,
-          decoration: BoxDecoration(color: AD.muted, borderRadius: BorderRadius.circular(12)),
-          child: const Icon(Icons.auto_awesome, color: AD.mutedFg),
+          decoration: BoxDecoration(color: B.fill, borderRadius: BorderRadius.circular(12)),
+          child: const Icon(Icons.auto_awesome, color: B.mute),
         ),
       );
 }
@@ -119,10 +68,10 @@ class AstroPillNav extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(items[i].icon, size: 24, color: i == currentIndex ? AD.white : B.ink.withValues(alpha: 0.72)),
+                        Icon(items[i].icon, size: 24, color: i == currentIndex ? Colors.white : B.ink.withValues(alpha: 0.72)),
                         if (i == currentIndex) ...[
                           const SizedBox(width: 8),
-                          Text(items[i].label, style: const TextStyle(color: AD.white, fontWeight: FontWeight.w700, fontSize: 14)),
+                          Text(items[i].label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
                         ],
                       ],
                     ),
@@ -134,89 +83,6 @@ class AstroPillNav extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Section header: indigo extra-bold title (optionally on a muted chip) + black "see all" arrow pill.
-class AstroSectionHeader extends StatelessWidget {
-  final String title;
-  final bool chip;
-  final VoidCallback? onSeeAll;
-  final String? seeAllText;
-  const AstroSectionHeader(this.title, {super.key, this.chip = false, this.onSeeAll, this.seeAllText});
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AD.astro));
-    return Row(
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: chip
-                ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    decoration: BoxDecoration(color: AD.muted, borderRadius: BorderRadius.circular(4)),
-                    child: text,
-                  )
-                : text,
-          ),
-        ),
-        if (onSeeAll != null)
-          seeAllText != null
-              ? TextButton(
-                  onPressed: onSeeAll,
-                  child: Text(seeAllText!, style: const TextStyle(color: AD.mutedFg, fontWeight: FontWeight.w600, fontSize: 14)),
-                )
-              : Semantics(
-                  button: true,
-                  label: 'See all $title',
-                  excludeSemantics: true,
-                  child: GestureDetector(
-                    onTap: onSeeAll,
-                    child: Container(
-                      width: 48,
-                      height: 32,
-                      decoration: BoxDecoration(color: AD.ink, borderRadius: BorderRadius.circular(16)),
-                      child: const Icon(Icons.arrow_forward, color: AD.white, size: 20),
-                    ),
-                  ),
-                ),
-      ],
-    );
-  }
-}
-
-/// Indigo rounded button with icon (the design's "Call" buttons).
-class AstroButton extends StatelessWidget {
-  final String label;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-  final double height;
-  final double radius;
-  final Color color;
-  final Color foreground;
-  const AstroButton(this.label,
-      {super.key, this.icon, this.onPressed, this.height = 48, this.radius = 24, this.color = AD.astro, this.foreground = AD.white});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: double.infinity,
-        height: height,
-        child: ElevatedButton(
-          onPressed: onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: foreground,
-            elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
-            padding: EdgeInsets.zero,
-          ),
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (icon != null) ...[Icon(icon, size: 16), const SizedBox(width: 8)],
-            Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          ]),
-        ),
-      );
 }
 
 /// 3-column home grid card (मूल्य योजना / पूजा सेवाएं / वेद मंत्र जाप / ब्लॉग): square image with the
@@ -241,13 +107,13 @@ class AstroTileCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(
             clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(color: AD.white, borderRadius: BorderRadius.circular(12), boxShadow: AD.shadowCard),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: B.sh1),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               AspectRatio(
                 aspectRatio: 1,
                 child: Stack(fit: StackFit.expand, children: [
                   ColoredBox(
-                    color: AD.muted,
+                    color: B.fill,
                     child: imageUrl == null
                         ? Padding(padding: const EdgeInsets.all(8), child: fallback)
                         : Image.network(imageUrl!, fit: BoxFit.cover,
@@ -263,31 +129,31 @@ class AstroTileCard extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.bottomCenter,
                           end: Alignment.topCenter,
-                          colors: [AD.ink.withValues(alpha: 0.8), AD.ink.withValues(alpha: 0)],
+                          colors: [B.ink.withValues(alpha: 0.8), B.ink.withValues(alpha: 0)],
                         ),
                       ),
                       child: Text(title,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AD.white, height: 1.15)),
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white, height: 1.15)),
                     ),
                   ),
                 ]),
               ),
               Container(
-                color: AD.astro,
+                color: B.ink,
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                 alignment: Alignment.center,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(bar, maxLines: 1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AD.white)),
+                  child: Text(bar, maxLines: 1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
                 ),
               ),
             ]),
           ),
           if (description != null) ...[
             const SizedBox(height: 6),
-            Text(description!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, height: 1.35, color: AD.mutedFg)),
+            Text(description!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, height: 1.35, color: B.mute)),
           ],
         ]),
       ),

@@ -4,7 +4,6 @@ import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../widgets/home/tool_kit.dart';
 import '../../services/astro/kundli_milan.dart';
-import 'free_kundli.dart';
 
 class KundliMilanScreen extends StatefulWidget {
   const KundliMilanScreen({super.key});
@@ -89,8 +88,8 @@ class _KundliMilanScreenState extends State<KundliMilanScreen> {
               decoration: const BoxDecoration(color: B.red, shape: BoxShape.circle),
               alignment: Alignment.center,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(_fmt(r.total), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: Colors.white, height: 1)),
-                const Text('/ 36', style: TextStyle(fontSize: 12, color: Colors.white)),
+                Text(_fmt(r.total), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: B.surface, height: 1)),
+                const Text('/ 36', style: TextStyle(fontSize: 12, color: B.surface)),
               ]),
             ),
             const SizedBox(width: 14),

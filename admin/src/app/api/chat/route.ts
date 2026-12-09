@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../lib/database';
+import { busyResponse } from '@/lib/astrologer-busy';
 import { SecurityMiddleware, InputSanitizer } from '../../../lib/security';
 import { Media } from '@/models';
 
@@ -261,6 +262,8 @@ export async function POST(request: NextRequest) {
         message: 'Astrologer is currently not online for chat'
       }, { status: 400 });
     }
+    const busy = await busyResponse(String(astrologer_id), String(user_id));
+    if (busy) return busy;
 
     // Verify customer exists and has active account
     const user = await usersCollection.findOne({

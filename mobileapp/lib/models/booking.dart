@@ -1,4 +1,4 @@
-import '../config/config.dart';
+import '../common/utils/format.dart' show absoluteUrl;
 
 double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
 String? _str(dynamic v) => (v == null || '$v'.trim().isEmpty) ? null : '$v'.trim();
@@ -37,8 +37,7 @@ class PujaService {
   });
 
   factory PujaService.fromJson(Map<String, dynamic> j, String type) {
-    var img = _str(j['image_url']);
-    if (img != null && !img.startsWith('http')) img = '${Config.socketUrlSync}${img.startsWith('/') ? '' : '/'}$img';
+    final img = _str(j['image_url']);
     return PujaService(
       id: '${j['id']}',
       type: type,
@@ -52,7 +51,7 @@ class PujaService {
       chants: _str(j['chants']),
       descriptionEn: _str(j['description_en']),
       descriptionHi: _str(j['description']),
-      imageUrl: img,
+      imageUrl: img == null ? null : absoluteUrl(img),
       price: _num(j['price']),
       originalPrice: _num(j['original_price']),
       rating: j['rating'] == null ? null : _num(j['rating']),
@@ -107,8 +106,8 @@ class Booking {
         notes: _str(j['notes']),
         amount: _num(j['amount']),
         platformFee: _num(j['platform_fee']),
-        status: '${j['status'] ?? 'pending'}',
-        paymentStatus: '${j['payment_status'] ?? 'pending'}',
+        status: _str(j['status']) ?? 'pending',
+        paymentStatus: _str(j['payment_status']) ?? 'pending',
         assignedName: _str(j['assigned_username']) ?? _str(j['assigned_name']),
         cancelReason: _str(j['cancel_reason']),
       );

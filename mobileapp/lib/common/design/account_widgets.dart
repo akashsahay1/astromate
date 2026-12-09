@@ -1,33 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'brand.dart';
 
-/// Client design "account sheet" pieces (Lovable routes/profile.tsx: .account-sheet / -panel / -option / -primary).
-class AC {
-  AC._();
-  static const sheet = B.bg;
-  static const card = Colors.white;
-  static const ink = B.ink;
-  static const mute = B.mute;
-  static const line = B.line;
-  static const accent = B.red; // was indigo
-
-  static InputDecoration input({String? hint, Widget? suffix, String? prefix}) => InputDecoration(
-        hintText: hint,
-        prefixText: prefix,
-        suffixIcon: suffix,
-        isDense: true,
-        filled: true,
-        fillColor: card,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        hintStyle: const TextStyle(color: mute, fontSize: 14),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: line)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: line)),
-        disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: line)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: accent, width: 1.5)),
-        errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFB3261E))),
-      );
-}
-
 /// Grey page with a round white back button and a title.
 class AccountScaffold extends StatelessWidget {
   final String title;
@@ -37,23 +10,23 @@ class AccountScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AC.sheet,
+      backgroundColor: B.bg,
       body: SafeArea(
         child: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Row(children: [
               Material(
-                color: AC.card,
+                color: Colors.white,
                 shape: const CircleBorder(),
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: () => Navigator.maybePop(context),
-                  child: const SizedBox(width: 40, height: 40, child: Icon(Icons.chevron_left, color: AC.ink, semanticLabel: 'Back')),
+                  child: const SizedBox(width: 40, height: 40, child: Icon(Icons.chevron_left, color: B.ink, semanticLabel: 'Back')),
                 ),
               ),
               const SizedBox(width: 8),
-              Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: AC.ink)),
+              Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: B.ink)),
             ]),
           ),
           Expanded(
@@ -70,56 +43,7 @@ class AccountScaffold extends StatelessWidget {
   }
 }
 
-class AccountPanel extends StatelessWidget {
-  final List<Widget> children;
-  const AccountPanel({super.key, required this.children});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: AC.card, border: Border.all(color: AC.line), borderRadius: BorderRadius.circular(18)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: 14), children[i]],
-        ]),
-      );
-}
-
-/// Indigo label + field + optional hint underneath.
-class AccountField extends StatelessWidget {
-  final String label;
-  final Widget child;
-  final String? hint;
-  const AccountField({super.key, required this.label, required this.child, this.hint});
-
-  @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AC.accent)),
-        const SizedBox(height: 6),
-        child,
-        if (hint != null) ...[
-          const SizedBox(height: 4),
-          Text(hint!, style: const TextStyle(fontSize: 11, color: AC.mute)),
-        ],
-      ]);
-}
-
-/// Equal-width choice buttons; selected one is filled indigo.
-class AccountSegments extends StatelessWidget {
-  final List<String> options;
-  final String? value;
-  final ValueChanged<String> onChanged;
-  final List<String>? labels;
-  const AccountSegments({super.key, required this.options, required this.value, required this.onChanged, this.labels});
-
-  @override
-  Widget build(BuildContext context) => Row(children: [
-        for (var i = 0; i < options.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(child: AccountOption(labels?[i] ?? options[i], selected: options[i] == value, onTap: () => onChanged(options[i]))),
-        ],
-      ]);
-}
-
+/// Pill/segment choice: selected one is filled red.
 class AccountOption extends StatelessWidget {
   final String label;
   final bool selected;
@@ -132,10 +56,10 @@ class AccountOption extends StatelessWidget {
         button: true,
         selected: selected,
         child: Material(
-          color: selected ? AC.accent : AC.card,
+          color: selected ? B.red : Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(pill ? 20 : 10),
-            side: BorderSide(color: selected ? AC.accent : AC.line),
+            side: BorderSide(color: selected ? B.red : B.line),
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(pill ? 20 : 10),
@@ -146,39 +70,9 @@ class AccountOption extends StatelessWidget {
               // widthFactor 1: hug the label in a Wrap (pills); segments still fill via Expanded
               child: Center(
                 widthFactor: 1,
-                child: Text(label, style: TextStyle(color: selected ? AC.card : AC.mute, fontSize: 14, fontWeight: FontWeight.w600)),
+                child: Text(label, style: TextStyle(color: selected ? Colors.white : B.mute, fontSize: 14, fontWeight: FontWeight.w600)),
               ),
             ),
-          ),
-        ),
-      );
-}
-
-class AccountPrimaryButton extends StatelessWidget {
-  final String label;
-  final VoidCallback? onPressed;
-  final bool busy;
-  const AccountPrimaryButton(this.label, {super.key, this.onPressed, this.busy = false});
-
-  @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          height: 42,
-          child: ElevatedButton(
-            onPressed: busy ? null : onPressed,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AC.accent,
-              foregroundColor: AC.card,
-              disabledBackgroundColor: AC.accent.withValues(alpha: 0.5),
-              disabledForegroundColor: AC.card,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: busy
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AC.card))
-                : Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           ),
         ),
       );

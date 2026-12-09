@@ -4,6 +4,21 @@ import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../astrologer/consultations.dart';
 
+/// Label / value line of a receipt (also used by the history sheet)
+Widget receiptRow(String k, String v, {Color? valueColor, bool first = false}) => Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: first ? null : const BoxDecoration(border: Border(top: BorderSide(color: B.line))),
+      child: Row(children: [
+        Text(k, style: const TextStyle(color: B.mute, fontSize: 13)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(v,
+              textAlign: TextAlign.end,
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: valueColor ?? B.ink, fontFeatures: const [FontFeature.tabularFigures()])),
+        ),
+      ]),
+    );
+
 /// Receipt-style consultation summary (approved design: consultation/details.dart).
 class ConsultationDetailsScreen extends StatelessWidget {
   final ConsultationItem consultation;
@@ -33,7 +48,7 @@ class ConsultationDetailsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          _card(Row(children: [
+          AmCard(child: Row(children: [
             _avatar(),
             const SizedBox(width: 12),
             Expanded(
@@ -47,14 +62,14 @@ class ConsultationDetailsScreen extends StatelessWidget {
             AmBadge(_getStatusLabel(), tone: _statusTone()),
           ])),
           const SizedBox(height: 12),
-          _card(Column(children: [
-            _kv('Duration', secs > 0 ? '$mins min $secs s' : '$mins min', first: true),
-            _kv(isAstrologer ? 'Amount' : 'Charged', '₹${c.amount.toStringAsFixed(2)}'),
-            _kv('Session ID', c.id),
+          AmCard(child: Column(children: [
+            receiptRow('Duration', secs > 0 ? '$mins min $secs s' : '$mins min', first: true),
+            receiptRow(isAstrologer ? 'Amount' : 'Charged', '₹${c.amount.toStringAsFixed(2)}'),
+            receiptRow('Session ID', c.id),
           ])),
           if (c.notes?.isNotEmpty == true) ...[
             const SizedBox(height: 12),
-            _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            AmCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Notes', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 6),
               Text(c.notes!, style: const TextStyle(color: B.ink2, fontSize: 13.5, height: 1.4)),
@@ -62,7 +77,7 @@ class ConsultationDetailsScreen extends StatelessWidget {
           ],
           if (c.rating != null) ...[
             const SizedBox(height: 12),
-            _card(Column(children: [
+            AmCard(child: Column(children: [
               Text(isAstrologer ? 'Customer rating' : 'How was it?', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 4),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -80,26 +95,6 @@ class ConsultationDetailsScreen extends StatelessWidget {
     );
   }
 
-  Widget _card(Widget child) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
-        child: child,
-      );
-
-  Widget _kv(String k, String v, {bool first = false}) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: first ? null : const BoxDecoration(border: Border(top: BorderSide(color: B.line))),
-        child: Row(children: [
-          Text(k, style: const TextStyle(color: B.mute, fontSize: 13)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(v,
-                textAlign: TextAlign.end,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
-          ),
-        ]),
-      );
-
   Widget _avatar() {
     final initial = consultation.clientName.isEmpty ? '?' : consultation.clientName[0].toUpperCase();
     final fallback = Text(initial, style: const TextStyle(color: B.warnInk, fontWeight: FontWeight.w700, fontSize: 18));
@@ -114,40 +109,23 @@ class ConsultationDetailsScreen extends StatelessWidget {
     );
   }
 
-  String _getTypeLabel() {
-    switch (consultation.type) {
-      case ConsultationType.chat:
-        return 'Chat';
-      case ConsultationType.voiceCall:
-        return 'Voice call';
-      case ConsultationType.videoCall:
-        return 'Video call';
-    }
-  }
+  String _getTypeLabel() => switch (consultation.type) {
+        ConsultationType.chat => 'Chat',
+        ConsultationType.voiceCall => 'Voice call',
+        ConsultationType.videoCall => 'Video call',
+      };
 
-  String _getStatusLabel() {
-    switch (consultation.status) {
-      case ConsultationStatus.active:
-        return 'Active';
-      case ConsultationStatus.upcoming:
-        return 'Upcoming';
-      case ConsultationStatus.completed:
-        return 'Completed';
-      case ConsultationStatus.cancelled:
-        return 'Cancelled';
-    }
-  }
+  String _getStatusLabel() => switch (consultation.status) {
+        ConsultationStatus.active => 'Active',
+        ConsultationStatus.upcoming => 'Upcoming',
+        ConsultationStatus.completed => 'Completed',
+        ConsultationStatus.cancelled => 'Cancelled',
+      };
 
-  AmTone _statusTone() {
-    switch (consultation.status) {
-      case ConsultationStatus.active:
-        return AmTone.success;
-      case ConsultationStatus.upcoming:
-        return AmTone.warn;
-      case ConsultationStatus.completed:
-        return AmTone.neutral;
-      case ConsultationStatus.cancelled:
-        return AmTone.danger;
-    }
-  }
+  AmTone _statusTone() => switch (consultation.status) {
+        ConsultationStatus.active => AmTone.success,
+        ConsultationStatus.upcoming => AmTone.warn,
+        ConsultationStatus.completed => AmTone.neutral,
+        ConsultationStatus.cancelled => AmTone.danger,
+      };
 }

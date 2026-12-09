@@ -10,9 +10,11 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:uuid/uuid.dart';
+import '../../common/design/brand.dart';
 import '../api/user_api_service.dart';
 import '../local/local_storage_service.dart';
 import '../service_locator.dart';
+import '../auth/auth_service.dart';
 import '../call/call_service.dart' show callUuid;
 
 /// Service for handling both Firebase push notifications and local notifications
@@ -27,7 +29,7 @@ class NotificationService {
   final Uuid _uuid = const Uuid();
 
   String? _fcmToken;
-  String? _currentCallKitUuid;
+  bool _listening = false; // CallKit/FCM listeners registered (see initialize)
   Function(Map<String, dynamic>)? _onCallNotification;
   Function(Map<String, dynamic>)? _onCallAnswered;
   Function(Map<String, dynamic>)? _onCallDeclined;
@@ -47,6 +49,23 @@ class NotificationService {
     await FlutterCallkitIncoming.setCallConnected(uuid);
   }
 
+  /// Android: report the live call to the system (ongoing-call notification + phone-call foreground service).
+  /// Without it Android cuts the mic and then the connection once the screen locks, and the server ends
+  /// the call. Ended with the call by [endCallKit].
+  static Future<void> markAndroidCallOngoing(String sessionId, String name, {required bool video}) async {
+    final params = CallKitParams(
+      id: callUuid(sessionId),
+      nameCaller: name,
+      appName: 'Astromate',
+      handle: name,
+      type: video ? 1 : 0,
+      extra: {'session_id': sessionId},
+      android: const AndroidParams(isShowCallID: false),
+    );
+    await FlutterCallkitIncoming.startCall(params);
+    await FlutterCallkitIncoming.setCallConnected(params.id);
+  }
+
   /// Initialize the notification service
   Future<void> initialize({
     Function(Map<String, dynamic>)? onCallNotification,
@@ -64,13 +83,22 @@ class NotificationService {
     _onNotificationTapped = onNotificationTapped ?? _onNotificationTapped;
     _onIncomingChatNotification = onIncomingChatNotification ?? _onIncomingChatNotification;
 
+    // Listeners are registered once. initialize() runs again at every login and every Home start;
+    // registering again made every CallKit accept and every push fire twice (two call screens).
+    // Later calls only refresh the callbacks above and re-send the push token (the new user needs it).
+    if (_listening) {
+      if (Firebase.apps.isNotEmpty) await _getFCMToken();
+      return;
+    }
+    _listening = true;
+
     await _initializeLocalNotifications();
     await _initializeCallKit();
     await _resumeAcceptedCall();
     await _askFullScreenCallPermission();
     // Push needs Firebase; skip it (local notifications + CallKit still work) until it's configured
     if (Firebase.apps.isEmpty) {
-      debugPrint('⚠️ Firebase not configured — push notifications disabled');
+      debugPrint('Firebase not configured — push notifications disabled');
       return;
     }
     await _initializeFirebaseMessaging();
@@ -85,30 +113,22 @@ class NotificationService {
       // Listen for CallKit events
       FlutterCallkitIncoming.onEvent.listen((CallEvent? event) {
         if (event == null) return;
-
-        debugPrint('📞 CallKit event: ${event.eventName}');
-
         switch (event) {
           case CallEventActionCallAccept(:final callKitParams):
             _handleCallKitAccept(callKitParams.toJson());
           case CallEventActionCallDecline(:final callKitParams):
             _handleCallKitDecline(callKitParams.toJson());
           case CallEventActionCallEnded(:final callKitParams):
-            _currentCallKitUuid = null;
             if (_connectedCallUuid != null && callKitParams.id.toLowerCase() == _connectedCallUuid!.toLowerCase()) {
               _connectedCallUuid = null;
               onNativeHangUp?.call(); // red button on the iPhone lock-screen call UI
             }
-          case CallEventActionCallTimeout():
-            _currentCallKitUuid = null;
           default:
             break;
         }
       });
-
-      debugPrint('📞 CallKit initialized successfully');
     } catch (e) {
-      debugPrint('❌ Failed to initialize CallKit: $e');
+      debugPrint('Failed to initialize CallKit: $e');
     }
   }
 
@@ -122,20 +142,19 @@ class NotificationService {
       for (final c in calls) {
         final m = Map<String, dynamic>.from(c as Map);
         if (m['isAccepted'] == true || m['accepted'] == true) {
-          debugPrint('📞 Resuming call accepted while the app was closed');
           _handleCallKitAccept(m);
           return;
         }
       }
     } catch (e) {
-      debugPrint('⚠️ Could not check accepted calls: $e');
+      debugPrint('Could not check accepted calls: $e');
     }
   }
 
   /// Android 14+ only lets an app wake the screen with a full-screen call if the user allows it.
   /// Astrologers receive calls, so send them to that setting once; otherwise calls are just a banner.
   Future<void> _askFullScreenCallPermission() async {
-    if (!Platform.isAndroid || getIt<LocalStorageService>().getUserType() != 'astrologer') return;
+    if (!Platform.isAndroid || getIt<AuthService>().currentUser?.isAstrologer != true) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool('asked_full_screen_calls') == true) return;
@@ -143,80 +162,27 @@ class NotificationService {
       await prefs.setBool('asked_full_screen_calls', true);
       await FlutterCallkitIncoming.requestFullIntentPermission();
     } catch (e) {
-      debugPrint('⚠️ Full-screen call permission check failed: $e');
+      debugPrint('Full-screen call permission check failed: $e');
     }
   }
 
-  /// Handle CallKit accept action
+  /// The call data CallKit carries: our 'extra' map, or the body itself if it has the session id
+  static Map<String, dynamic>? _callDataOf(Map<String, dynamic>? body) {
+    if (body == null) return null;
+    final extra = body['extra'];
+    if (extra is Map && extra.isNotEmpty) return Map<String, dynamic>.from(extra);
+    if (body['session_id'] != null || body['sessionId'] != null) return Map<String, dynamic>.from(body);
+    return null;
+  }
+
   void _handleCallKitAccept(Map<String, dynamic>? body) {
-    if (body == null) {
-      debugPrint('📞 CallKit accept - body is null');
-      return;
-    }
-
-    debugPrint('📞 CallKit accept - full body: $body');
-
-    // Try to get extra data from different possible locations
-    Map<String, dynamic>? callData;
-
-    // First try body['extra']
-    if (body['extra'] != null) {
-      if (body['extra'] is Map<String, dynamic>) {
-        callData = body['extra'] as Map<String, dynamic>;
-      } else if (body['extra'] is Map) {
-        callData = Map<String, dynamic>.from(body['extra'] as Map);
-      }
-    }
-
-    // If no extra, check if data is directly in body
-    if (callData == null || callData.isEmpty) {
-      // Look for session_id directly in body
-      if (body['session_id'] != null || body['sessionId'] != null) {
-        callData = Map<String, dynamic>.from(body);
-      }
-    }
-
-    if (callData != null && callData.isNotEmpty) {
-      debugPrint('📞 Call accepted - call data: $callData');
-      _onCallAnswered?.call(callData);
-    } else {
-      debugPrint('⚠️ CallKit accept - no valid call data found in body');
-    }
+    final callData = _callDataOf(body);
+    if (callData != null) _onCallAnswered?.call(callData);
   }
 
-  /// Handle CallKit decline action
   void _handleCallKitDecline(Map<String, dynamic>? body) {
-    if (body == null) {
-      debugPrint('📞 CallKit decline - body is null');
-      return;
-    }
-
-    debugPrint('📞 CallKit decline - full body: $body');
-
-    // Try to get extra data from different possible locations
-    Map<String, dynamic>? callData;
-
-    if (body['extra'] != null) {
-      if (body['extra'] is Map<String, dynamic>) {
-        callData = body['extra'] as Map<String, dynamic>;
-      } else if (body['extra'] is Map) {
-        callData = Map<String, dynamic>.from(body['extra'] as Map);
-      }
-    }
-
-    if (callData == null || callData.isEmpty) {
-      if (body['session_id'] != null || body['sessionId'] != null) {
-        callData = Map<String, dynamic>.from(body);
-      }
-    }
-
-    if (callData != null && callData.isNotEmpty) {
-      debugPrint('📞 Call declined - call data: $callData');
-      _onCallDeclined?.call(callData);
-    } else {
-      debugPrint('⚠️ CallKit decline - no valid call data found');
-    }
-    _currentCallKitUuid = null;
+    final callData = _callDataOf(body);
+    if (callData != null) _onCallDeclined?.call(callData);
   }
 
   /// Initialize local notifications
@@ -258,12 +224,8 @@ class NotificationService {
 
   /// Request notification permissions
   Future<void> _requestPermissions() async {
-    // Request notification permission
-    final status = await Permission.notification.request();
-    debugPrint('📱 Notification permission: ${status.name}');
-
-    // Request Firebase messaging permissions
-    final settings = await _firebaseMessaging.requestPermission(
+    await Permission.notification.request();
+    await _firebaseMessaging.requestPermission(
       alert: true,
       announcement: false,
       badge: true,
@@ -272,71 +234,44 @@ class NotificationService {
       provisional: false,
       sound: true,
     );
-
-    debugPrint('📱 Firebase messaging permission: ${settings.authorizationStatus.name}');
   }
 
   /// Get FCM token for push notifications
   Future<void> _getFCMToken() async {
     try {
-      // For iOS, we need to wait for APNS token first
-      if (Platform.isIOS) {
-        String? apnsToken = await _firebaseMessaging.getAPNSToken();
-        if (apnsToken == null) {
-          debugPrint('📱 Waiting for APNS token...');
-          // Wait a bit and retry - APNS token can take time to be available
-          await Future.delayed(const Duration(seconds: 2));
-          apnsToken = await _firebaseMessaging.getAPNSToken();
-        }
-
-        if (apnsToken == null) {
-          debugPrint('⚠️ APNS token not available - push notifications may not work on iOS');
-          debugPrint('⚠️ Please ensure notifications are enabled in iOS Settings');
-        } else {
-          debugPrint('📱 APNS Token obtained: ${apnsToken.substring(0, 20)}...');
-        }
+      // iOS: the APNs token must exist first, and can take a moment
+      if (Platform.isIOS && await _firebaseMessaging.getAPNSToken() == null) {
+        await Future.delayed(const Duration(seconds: 2));
+        if (await _firebaseMessaging.getAPNSToken() == null) debugPrint('APNs token not available: no push on this iPhone yet');
       }
 
       _fcmToken = await _firebaseMessaging.getToken();
-      debugPrint('📱 FCM Token: $_fcmToken');
-
-      // Send initial token to server
-      if (_fcmToken != null) {
-        await _updateTokenOnServer(_fcmToken!);
-      }
-
-      // Listen for token refresh
-      _firebaseMessaging.onTokenRefresh.listen((token) {
-        _fcmToken = token;
-        debugPrint('📱 FCM Token refreshed: $token');
-        _updateTokenOnServer(token);
-      });
+      if (_fcmToken != null) await _updateTokenOnServer(_fcmToken!);
     } catch (e) {
-      debugPrint('❌ Failed to get FCM token: $e');
+      debugPrint('Failed to get FCM token: $e');
     }
   }
 
   /// Setup message handlers for different app states
   void _setupMessageHandlers() {
+    _firebaseMessaging.onTokenRefresh.listen((token) {
+      _fcmToken = token;
+      _updateTokenOnServer(token);
+    });
+
     // Handle messages when app is in foreground
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      debugPrint('📱 Received message in foreground: ${message.data}');
       handleMessage(message, isBackground: false);
     });
 
     // Handle messages when app is in background but not terminated
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-      debugPrint('📱 Message opened app from background: ${message.data}');
       handleMessage(message, isBackground: true);
     });
 
-    // Handle messages when app is terminated
-    // This needs to be called in main.dart after Firebase initialization
+    // The notification that launched the app
     FirebaseMessaging.instance.getInitialMessage().then((RemoteMessage? message) {
-      if (message != null) {
-        debugPrint('📱 Message opened app from terminated state: ${message.data}');
-        handleMessage(message, isBackground: true);
-      }
+      if (message != null) handleMessage(message, isBackground: true);
     });
   }
 
@@ -354,35 +289,28 @@ class NotificationService {
 
     switch (notificationType) {
       case 'incoming_call':
-        _handleIncomingCallNotification(data, message.notification, isBackground);
-        break;
+        _handleIncomingCallNotification(data, isBackground);
       case 'incoming_chat':
-        _handleIncomingChatNotification(data, message.notification, isBackground);
-        break;
+        // Only the in-app chat request screen: the app is open (or the user just tapped the system
+        // notification, which the OS already showed), so a local notification would be a duplicate.
+        _onIncomingChatNotification?.call(data);
       case 'new_message':
-        _handleNewMessageNotification(data, message.notification, isBackground);
-        break;
+        _onMessageNotification?.call(data);
       case 'call_ended':
-        _handleCallEndedNotification(data, message.notification, isBackground);
-        break;
+        _localNotifications.cancel(id: 1);
       case 'call_missed':
-        _handleMissedCallNotification(data, message.notification, isBackground);
-        break;
-      default:
-        _handleGeneralNotification(data, message.notification, isBackground);
+        _handleMissedCallNotification(data);
     }
   }
 
   /// Handle incoming call notifications
-  void _handleIncomingCallNotification(
-    Map<String, dynamic> data,
-    RemoteNotification? notification,
-    bool isBackground,
-  ) async {
+  void _handleIncomingCallNotification(Map<String, dynamic> data, bool isBackground) async {
+    // Tapped an incoming-call push: main.dart's background handler already rang it when it arrived.
+    // Ringing again could raise the call screen for a call that is long over.
+    if (isBackground) return;
     // One ring screen per call. App open on Android: the in-app ring screen shows it (via _onCallNotification
     // below), so don't also raise the system ring screen. iPhone always rings through the system call screen.
-    // (App closed/in background: main.dart's background handler raises the system ring screen.)
-    if (isBackground || !Platform.isAndroid) {
+    if (!Platform.isAndroid) {
       await showCallNotification(
         callerId: data['caller_id'] ?? '',
         callerName: data['caller_name'] ?? 'Incoming Call',
@@ -397,61 +325,8 @@ class NotificationService {
     _onCallNotification?.call(data);
   }
 
-  /// Handle incoming chat request notifications (for astrologers)
-  void _handleIncomingChatNotification(
-    Map<String, dynamic> data,
-    RemoteNotification? notification,
-    bool isBackground,
-  ) async {
-    debugPrint('💬 Handling incoming chat notification: $data');
-
-    // Only the in-app chat request screen: the app is open (or the user just tapped the system notification,
-    // which the OS already showed), so a second, local notification would just be a duplicate.
-    _onIncomingChatNotification?.call(data);
-  }
-
-  /// Handle new message notifications
-  void _handleNewMessageNotification(
-    Map<String, dynamic> data, 
-    RemoteNotification? notification,
-    bool isBackground,
-  ) async {
-    if (isBackground) {
-      await showMessageNotification(
-        senderId: data['sender_id'] ?? '',
-        senderName: data['sender_name'] ?? 'Unknown',
-        message: data['message'] ?? '',
-        sessionId: data['session_id'] ?? '',
-      );
-    } else {
-      _onMessageNotification?.call(data);
-    }
-  }
-
-  /// Handle call ended notifications
-  void _handleCallEndedNotification(
-    Map<String, dynamic> data, 
-    RemoteNotification? notification,
-    bool isBackground,
-  ) async {
-    // Cancel any ongoing call notifications
-    await _localNotifications.cancel(id: 1);
-    
-    if (isBackground) {
-      await showGeneralNotification(
-        title: 'Call Ended',
-        body: 'Your call has ended. Duration: ${data['duration'] ?? 'Unknown'}',
-        payload: data,
-      );
-    }
-  }
-
   /// Handle missed call notifications
-  void _handleMissedCallNotification(
-    Map<String, dynamic> data, 
-    RemoteNotification? notification,
-    bool isBackground,
-  ) async {
+  void _handleMissedCallNotification(Map<String, dynamic> data) async {
     // Caller hung up / nobody answered: stop the ringing CallKit screen too
     await FlutterCallkitIncoming.endAllCalls();
     await showGeneralNotification(
@@ -459,21 +334,6 @@ class NotificationService {
       body: 'You missed a call from ${data['caller_name'] ?? 'Unknown'}',
       payload: data,
     );
-  }
-
-  /// Handle general notifications
-  void _handleGeneralNotification(
-    Map<String, dynamic> data, 
-    RemoteNotification? notification,
-    bool isBackground,
-  ) async {
-    if (isBackground && notification != null) {
-      await showGeneralNotification(
-        title: notification.title ?? 'Astromate',
-        body: notification.body ?? 'You have a new notification',
-        payload: data,
-      );
-    }
   }
 
   /// Show incoming call notification with native CallKit UI
@@ -487,7 +347,6 @@ class NotificationService {
   }) async {
     // Same id as the server/VoIP push uses, so a call reported twice shows once
     final callKitId = sessionId.isNotEmpty ? callUuid(sessionId) : _uuid.v4();
-    _currentCallKitUuid = callKitId;
 
     // Prepare extra data to pass through CallKit
     final Map<String, dynamic> extra = {
@@ -516,15 +375,15 @@ class NotificationService {
       duration: 45000, // Ring for 45 seconds
       extra: extra,
       headers: <String, dynamic>{},
-      android: const AndroidParams(
+      android: AndroidParams(
         textAccept: 'Accept',
         textDecline: 'Decline',
         isCustomNotification: false,
         isShowLogo: true,
         ringtonePath: 'system_ringtone_default',
-        backgroundColor: '#120E0C', // warm near-black, same as the in-app call screen
+        backgroundColor: _hex(B.night), // same as the in-app call screen
         backgroundUrl: null,
-        actionColor: '#1E8C4E', // brand success green (Accept)
+        actionColor: _hex(B.success), // Accept
         textColor: '#ffffff',
         incomingCallNotificationChannelName: 'Incoming Calls',
         missedCallNotificationChannelName: 'Missed Calls',
@@ -551,15 +410,19 @@ class NotificationService {
 
     // Show native incoming call UI
     await FlutterCallkitIncoming.showCallkitIncoming(params);
-    debugPrint('📞 CallKit incoming call shown: $_currentCallKitUuid');
   }
 
-  /// End the native call screen (call ends or is rejected). Calls rung by a VoIP push were
-  /// reported natively, so Dart never learned their id: end all (only one call at a time anyway).
-  Future<void> endCallKit() async {
+  static String _hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  /// End the native call screen (call ends or is rejected). With [sessionId] only that call (its id is
+  /// [callUuid], also for calls rung by a VoIP push), so a next call already ringing survives; else all.
+  Future<void> endCallKit({String? sessionId}) async {
     _connectedCallUuid = null; // we are ending it ourselves: not a hang-up from the native UI
-    await FlutterCallkitIncoming.endAllCalls();
-    _currentCallKitUuid = null;
+    if (sessionId != null && sessionId.isNotEmpty) {
+      await FlutterCallkitIncoming.endCall(callUuid(sessionId));
+    } else {
+      await FlutterCallkitIncoming.endAllCalls();
+    }
   }
 
   /// iPhone PushKit token (for ringing when the app is closed); null elsewhere or not ready yet.
@@ -571,193 +434,6 @@ class NotificationService {
     } catch (_) {
       return null;
     }
-  }
-
-  /// End all active CallKit calls
-  Future<void> endAllCallKitCalls() async {
-    _connectedCallUuid = null;
-    await FlutterCallkitIncoming.endAllCalls();
-    _currentCallKitUuid = null;
-    debugPrint('📞 All CallKit calls ended');
-  }
-
-  /// Get the current CallKit UUID
-  String? get currentCallKitUuid => _currentCallKitUuid;
-
-  /// Check if there's an active CallKit call
-  Future<List<dynamic>?> getActiveCalls() async {
-    return await FlutterCallkitIncoming.activeCalls();
-  }
-
-  /// Legacy local notification for incoming calls (fallback)
-  Future<void> showCallNotificationLegacy({
-    required String callerId,
-    required String callerName,
-    required String callType,
-    required String sessionId,
-  }) async {
-    const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      'incoming_calls',
-      'Incoming Calls',
-      channelDescription: 'Notifications for incoming voice and video calls',
-      importance: Importance.max,
-      priority: Priority.high,
-      category: AndroidNotificationCategory.call,
-      fullScreenIntent: true,
-      ongoing: true,
-      autoCancel: false,
-      actions: [
-        AndroidNotificationAction(
-          'answer_call',
-          'Answer',
-          icon: DrawableResourceAndroidBitmap('ic_call'),
-        ),
-        AndroidNotificationAction(
-          'decline_call',
-          'Decline',
-          icon: DrawableResourceAndroidBitmap('ic_call_end'),
-        ),
-      ],
-    );
-
-    const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
-      categoryIdentifier: 'incoming_call_category',
-      interruptionLevel: InterruptionLevel.critical,
-    );
-
-    const NotificationDetails notificationDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
-
-    final payload = jsonEncode({
-      'type': 'incoming_call',
-      'caller_id': callerId,
-      'caller_name': callerName,
-      'call_type': callType,
-      'session_id': sessionId,
-    });
-
-    await _localNotifications.show(
-      id: 1, // Unique ID for call notifications
-      title: '$callType Call',
-      body: 'Incoming ${callType.toLowerCase()} call from $callerName',
-      notificationDetails: notificationDetails,
-      payload: payload,
-    );
-  }
-
-  /// Show incoming chat request notification (for astrologers)
-  Future<void> showIncomingChatNotification({
-    required String userId,
-    required String userName,
-    required String sessionId,
-    required String chatRate,
-  }) async {
-    const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      'chat_requests',
-      'Chat Requests',
-      channelDescription: 'Notifications for incoming chat requests',
-      importance: Importance.max,
-      priority: Priority.high,
-      category: AndroidNotificationCategory.message,
-      fullScreenIntent: true,
-      ongoing: true,
-      autoCancel: false,
-      actions: [
-        AndroidNotificationAction(
-          'accept_chat',
-          'Accept',
-          icon: DrawableResourceAndroidBitmap('ic_chat'),
-        ),
-        AndroidNotificationAction(
-          'decline_chat',
-          'Decline',
-          icon: DrawableResourceAndroidBitmap('ic_close'),
-        ),
-      ],
-    );
-
-    const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
-      categoryIdentifier: 'incoming_chat_category',
-      interruptionLevel: InterruptionLevel.timeSensitive,
-    );
-
-    const NotificationDetails notificationDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
-
-    final payload = jsonEncode({
-      'type': 'incoming_chat',
-      'user_id': userId,
-      'user_name': userName,
-      'session_id': sessionId,
-      'chat_rate': chatRate,
-    });
-
-    await _localNotifications.show(
-      id: 4, // Unique ID for incoming chat notifications
-      title: 'New Chat Request',
-      body: '$userName wants to chat with you',
-      notificationDetails: notificationDetails,
-      payload: payload,
-    );
-
-    debugPrint('💬 Incoming chat notification shown for session: $sessionId');
-  }
-
-  /// Show new message notification
-  Future<void> showMessageNotification({
-    required String senderId,
-    required String senderName,
-    required String message,
-    required String sessionId,
-  }) async {
-    const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      'chat_messages',
-      'Chat Messages',
-      channelDescription: 'Notifications for new chat messages',
-      importance: Importance.high,
-      priority: Priority.high,
-      actions: [
-        AndroidNotificationAction(
-          'reply_message',
-          'Reply',
-          icon: DrawableResourceAndroidBitmap('ic_reply'),
-        ),
-        AndroidNotificationAction(
-          'mark_read',
-          'Mark as Read',
-          icon: DrawableResourceAndroidBitmap('ic_done'),
-        ),
-      ],
-    );
-
-    const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
-      categoryIdentifier: 'message_category',
-    );
-
-    const NotificationDetails notificationDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
-
-    final payload = jsonEncode({
-      'type': 'new_message',
-      'sender_id': senderId,
-      'sender_name': senderName,
-      'message': message,
-      'session_id': sessionId,
-    });
-
-    await _localNotifications.show(
-      id: 2, // Unique ID for message notifications
-      title: 'New Message',
-      body: '$senderName: $message',
-      notificationDetails: notificationDetails,
-      payload: payload,
-    );
   }
 
   /// Show general notification
@@ -792,38 +468,8 @@ class NotificationService {
     );
   }
 
-  /// Cancel a specific notification
-  Future<void> cancelNotification(int id) async {
-    await _localNotifications.cancel(id: id);
-  }
-
-  /// Cancel all notifications
-  Future<void> cancelAllNotifications() async {
-    await _localNotifications.cancelAll();
-  }
-
   /// Get the current FCM token
   String? get fcmToken => _fcmToken;
-
-  /// Check if notifications are enabled
-  Future<bool> areNotificationsEnabled() async {
-    if (Platform.isAndroid) {
-      return await Permission.notification.isGranted;
-    } else if (Platform.isIOS) {
-      final settings = await _firebaseMessaging.getNotificationSettings();
-      return settings.authorizationStatus == AuthorizationStatus.authorized;
-    }
-    return false;
-  }
-
-  /// Open notification settings
-  Future<void> openNotificationSettings() async {
-    try {
-      await openAppSettings();
-    } catch (e) {
-      debugPrint('❌ Failed to open app settings: $e');
-    }
-  }
 
   /// Update FCM token on server
   Future<void> _updateTokenOnServer(String token) async {
@@ -831,16 +477,10 @@ class NotificationService {
       final userApiService = getIt<UserApiService>();
       final localStorage = getIt<LocalStorageService>();
       
-      final authToken = await localStorage.getAuthToken();
-      if (authToken == null) {
-        debugPrint('📱 No auth token available, skipping FCM token update');
-        return;
-      }
-      
-      await userApiService.updateFcmToken(authToken, fcmToken: token, voipToken: await voipToken());
-      debugPrint('📱 Successfully updated FCM token on server');
+      if (await localStorage.getAuthToken() == null) return;
+      await userApiService.updateFcmToken(fcmToken: token, voipToken: await voipToken());
     } catch (e) {
-      debugPrint('❌ Failed to update FCM token on server: $e');
+      debugPrint('Failed to update FCM token on server: $e');
       // Don't throw error - FCM token update is not critical
     }
   }

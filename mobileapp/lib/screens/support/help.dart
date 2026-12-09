@@ -19,29 +19,25 @@ class _HelpScreenState extends State<HelpScreen> {
 
   static const _common = [
     (
-      Icons.account_balance_wallet_outlined,
-      AmTone.warn,
+      AmTopic.wallet,
       'Money was deducted but not added',
       'If a payment failed after money left your account, it is refunded automatically by your bank in 3 to 5 working days.\n\n'
           'If the payment went through but your wallet balance did not change, pull down on the wallet screen to refresh, or log out and back in. '
           'Still missing? Write to us with the payment time and amount.',
     ),
     (
-      Icons.call_outlined,
-      AmTone.danger,
+      AmTopic.call,
       'My call dropped',
       'You are only charged for the minutes you were connected. Check your internet connection and microphone permission, then try again.\n\n'
           'If the astrologer did not answer, they may be busy. Any amount held for an unanswered request goes back to your wallet.',
     ),
     (
-      Icons.shopping_bag_outlined,
-      AmTone.neutral,
+      AmTopic.orders,
       'Where is my order?',
       'Open Profile, then My orders, to see the status of each order. Once the seller ships it, the courier and tracking number appear there.',
     ),
     (
-      Icons.chat_bubble_outline,
-      AmTone.neutral,
+      AmTopic.chat,
       'My chat messages are not sending',
       'Check your internet connection and reopen the chat. If the astrologer is not replying, they may be with another customer.',
     ),
@@ -81,26 +77,23 @@ class _HelpScreenState extends State<HelpScreen> {
   }
 
   Future<void> _launch(Uri uri, String what) async {
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (e) {
-      if (!mounted) return;
-      showAmToast(context, 'Could not open $what', tone: AmTone.danger);
-    }
+    // launchUrl returns false (or throws on some platforms) when no app can open it
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!ok && mounted) showAmToast(context, 'Could not open $what', tone: AmTone.danger);
   }
 
   @override
   Widget build(BuildContext context) {
     return AccountScaffold(title: 'Help & support', children: [
       AmGroup(header: 'Common answers', children: [
-        for (final (icon, tone, title, body) in _common) AmRow(icon: icon, iconTone: tone, title: title, onTap: () => _openAnswer(title, body)),
+        for (final ((icon, tone), title, body) in _common) AmRow(icon: icon, iconTone: tone, title: title, onTap: () => _openAnswer(title, body)),
       ]),
       AmGroup(header: 'More questions', children: [
         for (final (q, a) in _faqs) AmRow(title: q, onTap: () => _openAnswer(q, a)),
       ]),
       Container(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+        decoration: B.card(),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('Still need help?', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
           const SizedBox(height: 2),

@@ -34,7 +34,9 @@ export async function POST(request: NextRequest) {
                 is_online: false,
                 last_logout: new Date(),
                 updated_at: new Date()
-              }
+              },
+              // Stop this phone getting the logged-out user's call/chat pushes (it re-registers at login)
+              $unset: { fcm_token: '', voip_token: '' }
             }
           );
           

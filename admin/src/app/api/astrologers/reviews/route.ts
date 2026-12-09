@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
 
     const reviewsCollection = await DatabaseService.getCollection('reviews');
     const usersCollection = await DatabaseService.getCollection('users');
+    const me = (await getAuthUser(request))?.userId; // optional: marks the caller's own review (no emails in a public list)
 
     // Get reviews for the astrologer
     const reviews = await reviewsCollection.find({
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
       reviews.map(async (review) => {
         const user = await usersCollection.findOne(
           { user_id: review.user_id },
-          { projection: { full_name: 1, email_address: 1, social_profile_image: 1, profile_picture: 1, profile_image: 1 } }
+          { projection: { full_name: 1, social_profile_image: 1, profile_picture: 1, profile_image: 1 } }
         );
 
         // Log missing users for data integrity monitoring
@@ -49,9 +50,9 @@ export async function GET(request: NextRequest) {
           rating: review.rating,
           comment: review.comment,
           created_at: review.created_at,
+          is_mine: !!me && review.user_id === me,
           user: {
             name: user?.full_name,
-            email: user?.email_address,
             social_profile_image: user?.social_profile_image,
             profile_picture: user?.profile_picture,
             profile_image: user?.profile_image

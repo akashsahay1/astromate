@@ -1,32 +1,43 @@
-import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../../common/design/expert_list_widgets.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../widgets/home/expert_list_top.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/api/user_api_service.dart';
 import '../../models/astrologer.dart';
 
-enum SortBy { name, chatRate, rating, experience }
+enum SortBy { name, rate, rating, experience }
 
 enum FilterBy { all, online, offline }
 
-class AstrologersChatScreen extends StatefulWidget {
+/// Chat tab list (customer home).
+class AstrologersChatScreen extends StatelessWidget {
   final UserApiService userApiService;
-  final Function(Astrologer) onAstrologerTap;
-  final Function(Astrologer) onStartChat;
-
+  final ValueChanged<Astrologer> onAstrologerTap;
+  final ValueChanged<Astrologer> onStartChat;
   const AstrologersChatScreen({super.key, required this.userApiService, required this.onAstrologerTap, required this.onStartChat});
 
   @override
-  State<AstrologersChatScreen> createState() => _AstrologersChatScreenState();
+  Widget build(BuildContext context) =>
+      ExpertListScreen(chat: true, userApiService: userApiService, onAstrologerTap: onAstrologerTap, onStart: onStartChat);
 }
 
-class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
+/// The astrologer list behind the Chat and Call tabs; [chat] picks the rate, labels and note.
+class ExpertListScreen extends StatefulWidget {
+  final bool chat;
+  final UserApiService userApiService;
+  final ValueChanged<Astrologer> onAstrologerTap;
+  final ValueChanged<Astrologer> onStart;
+
+  const ExpertListScreen({super.key, required this.chat, required this.userApiService, required this.onAstrologerTap, required this.onStart});
+
+  @override
+  State<ExpertListScreen> createState() => _ExpertListScreenState();
+}
+
+class _ExpertListScreenState extends State<ExpertListScreen> {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  Timer? _searchDebounce;
 
   List<Astrologer> _allAstrologers = [];
   List<Astrologer> _filteredAstrologers = [];
@@ -34,19 +45,16 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
   bool _isLoadingMore = false;
 
   // Filter and sort state
-  SortBy _currentSort = SortBy.chatRate;
+  SortBy _currentSort = SortBy.rate;
   FilterBy _currentFilter = FilterBy.all;
   String _searchQuery = '';
-  final Set<String> _selectedSkills = {};
-  final Set<String> _selectedLanguages = {};
+  String? _selectedSkill;
   double _minExperience = 0;
   double _maxExperience = 50;
 
-  // Temporary filter state for dialog
-  SortBy _tempSort = SortBy.chatRate;
+  // Temporary filter state for the sheet
+  SortBy _tempSort = SortBy.rate;
   FilterBy _tempFilter = FilterBy.all;
-  final Set<String> _tempSelectedSkills = {};
-  final Set<String> _tempSelectedLanguages = {};
   double _tempMinExperience = 0;
   double _tempMaxExperience = 50;
 
@@ -54,15 +62,20 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
   int _currentOffset = 0;
   final int _limit = 20;
   bool _hasMore = true;
+  int _request = 0; // a refresh makes an in-flight load-more stale
 
-  // Available filter options
   List<String> _availableSkills = [];
-  List<String> _availableLanguages = [];
+
+  String get _label => widget.chat ? 'Chat' : 'Call';
+  double _rate(Astrologer a) => widget.chat ? a.chatRate : a.callRate;
+
+  bool get _filtering =>
+      _searchQuery.isNotEmpty || _selectedSkill != null || _currentFilter != FilterBy.all || _minExperience > 0 || _maxExperience < 50;
 
   @override
   void initState() {
     super.initState();
-    _loadAstrologers();
+    _loadAstrologers(refresh: true);
     _scrollController.addListener(_onScroll);
     _searchController.addListener(_onSearchChanged);
     _loadSkillOptions();
@@ -72,164 +85,98 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
   void dispose() {
     _searchController.dispose();
     _scrollController.dispose();
-    _searchDebounce?.cancel();
     super.dispose();
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
-      if (!_isLoadingMore && _hasMore && !_isLoading) {
-        _loadMoreAstrologers();
-      }
-    }
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) _loadMoreAstrologers();
   }
 
+  // The listener also fires on cursor/selection moves; only a changed query re-filters
   void _onSearchChanged() {
-    _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 500), () {
-      setState(() {
-        _searchQuery = _searchController.text;
-        _currentOffset = 0;
-        _hasMore = true;
-      });
-      _loadAstrologers(refresh: true);
-    });
+    final q = _searchController.text.trim();
+    if (q == _searchQuery) return;
+    _searchQuery = q;
+    _applyFiltersAndSort();
   }
 
   Future<void> _loadSkillOptions() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final skills = prefs.getStringList('astrologer_skills') ?? [];
-      final languages = prefs.getStringList('astrologer_languages') ?? [];
-
-      setState(() {
-        _availableSkills = skills;
-        _availableLanguages = languages;
-      });
-
-      if (_availableSkills.isEmpty || _availableLanguages.isEmpty) {
-        final options = await widget.userApiService.getAstrologerOptions();
-        setState(() {
-          _availableSkills = options['skills'] ?? [];
-          _availableLanguages = options['languages'] ?? [];
-        });
-
-        await prefs.setStringList('astrologer_skills', _availableSkills);
-        await prefs.setStringList('astrologer_languages', _availableLanguages);
-      }
-    } catch (e) {
-      // Handle error silently
-    }
+      final options = await widget.userApiService.getAstrologerOptions(); // cached by the service
+      if (mounted) setState(() => _availableSkills = options['skills'] ?? []);
+    } catch (_) {/* no skill chips; the list still works */}
   }
 
   Future<void> _loadAstrologers({bool refresh = false}) async {
+    final request = refresh ? ++_request : _request;
     if (refresh) {
       setState(() {
         _currentOffset = 0;
         _hasMore = true;
         _isLoading = true;
-        _allAstrologers.clear();
-        _filteredAstrologers.clear();
+        _isLoadingMore = false;
       });
     }
 
     try {
-      final astrologersData = await widget.userApiService.getAvailableAstrologers(
-        limit: _limit,
-        offset: refresh ? 0 : _currentOffset,
-        onlineOnly: false,
-        featuredOnly: false, // Show all astrologers, not just featured
-      );
-
-      final newAstrologers = (astrologersData['astrologers'] as List<dynamic>).map((json) => Astrologer.fromJson(json)).toList();
-
-      final hasMore = astrologersData['has_more'] as bool? ?? (newAstrologers.length == _limit);
-
+      final data = await widget.userApiService.getAvailableAstrologers(limit: _limit, offset: _currentOffset, onlineOnly: false, featuredOnly: false);
+      if (!mounted || request != _request) return;
+      final page = (data['astrologers'] as List<dynamic>).map((json) => Astrologer.fromJson(json)).toList();
       setState(() {
-        if (refresh) {
-          _allAstrologers = newAstrologers;
-          _currentOffset = newAstrologers.length;
-        } else {
-          _allAstrologers.addAll(newAstrologers);
-          _currentOffset += newAstrologers.length;
-        }
-        _hasMore = hasMore;
+        _allAstrologers = refresh ? page : [..._allAstrologers, ...page];
+        _currentOffset += page.length;
+        _hasMore = data['has_more'] as bool? ?? (page.length == _limit);
         _isLoading = false;
         _isLoadingMore = false;
       });
-
       _applyFiltersAndSort();
-    } catch (e) {
-      debugPrint('Error loading astrologers: $e');
-      setState(() {
-        _isLoading = false;
-        _isLoadingMore = false;
-      });
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+        });
+      }
     }
   }
 
   Future<void> _loadMoreAstrologers() async {
-    if (_isLoadingMore || !_hasMore) return;
-
-    setState(() {
-      _isLoadingMore = true;
-    });
-
+    if (_isLoading || _isLoadingMore || !_hasMore) return;
+    setState(() => _isLoadingMore = true);
     await _loadAstrologers();
   }
 
   void _applyFiltersAndSort() {
-    List<Astrologer> filtered = List.from(_allAstrologers);
+    final q = _searchQuery.toLowerCase();
+    final filtered = _allAstrologers.where((a) {
+      if (q.isNotEmpty &&
+          !(a.fullName.toLowerCase().contains(q) ||
+              a.displayName.toLowerCase().contains(q) ||
+              a.skillsText.toLowerCase().contains(q) ||
+              a.languagesText.toLowerCase().contains(q))) {
+        return false;
+      }
+      if (_currentFilter == FilterBy.online && !a.isOnline) return false;
+      if (_currentFilter == FilterBy.offline && a.isOnline) return false;
+      if (_selectedSkill != null && !a.skills.contains(_selectedSkill)) return false;
+      return a.experienceYears >= _minExperience && a.experienceYears <= _maxExperience;
+    }).toList();
 
-    // Apply search filter
-    if (_searchQuery.isNotEmpty) {
-      filtered = filtered.where((astrologer) {
-        return astrologer.fullName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-            astrologer.displayName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-            astrologer.skillsText.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-            astrologer.languagesText.toLowerCase().contains(_searchQuery.toLowerCase());
-      }).toList();
-    }
-
-    // Apply online/offline filter
-    if (_currentFilter == FilterBy.online) {
-      filtered = filtered.where((astrologer) => astrologer.isOnline).toList();
-    } else if (_currentFilter == FilterBy.offline) {
-      filtered = filtered.where((astrologer) => !astrologer.isOnline).toList();
-    }
-
-    // Apply skill filter
-    if (_selectedSkills.isNotEmpty) {
-      filtered = filtered.where((astrologer) => _selectedSkills.any((skill) => astrologer.skills.contains(skill))).toList();
-    }
-
-    // Apply language filter
-    if (_selectedLanguages.isNotEmpty) {
-      filtered = filtered.where((astrologer) => _selectedLanguages.any((language) => astrologer.languages.contains(language))).toList();
-    }
-
-    // Apply experience filter
-    filtered = filtered.where((astrologer) => astrologer.experienceYears >= _minExperience && astrologer.experienceYears <= _maxExperience).toList();
-
-    // Apply sorting - default to chat rate for chat screen
     switch (_currentSort) {
       case SortBy.name:
         filtered.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
-        break;
-      case SortBy.chatRate:
-        filtered.sort((a, b) => a.chatRate.compareTo(b.chatRate));
-        break;
+      case SortBy.rate:
+        filtered.sort((a, b) => _rate(a).compareTo(_rate(b)));
       case SortBy.rating:
         filtered.sort((a, b) => b.rating.compareTo(a.rating));
-        break;
       case SortBy.experience:
         filtered.sort((a, b) => b.experienceYears.compareTo(a.experienceYears));
-        break;
     }
 
-    setState(() {
-      _filteredAstrologers = filtered;
-    });
+    setState(() => _filteredAstrologers = filtered);
+    // ponytail: search and filters run on the app, so while one is on, fetch every page (the server
+    // list is small). Move them to the available endpoint if it grows past a few hundred.
+    if (_filtering) _loadMoreAstrologers();
   }
 
   @override
@@ -240,35 +187,32 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ExpertListTop(
-            title: 'Chat',
+            title: _label,
             searchController: _searchController,
             skills: _availableSkills.take(6).toList(),
-            selectedSkill: _selectedSkills.length == 1 ? _selectedSkills.first : null,
-            filterActive: _selectedLanguages.isNotEmpty || _selectedSkills.length > 1 || _currentFilter != FilterBy.all || _minExperience > 0 || _maxExperience < 50,
+            selectedSkill: _selectedSkill,
+            filterActive: _currentFilter != FilterBy.all || _minExperience > 0 || _maxExperience < 50,
             onSkill: (s) {
-              setState(() {
-                _selectedSkills.clear();
-                if (s != null) _selectedSkills.add(s);
-                if (s == null) {
-                  _selectedLanguages.clear();
-                  _currentFilter = FilterBy.all;
-                  _minExperience = 0;
-                  _maxExperience = 50;
-                }
-              });
+              _selectedSkill = s;
+              if (s == null) {
+                _currentFilter = FilterBy.all;
+                _minExperience = 0;
+                _maxExperience = 50;
+              }
               _applyFiltersAndSort();
             },
             onFilter: _showAdvancedFilterDialog,
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: AmNote('Chats are charged per minute from your wallet. End the chat any time.', icon: Icons.chat_bubble_outline),
-          ),
+          if (widget.chat)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: AmNote('Chats are charged per minute from your wallet. End the chat any time.', icon: Icons.chat_bubble_outline),
+            ),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator(color: B.red))
-                : _filteredAstrologers.isEmpty
-                ? _buildEmptyState()
+                : _filteredAstrologers.isEmpty && !(_filtering && _hasMore)
+                ? const Center(child: AmEmpty(icon: Icons.person_search, title: 'No astrologers found', text: 'Try adjusting your filters or search'))
                 : _buildAstrologersList(),
           ),
         ],
@@ -276,65 +220,49 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
     );
   }
 
-  Widget _buildEmptyState() {
-    return const Center(
-      child: AmEmpty(icon: Icons.person_search, title: 'No astrologers found', text: 'Try adjusting your filters or search'),
-    );
-  }
-
   Widget _buildAstrologersList() {
+    final footer = _isLoadingMore || (!_hasMore && _filteredAstrologers.isNotEmpty);
     return RefreshIndicator(
       onRefresh: () => _loadAstrologers(refresh: true),
       color: B.red,
       child: ListView.builder(
         controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
-        itemCount: _filteredAstrologers.length + (_getFooterItemCount()),
+        itemCount: _filteredAstrologers.length + (footer ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == _filteredAstrologers.length) {
-            if (_isLoadingMore) {
-              return const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: CircularProgressIndicator(color: B.red),
-                ),
-              );
-            } else if (!_hasMore && _filteredAstrologers.isNotEmpty) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text('No more astrologers to load', style: TextStyle(color: B.mute, fontSize: 14)),
-                ),
-              );
-            }
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: _isLoadingMore
+                    ? const CircularProgressIndicator(color: B.red)
+                    : const Text('No more astrologers to load', style: TextStyle(color: B.mute, fontSize: 14)),
+              ),
+            );
           }
-
           final astrologer = _filteredAstrologers[index];
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: ExpertCard(astrologer: astrologer, rate: astrologer.chatRate, actionLabel: 'Chat', onTap: () => widget.onAstrologerTap(astrologer), onAction: () => widget.onStartChat(astrologer)),
+            child: ExpertCard(
+              astrologer: astrologer,
+              rate: _rate(astrologer),
+              actionLabel: _label,
+              onTap: () => widget.onAstrologerTap(astrologer),
+              onAction: () => widget.onStart(astrologer),
+            ),
           );
         },
       ),
     );
   }
 
-  int _getFooterItemCount() {
-    if (_isLoadingMore) return 1;
-    if (!_hasMore && _filteredAstrologers.isNotEmpty) return 1;
-    return 0;
-  }
-
   void _showAdvancedFilterDialog() {
-    // Copy current filters to temp
     _tempSort = _currentSort;
     _tempFilter = _currentFilter;
-    _tempSelectedSkills.clear();
-    _tempSelectedSkills.addAll(_selectedSkills);
-    _tempSelectedLanguages.clear();
-    _tempSelectedLanguages.addAll(_selectedLanguages);
     _tempMinExperience = _minExperience;
     _tempMaxExperience = _maxExperience;
+    const heading = TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: B.ink);
 
     showAmSheet<void>(
       context,
@@ -344,38 +272,22 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Sort Section
-            Text(
-              'Sort By',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: B.ink),
-            ),
+            const Text('Sort By', style: heading),
             const SizedBox(height: 8),
             _buildSortOption('Name (A-Z)', SortBy.name, setDialogState),
-            _buildSortOption('Chat Rate (Low to High)', SortBy.chatRate, setDialogState),
+            _buildSortOption('$_label Rate (Low to High)', SortBy.rate, setDialogState),
             _buildSortOption('Rating (High to Low)', SortBy.rating, setDialogState),
             _buildSortOption('Experience (High to Low)', SortBy.experience, setDialogState),
-
             const SizedBox(height: 16),
-
-            // Availability Filter
-            Text(
-              'Availability',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: B.ink),
-            ),
+            const Text('Availability', style: heading),
             const SizedBox(height: 8),
             _buildFilterOption('All', FilterBy.all, setDialogState),
             _buildFilterOption('Online Only', FilterBy.online, setDialogState),
             _buildFilterOption('Offline Only', FilterBy.offline, setDialogState),
-
             const SizedBox(height: 16),
-
-            // Experience Range
-            Text(
-              'Experience',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: B.ink),
-            ),
+            const Text('Experience', style: heading),
             const SizedBox(height: 8),
-            Text('${_tempMinExperience.toInt()} - ${_tempMaxExperience.toInt()} years', style: TextStyle(color: B.red)),
+            Text('${_tempMinExperience.toInt()} - ${_tempMaxExperience.toInt()} years', style: const TextStyle(color: B.red)),
             RangeSlider(
               values: RangeValues(_tempMinExperience, _tempMaxExperience),
               min: 0,
@@ -393,20 +305,12 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
             AmButton(
               'Apply',
               onPressed: () {
-                setState(() {
-                  _currentSort = _tempSort;
-                  _currentFilter = _tempFilter;
-                  _selectedSkills.clear();
-                  _selectedSkills.addAll(_tempSelectedSkills);
-                  _selectedLanguages.clear();
-                  _selectedLanguages.addAll(_tempSelectedLanguages);
-                  _minExperience = _tempMinExperience;
-                  _maxExperience = _tempMaxExperience;
-                  _currentOffset = 0;
-                  _hasMore = true;
-                });
+                _currentSort = _tempSort;
+                _currentFilter = _tempFilter;
+                _minExperience = _tempMinExperience;
+                _maxExperience = _tempMaxExperience;
                 Navigator.pop(context);
-                _loadAstrologers(refresh: true);
+                _applyFiltersAndSort();
               },
             ),
             const SizedBox(height: 6),
@@ -414,27 +318,14 @@ class _AstrologersChatScreenState extends State<AstrologersChatScreen> {
               'Clear all',
               kind: AmButtonKind.text,
               onPressed: () {
-                setDialogState(() {
-                  _tempSort = SortBy.chatRate;
-                  _tempFilter = FilterBy.all;
-                  _tempSelectedSkills.clear();
-                  _tempSelectedLanguages.clear();
-                  _tempMinExperience = 0;
-                  _tempMaxExperience = 50;
-                });
-                setState(() {
-                  _currentSort = SortBy.chatRate;
-                  _currentFilter = FilterBy.all;
-                  _selectedSkills.clear();
-                  _selectedLanguages.clear();
-                  _minExperience = 0;
-                  _maxExperience = 50;
-                  _currentOffset = 0;
-                  _hasMore = true;
-                });
-                _searchController.clear();
+                _currentSort = SortBy.rate;
+                _currentFilter = FilterBy.all;
+                _selectedSkill = null;
+                _minExperience = 0;
+                _maxExperience = 50;
                 Navigator.pop(context);
-                _loadAstrologers(refresh: true);
+                _searchController.clear(); // its listener re-filters only if the query changed
+                _applyFiltersAndSort();
               },
             ),
           ],

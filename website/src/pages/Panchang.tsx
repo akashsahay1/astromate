@@ -23,10 +23,9 @@ const MOON_PHASES = ["🌑","🌒","🌓","🌔","🌕","🌖","🌗","🌘"];
 const FIXED_FESTS: Record<string, string> = {
   "1-1":"New Year's Day","1-14":"Makar Sankranti","1-15":"Pongal",
   "1-26":"Republic Day","2-14":"Valentine's Day",
-  "3-25":"Holi (approx)","4-14":"Baisakhi",
+  "4-14":"Baisakhi",
   "5-1":"Labour Day","6-21":"Yoga Day",
   "8-15":"Independence Day","10-2":"Gandhi Jayanti",
-  "10-24":"Dussehra (approx)","10-31":"Diwali (approx)",
   "11-14":"Children's Day","12-25":"Christmas",
 };
 
@@ -50,7 +49,8 @@ function getPanchang(year: number, month: number, day: number) {
   const nNum = Math.floor(na / nPer * 27);
   const yNum = Math.floor((jd - 2451545.0) % 27 + 27) % 27;
   const kNum = Math.floor(la / syn * 60) % 11;
-  const masaNum = (((Math.floor((jd - 2451548.5) / 29.53) % 12) + 12) % 12);
+  // Same lunation clock as the tithi, so the month turns exactly at Shukla Pratipada (amanta)
+  const masaNum = (((Math.floor((jd - 2451550.1) / syn) % 12) + 12) % 12);
   const samvat = year + 57 + (month >= 4 ? 0 : -1);
   const moonPhase = MOON_PHASES[Math.floor(la / syn * 8) % 8];
   const rashiNum = Math.floor((jd - 2451549.5) / 27.32166 * 12) % 12;
@@ -73,27 +73,27 @@ function getPanchang(year: number, month: number, day: number) {
   const fests: string[] = [];
   const fk = `${month}-${day}`;
   if (FIXED_FESTS[fk]) fests.push(FIXED_FESTS[fk]);
-  if (tNum === 14 && masaNum === 0) fests.push("Holika Dahan");
-  if (tNum === 15 && masaNum === 0) fests.push("Holi");
+  // tNum: 0 Shukla Pratipada … 14 Purnima, 15 Krishna Pratipada … 29 Amavasya. masaNum turns at the new moon
+  // (amanta), so Krishna-paksha days before Diwali sit in Ashwina (6), as in amanta calendars.
+  if (tNum === 14 && masaNum === 11) fests.push("Holika Dahan");
+  if (tNum === 15 && masaNum === 11) fests.push("Holi");
   if (tNum === 0 && masaNum === 0) fests.push("Gudi Padwa / Ugadi");
-  if (tNum === 8 && masaNum === 4) fests.push("Janmashtami");
-  if (tNum === 4 && masaNum === 3) fests.push("Akshaya Tritiya");
-  if (tNum === 13 && masaNum === 6) fests.push("Dussehra");
-  if (tNum === 13 && masaNum === 7) fests.push("Diwali");
-  if (tNum === 10 && masaNum === 7) fests.push("Dhanteras");
-  if (tNum === 14 && masaNum === 7) fests.push("Govardhan Puja");
-  if (tNum === 2 && masaNum === 7) fests.push("Bhai Dooj");
-  if (tNum === 14 && masaNum === 10) fests.push("Maha Shivaratri");
   if (tNum === 8 && masaNum === 0) fests.push("Ram Navami");
+  if (tNum === 2 && masaNum === 1) fests.push("Akshaya Tritiya");
+  if (tNum === 2 && masaNum === 4) fests.push("Hariyali Teej");
+  if (tNum === 22 && masaNum === 4) fests.push("Janmashtami");
   if (tNum === 0 && masaNum === 6) fests.push("Navratri Begin");
-  if (tNum === 10 && masaNum === 6) fests.push("Navratri 2nd");
-  if (tNum === 4 && masaNum === 4) fests.push("Hariyali Teej");
-  if (tNum === 3 && masaNum === 7) fests.push("Karwa Chauth");
-  if (tNum === 10 && masaNum === 7) fests.push("Chhath Puja");
-  if (tNum === 14 && masaNum === 11) fests.push("Holi (Purnima)");
-  if (dow === 0 && tNum >= 14) fests.push("Soma Pradosh Vrat");
-  if (tNum === 12) fests.push("Pradosh Vrat");
-  if (tNum === 10 && (dow === 1 || dow === 3)) fests.push("Ekadashi Vrat");
+  if (tNum === 9 && masaNum === 6) fests.push("Dussehra");
+  if (tNum === 18 && masaNum === 6) fests.push("Karwa Chauth");
+  if (tNum === 27 && masaNum === 6) fests.push("Dhanteras");
+  if (tNum === 29 && masaNum === 6) fests.push("Diwali");
+  if (tNum === 0 && masaNum === 7) fests.push("Govardhan Puja");
+  if (tNum === 1 && masaNum === 7) fests.push("Bhai Dooj");
+  if (tNum === 5 && masaNum === 7) fests.push("Chhath Puja");
+  if (tNum === 28 && masaNum === 10) fests.push("Maha Shivaratri");
+  if ((tNum === 12 || tNum === 27) && dow === 1) fests.push("Soma Pradosh Vrat");
+  if ((tNum === 12 || tNum === 27) && dow !== 1) fests.push("Pradosh Vrat");
+  if (tNum === 10 || tNum === 25) fests.push("Ekadashi Vrat");
   if (tNum === 3) fests.push("Vinayaka Chaturthi");
 
   return {

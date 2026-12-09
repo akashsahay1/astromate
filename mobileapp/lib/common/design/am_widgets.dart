@@ -75,7 +75,7 @@ class AmField extends StatelessWidget {
       Padding(
         padding: EdgeInsets.only(left: 2, bottom: labelAction == null ? 6 : 0),
         child: Row(children: [
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2))),
+          Expanded(child: Text(label, style: B.label)),
           ?labelAction,
         ]),
       ),
@@ -88,7 +88,7 @@ class AmField extends StatelessWidget {
         readOnly: readOnly,
         onTap: onTap,
         maxLines: obscure ? 1 : maxLines,
-        minLines: maxLines > 1 ? 3 : 1,
+        minLines: maxLines > 3 ? 3 : maxLines, // never above maxLines (Flutter asserts)
         maxLength: maxLength,
         keyboardType: keyboardType,
         textInputAction: textInputAction,
@@ -157,7 +157,7 @@ class AmSelect<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final err = errorText != null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      Padding(padding: const EdgeInsets.only(left: 2, bottom: 6), child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2))),
+      Padding(padding: const EdgeInsets.only(left: 2, bottom: 6), child: Text(label, style: B.label)),
       Semantics(
         button: true,
         label: label,
@@ -241,7 +241,7 @@ class AmButton extends StatelessWidget {
         onPressed!();
       },
       style: TextButton.styleFrom(
-        backgroundColor: disabled && kind != AmButtonKind.text ? const Color(0xFFE7E1D8) : bg,
+        backgroundColor: disabled && kind != AmButtonKind.text ? B.line : bg,
         foregroundColor: fg,
         disabledForegroundColor: kind == AmButtonKind.text ? B.faint : (loading ? fg : B.faint),
         minimumSize: Size(expand ? double.infinity : 0, small ? 38 : 50),
@@ -591,7 +591,12 @@ Future<bool> amConfirm(BuildContext context, {required String title, String? mes
     await showAmDialog(context, title: title, message: message, primary: confirm, secondary: cancel, destructive: destructive, icon: icon, tone: destructive ? AmTone.danger : AmTone.neutral) == true;
 
 /// Blocking "please wait" overlay (e.g. while a payment is verified). Close it with [hideAmLoading].
+bool _amLoadingOpen = false;
+int _amLoadingId = 0;
+
 void showAmLoading(BuildContext context, [String text = 'Please wait…']) {
+  final id = ++_amLoadingId;
+  _amLoadingOpen = true;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -611,21 +616,25 @@ void showAmLoading(BuildContext context, [String text = 'Please wait…']) {
         ),
       ),
     ),
-  );
+  ).whenComplete(() {
+    if (id == _amLoadingId) _amLoadingOpen = false;
+  });
 }
 
+/// Pops the overlay only if it is still open, so it never pops a real page.
 void hideAmLoading(BuildContext context) {
-  final nav = Navigator.of(context, rootNavigator: true);
-  if (nav.canPop()) nav.pop();
+  if (!_amLoadingOpen) return;
+  _amLoadingOpen = false;
+  Navigator.of(context, rootNavigator: true).pop();
 }
 
 /// Short message at the bottom: dark pill with a status icon (success / danger / warn / neutral).
 void showAmToast(BuildContext context, String text, {AmTone tone = AmTone.neutral, Duration duration = const Duration(seconds: 3), String? actionLabel, VoidCallback? onAction}) {
   final (IconData icon, Color c) = switch (tone) {
-    AmTone.success => (Icons.check_circle_rounded, const Color(0xFF4ADE80)),
-    AmTone.danger => (Icons.error_rounded, const Color(0xFFFF6B6B)),
+    AmTone.success => (Icons.check_circle_rounded, B.success50),
+    AmTone.danger => (Icons.error_rounded, B.red100),
     AmTone.warn => (Icons.info_rounded, B.yellow),
-    _ => (Icons.info_outline_rounded, Colors.white70),
+    _ => (Icons.info_outline_rounded, B.faint),
   };
   final m = ScaffoldMessenger.maybeOf(context);
   if (m == null) return;
@@ -695,3 +704,198 @@ Future<void> showAmResult(
         ],
       ]),
     );
+
+// ───────────────────────── Page pieces ─────────────────────────
+
+/// Plain warm-white app bar with back + title (tools, notifications, horoscope).
+AppBar toolAppBar(Widget title, {Widget? leading}) => AppBar(
+  backgroundColor: B.bg,
+  surfaceTintColor: B.bg,
+  foregroundColor: B.ink,
+  elevation: 0,
+  centerTitle: false,
+  leading: leading,
+  title: DefaultTextStyle.merge(style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink), child: title),
+);
+
+/// Round white back button + title.
+class BookingsTopBar extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+  final bool back;
+  const BookingsTopBar(this.title, {super.key, this.trailing, this.back = true});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+    child: Row(
+      children: [
+        if (back) ...[
+          Container(
+            decoration: BoxDecoration(color: B.surface, shape: BoxShape.circle, boxShadow: B.sh1),
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.maybePop(context),
+                child: const SizedBox(width: 36, height: 36, child: Icon(Icons.chevron_left, color: B.ink, semanticLabel: 'Back')),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+        ] else
+          const SizedBox(width: 4),
+        Expanded(
+          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: B.ink)),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// Centered icon + text + one action (empty and error states).
+class BookingsMessage extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final String action;
+  final VoidCallback onAction;
+  const BookingsMessage({super.key, required this.icon, required this.text, required this.action, required this.onAction});
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    // scrollable so pull-to-refresh parents still work
+    padding: const EdgeInsets.all(16),
+    children: [
+      const SizedBox(height: 24),
+      AmEmpty(
+        icon: icon,
+        title: text,
+        action: AmButton(action, kind: AmButtonKind.outline, small: true, expand: false, onPressed: onAction),
+      ),
+    ],
+  );
+}
+
+/// White card with the brand's soft shadow (order, booking and checkout panels).
+class AmCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsets padding;
+  const AmCard({super.key, required this.child, this.padding = const EdgeInsets.all(14)});
+  @override
+  Widget build(BuildContext context) => Container(padding: padding, decoration: B.card(B.rCard), child: child);
+}
+
+/// Ticket card of label/value rows with dashed-look separators.
+class AmKv extends StatelessWidget {
+  final List<(String, String)> rows;
+  final (String, String)? total;
+  const AmKv({super.key, required this.rows, this.total});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+        child: Column(children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: B.line),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(rows[i].$1, style: const TextStyle(color: B.mute, fontSize: 13)),
+                const SizedBox(width: 12),
+                Expanded(child: SelectableText(rows[i].$2, textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: B.ink))),
+              ]),
+            ),
+          ],
+          if (total != null) ...[
+            const Divider(height: 1, color: B.line),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Text(total!.$1, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                const Spacer(),
+                Text(total!.$2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              ]),
+            ),
+          ],
+        ]),
+      );
+}
+
+/// Small grey caps heading used inside cards ("READING", "YOUR LUCKY NUMBER").
+class ToolOver extends StatelessWidget {
+  final String text;
+  final TextAlign align;
+  const ToolOver(this.text, {super.key, this.align = TextAlign.start});
+  @override
+  Widget build(BuildContext context) => Text(
+    text.toUpperCase(),
+    textAlign: align,
+    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute),
+  );
+}
+
+/// AmField look for pickers (date / time): label above, tappable box, optional red error below.
+class AmPickField extends StatelessWidget {
+  final String label;
+  final String? value;
+  final String hint;
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? errorText;
+  const AmPickField({super.key, required this.label, required this.value, required this.onTap, this.hint = 'Select', this.icon = Icons.calendar_today_outlined, this.errorText});
+
+  @override
+  Widget build(BuildContext context) {
+    final err = errorText != null;
+    final empty = value == null || value!.isEmpty;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 6),
+        child: Text(label, style: B.label),
+      ),
+      Semantics(
+        button: true,
+        label: label,
+        value: value,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(B.rField),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 50),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: err ? B.red50 : B.surface,
+              borderRadius: BorderRadius.circular(B.rField),
+              border: Border.all(color: err ? B.red : B.line, width: err ? 1.5 : 1),
+            ),
+            child: Row(children: [
+              Expanded(
+                child: Text(empty ? hint : value!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 15, fontWeight: empty ? FontWeight.w400 : FontWeight.w500, color: empty ? B.faint : B.ink)),
+              ),
+              Icon(icon, size: 18, color: B.faint),
+            ]),
+          ),
+        ),
+      ),
+      if (err)
+        Padding(
+          padding: const EdgeInsets.only(left: 2, top: 6),
+          child: Text(errorText!, style: const TextStyle(fontSize: 12, color: B.red, fontWeight: FontWeight.w500)),
+        ),
+    ]);
+  }
+}
+
+/// One icon + tone per topic, so profile, notifications, help and the home quick actions match.
+abstract final class AmTopic {
+  static const wallet = (Icons.account_balance_wallet_outlined, AmTone.warn);
+  static const call = (Icons.call_outlined, AmTone.danger);
+  static const chat = (Icons.chat_bubble_outline, AmTone.danger);
+  static const orders = (Icons.shopping_bag_outlined, AmTone.neutral);
+  static const bookings = (Icons.event_note_outlined, AmTone.danger);
+}

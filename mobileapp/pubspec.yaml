@@ -31,7 +31,7 @@ dependencies:
   just_audio: ^0.10.6
 
   # Native incoming call UI (CallKit for iOS, full-screen for Android)
-  flutter_callkit_incoming: ^3.1.6
+  flutter_callkit_incoming: { path: packages/flutter_callkit_incoming }
 
   # Payment
   razorpay_flutter: ^1.4.7

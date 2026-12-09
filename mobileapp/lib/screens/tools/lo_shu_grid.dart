@@ -20,6 +20,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
   late final _name = TextEditingController(text: _user?.name ?? '');
   late DateTime? _dob = _user?.dateOfBirth;
   late String _gender = (_user?.gender ?? '').toLowerCase() == 'female' ? 'female' : 'male';
+  late final _otherGender = (_user?.gender ?? '').toLowerCase() == 'other';
   String? _nameError, _dobError;
   LoShuResult? _result;
   int? _plane; // index into loShuPlanes
@@ -31,11 +32,12 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
   }
 
   Future<void> _pick() async {
-    final d = await showDatePicker(context: context, initialDate: _dob ?? DateTime(2000, 1, 1), firstDate: DateTime(1900), lastDate: DateTime.now());
+    final d = await pickDob(context, _dob);
     if (d != null) {
       setState(() {
         _dob = d;
         _dobError = null;
+        _result = null; // edited input → calculate again
       });
     }
   }
@@ -44,10 +46,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
     FocusScope.of(context).unfocus();
     setState(() {
       _dobError = _dob == null ? 'Please enter your date of birth' : null;
-      // Website requires a name (it drives the Name number); it must contain at least one Latin letter to score.
-      _nameError = _name.text.trim().isEmpty
-          ? 'Please enter your name'
-          : (!RegExp('[A-Za-z]').hasMatch(_name.text) ? 'Please enter your name in English letters' : null);
+      _nameError = numerologyNameError(_name.text);
       if (_dobError != null || _nameError != null) return;
       _result = loShu(name: _name.text, dob: _dob!, male: _gender == 'male');
       _plane = null;
@@ -63,7 +62,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
       if (n == r.nameNumber) '$n^N',
     ];
     final filled = marks.isNotEmpty;
-    final fg = filled ? Colors.white : B.faint; // missing numbers shown faint
+    final fg = filled ? B.surface : B.faint; // missing numbers shown faint
     return Container(
       decoration: BoxDecoration(
         color: filled ? B.red : B.fill,
@@ -100,7 +99,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
                         children: [
                           TextSpan(
                             text: m.split('^').first,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AC.card),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.surface),
                           ),
                           if (m.contains('^'))
                             WidgetSpan(
@@ -131,7 +130,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
           width: 130,
           child: Text(
             label,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AC.accent),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.red),
           ),
         ),
         Expanded(
@@ -140,12 +139,12 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
               children: [
                 TextSpan(
                   text: value,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AC.ink),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.ink),
                 ),
                 if (sub != null)
                   TextSpan(
                     text: '  $sub',
-                    style: const TextStyle(fontSize: 12, color: AC.mute),
+                    style: const TextStyle(fontSize: 12, color: B.mute),
                   ),
               ],
             ),
@@ -169,7 +168,10 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
             controller: _name,
             hint: 'Enter your name',
             textCapitalization: TextCapitalization.words,
-            onChanged: (_) => _nameError == null ? null : setState(() => _nameError = null),
+            onChanged: (_) => setState(() {
+              _nameError = null;
+              _result = null;
+            }),
             validator: (_) => _nameError,
           ),
         ),
@@ -182,8 +184,13 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
         AmSegmented<String>(
           options: const [('male', 'Male'), ('female', 'Female')],
           value: _gender,
-          onChanged: (g) => setState(() => _gender = g),
+          onChanged: (g) => setState(() {
+            _gender = g;
+            _result = null;
+          }),
         ),
+        // Kua has only a male and a female formula: say so instead of silently using the male one
+        if (_otherGender) const AmNote('The Kua number uses the male or the female formula. Choose the one to use.', tone: AmTone.neutral),
         if (r != null) ...[
           ToolCard(
             children: [
@@ -208,14 +215,14 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
               const Text(
                 'Numbers show how often each digit appears in the date of birth.\nD = Driver · C = Conductor · K = Kua · N = Name',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: AC.mute),
+                style: TextStyle(fontSize: 12, color: B.mute),
               ),
-              const Divider(height: 1, color: AC.line),
+              const Divider(height: 1, color: B.line),
               _stat('Driver (D)', '${r.driverNumber}'),
               _stat('Conductor (C)', '${r.conductorNumber}', 'sum ${r.conductorSum}'),
               _stat('Kua (K)', '${r.kuaNumber}', r.kuaCalculation),
               _stat('Name (N)', '${r.nameNumber}', 'sum ${r.nameSum}'),
-              Text(r.nameBreakdown.join('  '), style: const TextStyle(fontSize: 11, color: AC.mute)),
+              Text(r.nameBreakdown.join('  '), style: const TextStyle(fontSize: 11, color: B.mute)),
               _stat('Missing numbers', r.missing.isEmpty ? 'None' : r.missing.join(', ')),
             ],
           ),
@@ -258,7 +265,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
   Widget _planeDetail(LoShuResult r, LoShuPlane p) => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      border: Border.all(color: AC.accent, width: 1.5),
+      border: Border.all(color: B.red, width: 1.5),
       borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
@@ -269,27 +276,27 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
             Expanded(
               child: Text(
                 '${p.emoji} ${p.title}',
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AC.accent),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: B.red),
               ),
             ),
             IconButton(
               tooltip: 'Close',
               visualDensity: VisualDensity.compact,
               onPressed: () => setState(() => _plane = null),
-              icon: const Icon(Icons.close, size: 18, color: AC.mute),
+              icon: const Icon(Icons.close, size: 18, color: B.mute),
             ),
           ],
         ),
         Text(
           'Count: ${r.planeCount(p.numbers)}',
-          style: const TextStyle(fontWeight: FontWeight.w700, color: AC.ink),
+          style: const TextStyle(fontWeight: FontWeight.w700, color: B.ink),
         ),
         const SizedBox(height: 6),
-        Text(p.description, style: const TextStyle(fontSize: 13, color: AC.ink, height: 1.4)),
+        Text(p.description, style: const TextStyle(fontSize: 13, color: B.ink, height: 1.4)),
         const SizedBox(height: 6),
         Text.rich(
           TextSpan(
-            style: const TextStyle(fontSize: 13, color: AC.ink, height: 1.4),
+            style: const TextStyle(fontSize: 13, color: B.ink, height: 1.4),
             children: [
               const TextSpan(
                 text: 'Strong: ',
@@ -302,7 +309,7 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
         const SizedBox(height: 6),
         Text.rich(
           TextSpan(
-            style: const TextStyle(fontSize: 13, color: AC.ink, height: 1.4),
+            style: const TextStyle(fontSize: 13, color: B.ink, height: 1.4),
             children: [
               const TextSpan(
                 text: 'Weak: ',
@@ -321,17 +328,17 @@ class _LoShuGridScreenState extends State<LoShuGridScreen> {
     return Container(
       padding: const EdgeInsets.only(left: 12),
       decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: AC.accent, width: 3)),
+        border: Border(left: BorderSide(color: B.red, width: 3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Number $n (${loShuPlanets[n]!.$1} · ${loShuPlanets[n]!.$2})${missing ? '  — missing in your grid' : ''}',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: missing ? B.red : AC.accent),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: missing ? B.red : B.red),
           ),
           const SizedBox(height: 4),
-          Text(desc, style: const TextStyle(fontSize: 13, color: AC.ink, height: 1.4)),
+          Text(desc, style: const TextStyle(fontSize: 13, color: B.ink, height: 1.4)),
           const SizedBox(height: 6),
           Container(
             width: double.infinity,

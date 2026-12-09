@@ -11,43 +11,9 @@ enum CallStatus {
   missed,
 }
 
-extension CallStatusExtension on CallStatus {
-  String get name {
-    switch (this) {
-      case CallStatus.pending:
-        return 'Pending';
-      case CallStatus.ringing:
-        return 'Ringing';
-      case CallStatus.active:
-        return 'Active';
-      case CallStatus.completed:
-        return 'Completed';
-      case CallStatus.cancelled:
-        return 'Cancelled';
-      case CallStatus.missed:
-        return 'Missed';
-    }
-  }
-
-  String get displayName => name;
-}
-
 enum CallType {
   voice,
   video,
-}
-
-extension CallTypeExtension on CallType {
-  String get name {
-    switch (this) {
-      case CallType.voice:
-        return 'Voice';
-      case CallType.video:
-        return 'Video';
-    }
-  }
-
-  String get displayName => name;
 }
 
 class CallSession {
@@ -118,8 +84,8 @@ class CallSession {
       'id': id,
       'user': user.toJson(),
       'astrologer': astrologer.toJson(),
-      'call_type': callType.name.toLowerCase(),
-      'status': status.name.toLowerCase(),
+      'call_type': callType.name,
+      'status': status.name,
       'rate_per_minute': ratePerMinute,
       'start_time': startTime.toIso8601String(),
       'end_time': endTime?.toIso8601String(),
@@ -151,10 +117,12 @@ class CallSession {
       case 'ringing':
         return CallStatus.ringing;
       case 'active':
+      case 'connected':
         return CallStatus.active;
       case 'completed':
         return CallStatus.completed;
       case 'cancelled':
+      case 'rejected':
         return CallStatus.cancelled;
       case 'missed':
         return CallStatus.missed;

@@ -103,6 +103,8 @@ app.prepare().then(() => {
   const CALL_TYPES = { $in: ['voice_call', 'video_call'] };
   const DROP_GRACE_MS = Number(process.env.CALL_DROP_GRACE_MS) || 45000;
   const RING_MS = Number(process.env.CALL_RING_MS) || 50000; // app's own missed timer is 45s
+  const CHAT_RING_MS = 60000; // the apps' chat request countdown
+  const CALLER_GONE_MS = Number(process.env.CALLER_GONE_MS) || 8000; // caller's app gone while ringing → stop the ring
 
   // Close a live call and tell both sides (used when someone's app died and never sent end_call).
   const finishCall = async (session, reason) => {
@@ -192,9 +194,62 @@ app.prepare().then(() => {
       { type: 'call_missed', session_id: sid, caller_name: callerName });
   };
 
+  // Sessions that make an astrologer "busy": a live call or chat, or one still ringing. Ones left behind by a
+  // dead app (nothing billed for 3 minutes) don't count, so nobody is stuck on Busy.
+  const LIVE_MS = 3 * 60 * 1000;
+  const BUSY_MSG = 'The astrologer is busy with another consultation. Please try again in a few minutes.';
+  const liveSessions = () => {
+    const now = Date.now(), fresh = { $gte: new Date(now - LIVE_MS) };
+    return { $or: [
+      { session_type: CALL_TYPES, status: 'connected', $or: [{ billing_updated_at: fresh }, { start_time: fresh }] },
+      { session_type: 'chat', status: 'active', $or: [{ billing_updated_at: fresh }, { start_time: fresh }, { updated_at: fresh }] },
+      { session_type: CALL_TYPES, status: 'ringing', updated_at: { $gte: new Date(now - RING_MS) } },
+      { session_type: 'chat', status: 'ringing', updated_at: { $gte: new Date(now - CHAT_RING_MS) } },
+    ] };
+  };
+
+  // Live astrologer status ('online' | 'busy' | 'offline') for every open app: a snapshot on connect, then
+  // only the changes. The astrologer list API reads the same map (globalThis: same process as Next).
+  // ponytail: a 2s DB poll sees every change (socket, REST, admin panel) in one place; hook events if 2s ever feels slow
+  const statuses = new Map();
+  globalThis.__astromateStatus = statuses;
+  const refreshStatuses = async () => {
+    const db = await getDb();
+    const [astros, busyIds] = await Promise.all([
+      db.collection('users').find({ user_type: 'astrologer', account_status: 'active', verification_status: 'verified' },
+        { projection: { user_id: 1, is_online: 1, fcm_token: 1, voip_token: 1 } }).toArray(),
+      db.collection('sessions').distinct('astrologer_id', liveSessions()),
+    ]);
+    const busy = new Set(busyIds), seen = new Set();
+    const set = (id, status) => {
+      if (statuses.get(id) === status) return;
+      statuses.set(id, status);
+      io.emit('astrologer_status', { astrologer_id: id, status });
+    };
+    for (const a of astros) {
+      seen.add(a.user_id);
+      // same "can ring" rule as the list API: online and has a phone to ring
+      set(a.user_id, !(a.is_online && (a.fcm_token || a.voip_token)) ? 'offline' : busy.has(a.user_id) ? 'busy' : 'online');
+    }
+    for (const id of [...statuses.keys()]) if (!seen.has(id)) { set(id, 'offline'); statuses.delete(id); }
+  };
+  setInterval(() => refreshStatuses().catch((e) => console.error('❌ [STATUS] refresh error:', e)), 2000);
+
+  // End a call that is still ringing: stored as missed, the receiver's phone stops ringing, the caller is told
+  const stopRinging = async (session, callerId) => {
+    const r = await (await getDb()).collection('sessions').updateOne({ _id: session._id, status: 'ringing' },
+      { $set: { status: 'missed', end_reason: 'missed', end_time: new Date(), updated_at: new Date() } });
+    if (!r.modifiedCount) return;
+    const sid = String(session._id);
+    missedCall(session, callerId);
+    io.to(roomOf(callerId)).emit('call_rejected', { session_id: sid, reason: 'missed' });
+    io.to(roomOf(session.user_id === callerId ? session.astrologer_id : session.user_id)).emit('call_ended', { session_id: sid, ended_by: 'missed' });
+  };
+
   // Socket.IO connection handling
   io.on('connection', (socket) => {
     const me = socket.data.user;
+    socket.emit('astrologer_statuses', Object.fromEntries(statuses));
     console.log('🔌 Client connected:', socket.id, me.userId);
     connectedUsers.set(socket.id, { socketId: socket.id, userId: me.userId, userType: me.userType, isOnline: true });
     socket.join(roomOf(me.userId));
@@ -241,9 +296,12 @@ app.prepare().then(() => {
         // so it can't block the astrologer forever. (Live calls are billed every minute by the customer's app,
         // so a locked screen or a dropped socket on a live call no longer ends it.)
         const lastSign = busy && new Date(busy.billing_updated_at || busy.start_time || busy.updated_at || 0).getTime();
-        if (busy && busy.status === 'connected' && Date.now() - lastSign > 3 * 60 * 1000) {
-          await finishCall(busy, 'disconnected');
-        } else if (busy) {
+        const stale = busy && busy.status === 'connected' && Date.now() - lastSign > 3 * 60 * 1000;
+        if (stale) await finishCall(busy, 'disconnected');
+        // ...or chatting with another customer
+        const inChat = callerType === 'customer' && await db.collection('sessions').findOne(
+          { astrologer_id: receiverIdForBusy, user_id: { $ne: callerId }, session_type: 'chat', ...liveSessions() });
+        if ((busy && !stale) || inChat) {
           await db.collection('sessions').updateOne({ _id: session._id }, { $set: { status: 'rejected', end_reason: 'busy', end_time: new Date(), updated_at: new Date() } });
           socket.emit('call_rejected', { session_id: sessionId, reason: 'busy' });
           return;
@@ -252,20 +310,11 @@ app.prepare().then(() => {
         // Update call status to ringing
         await db.collection('sessions').updateOne(
           { _id: new ObjectId(sessionId) },
-          { $set: { status: 'ringing', updated_at: new Date() } }
+          { $set: { status: 'ringing', caller_id: callerId, updated_at: new Date() } }
         );
 
         // Nobody answered: end the ringing on both sides (the receiver's app may be closed, so it can't time out itself)
-        setTimeout(async () => {
-          try {
-            const r = await db.collection('sessions').updateOne({ _id: session._id, status: 'ringing' },
-              { $set: { status: 'missed', end_reason: 'missed', end_time: new Date(), updated_at: new Date() } });
-            if (!r.modifiedCount) return;
-            missedCall(session, callerId);
-            io.to(roomOf(callerId)).emit('call_rejected', { session_id: sessionId, reason: 'missed' });
-            io.to(roomOf(session.user_id === callerId ? session.astrologer_id : session.user_id)).emit('call_ended', { session_id: sessionId, ended_by: 'missed' });
-          } catch (e) { console.error('❌ [CALL] ring timeout error:', e); }
-        }, RING_MS);
+        setTimeout(() => stopRinging(session, callerId).catch((e) => console.error('❌ [CALL] ring timeout error:', e)), RING_MS);
 
         // Determine receiver
         const receiverId = callerType === 'customer' ? session.astrologer_id : session.user_id;
@@ -401,7 +450,7 @@ app.prepare().then(() => {
 
       } catch (error) {
         console.error('❌ [CALL] initiate_call error:', error);
-        socket.emit('call_error', { error: 'Failed to initiate call' });
+        socket.emit('call_error', { session_id: data?.session_id || data?.sessionId, error: 'Failed to initiate call' });
       }
     });
 
@@ -474,7 +523,7 @@ app.prepare().then(() => {
 
       } catch (error) {
         console.error('❌ [CALL] answer_call error:', error);
-        socket.emit('call_error', { error: 'Failed to answer call' });
+        socket.emit('call_error', { session_id: data?.session_id || data?.sessionId, error: 'Failed to answer call' });
       }
     });
 
@@ -622,6 +671,12 @@ app.prepare().then(() => {
 
         if (!astrologer.is_online || !(astrologer.fcm_token || astrologer.voip_token || online(astrologerId))) {
           socket.emit('chat_error', { error: 'Astrologer is currently offline' });
+          return;
+        }
+
+        // On a call, or chatting with another customer → busy (this customer's own open chat is resumed below)
+        if (await db.collection('sessions').findOne({ astrologer_id: astrologerId, user_id: { $ne: userId }, ...liveSessions() })) {
+          socket.emit('chat_error', { error: BUSY_MSG, code: 'ASTROLOGER_BUSY' });
           return;
         }
 
@@ -775,6 +830,18 @@ app.prepare().then(() => {
         const astrologerRoomId = astrologerId?.startsWith('user_') ? astrologerId.substring(5) : astrologerId;
         console.log(`💬 [CHAT] Emitting incoming_chat to user_${astrologerRoomId}`);
         io.to(`user_${astrologerRoomId}`).emit('incoming_chat', incomingChatData);
+
+        // Unanswered request expires (same 60s the apps count down). Without this it stayed open and a
+        // late accept pulled the customer into a chat they had given up on, and started billing.
+        setTimeout(async () => {
+          try {
+            const r = await db.collection('sessions').updateOne(
+              { _id: sessionId, status: { $in: ['ringing', 'pending'] } },
+              { $set: { status: 'missed', end_reason: 'missed', end_time: new Date(), updated_at: new Date() } });
+            if (!r.modifiedCount) return;
+            io.to(roomOf(userId)).emit('chat_rejected', { sessionId: sessionId.toString(), reason: 'missed' });
+          } catch (e) { console.error('❌ [CHAT] request timeout error:', e); }
+        }, CHAT_RING_MS);
 
         // Send FCM push notification to astrologer for incoming chat
         // This ensures they receive notification even if app is in background
@@ -1333,6 +1400,14 @@ app.prepare().then(() => {
       console.log('🔌 Client disconnected:', socket.id, 'Reason:', reason);
       // Clean up user from connected users map to prevent memory leak
       connectedUsers.delete(socket.id);
+      // Caller's app closed or lost its connection while ringing → stop the other phone ringing (no ghost call)
+      setTimeout(async () => {
+        try {
+          if (online(me.userId)) return;
+          const ringing = await (await getDb()).collection('sessions').find({ session_type: CALL_TYPES, status: 'ringing', caller_id: me.userId }).toArray();
+          for (const s of ringing) await stopRinging(s, me.userId);
+        } catch (e) { console.error('❌ [CALL] caller-gone cleanup error:', e); }
+      }, CALLER_GONE_MS);
       // Dropped mid-call and not back within the grace period → end the call for the other side
       setTimeout(async () => {
         try {

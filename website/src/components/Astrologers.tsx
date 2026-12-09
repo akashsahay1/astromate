@@ -107,8 +107,8 @@ const Astrologers = () => {
                 />
                 {/* Availability Badge */}
                 {astrologer.available && (
-                  <Badge className="absolute top-3 right-3 bg-cta text-cta-foreground">
-                    ● {t("Available", "उपलब्ध")}
+                  <Badge className={`absolute top-3 right-3 ${astrologer.busy ? "bg-muted text-foreground" : "bg-cta text-cta-foreground"}`}>
+                    ● {astrologer.busy ? t("Busy", "व्यस्त") : t("Available", "उपलब्ध")}
                   </Badge>
                 )}
                 {/* Rating */}

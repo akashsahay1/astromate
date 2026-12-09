@@ -7,6 +7,9 @@ import '../../services/auth/auth_service.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/service_locator.dart';
 import '../astrologer/astrologer_details.dart';
+import 'details.dart' show receiptRow;
+
+enum _Sort { newest, oldest, highest, lowest }
 
 class HistoryScreen extends StatefulWidget {
   final int? initialTabIndex;
@@ -24,10 +27,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   List<ConsultationHistory> _allHistory = [];
   bool _isLoading = true;
+  bool _loadFailed = false;
   bool _isAstrologer = false;
 
   // Sorting and search options
-  String _sortBy = 'date_desc'; // date_desc, date_asc, amount_desc, amount_asc
+  _Sort _sortBy = _Sort.newest;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
@@ -47,39 +51,32 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _loadConsultationHistory() async {
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
     try {
-      final currentUser = _authService.currentUser;
-      final token = _authService.authToken;
+      if (_authService.authToken == null) throw Exception('No access token available');
 
-      if (token == null) {
-        throw Exception('No access token available');
-      }
-
-      Map<String, dynamic> historyData;
-
-      // Call appropriate API based on user type
-      if (currentUser?.isAstrologer == true) {
-        debugPrint('📋 Loading astrologer consultations...');
-        historyData = await _userApiService.getAstrologerConsultations();
-      } else {
-        debugPrint('📋 Loading customer consultation history...');
-        historyData = await _userApiService.getConsultationHistory(token);
-      }
+      final historyData = _isAstrologer
+          ? await _userApiService.getAstrologerConsultations()
+          : await _userApiService.getConsultationHistory();
 
       final consultations = (historyData['consultations'] as List<dynamic>?)
           ?.map((json) => ConsultationHistory.fromJson(json))
           .toList() ?? [];
 
-      debugPrint('📋 Loaded ${consultations.length} consultations');
-
+      if (!mounted) return;
       setState(() {
         _allHistory = consultations;
         _isLoading = false;
       });
     } catch (e) {
       debugPrint('Error loading consultation history: $e');
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
+        _loadFailed = true;
       });
     }
   }
@@ -107,16 +104,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
             tooltip: 'Search',
             onPressed: () => _showSearchDialog(),
           ),
-          PopupMenuButton<String>(
+          PopupMenuButton<_Sort>(
             icon: const Icon(Icons.sort),
             tooltip: 'Sort',
             onSelected: (value) => setState(() => _sortBy = value),
             itemBuilder: (context) => [
               for (final (v, ic, l) in const [
-                ('date_desc', Icons.arrow_downward, 'Newest first'),
-                ('date_asc', Icons.arrow_upward, 'Oldest first'),
-                ('amount_desc', Icons.currency_rupee, 'Highest amount'),
-                ('amount_asc', Icons.currency_rupee, 'Lowest amount'),
+                (_Sort.newest, Icons.arrow_downward, 'Newest first'),
+                (_Sort.oldest, Icons.arrow_upward, 'Oldest first'),
+                (_Sort.highest, Icons.currency_rupee, 'Highest amount'),
+                (_Sort.lowest, Icons.currency_rupee, 'Lowest amount'),
               ])
                 PopupMenuItem(
                   value: v,
@@ -132,6 +129,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: B.red))
+          : _loadFailed
+          ? Center(
+              child: AmEmpty(
+                icon: Icons.cloud_off_outlined,
+                title: 'Could not load your consultations',
+                text: 'Check your connection and try again.',
+                action: AmButton('Try again', onPressed: _loadConsultationHistory),
+              ),
+            )
           : Column(
               children: [
                 Padding(
@@ -182,22 +188,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  void _sortList(List<ConsultationHistory> list) {
-    switch (_sortBy) {
-      case 'date_desc':
-        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        break;
-      case 'date_asc':
-        list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        break;
-      case 'amount_desc':
-        list.sort((a, b) => b.amount.compareTo(a.amount));
-        break;
-      case 'amount_asc':
-        list.sort((a, b) => a.amount.compareTo(b.amount));
-        break;
-    }
-  }
+  void _sortList(List<ConsultationHistory> list) => list.sort(switch (_sortBy) {
+        _Sort.newest => (a, b) => b.createdAt.compareTo(a.createdAt),
+        _Sort.oldest => (a, b) => a.createdAt.compareTo(b.createdAt),
+        _Sort.highest => (a, b) => b.amount.compareTo(a.amount),
+        _Sort.lowest => (a, b) => a.amount.compareTo(b.amount),
+      });
 
   Widget _buildHistory(List<ConsultationHistory> history, String emptyMessage) {
     var filteredHistory = history;
@@ -254,9 +250,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       };
 
   void _viewDetails(ConsultationHistory consultation) {
-    final isAstrologer = _authService.currentUser?.isAstrologer == true;
-    final platformCommission = consultation.amount * 0.20; // 20% platform fee
-    final astrologerEarnings = consultation.amount * 0.80; // 80% to astrologer
+    final isAstrologer = _isAstrologer;
+    // No fee / earnings split here: commission is per astrologer on the server, the app doesn't know it
     showAmSheet(
       context,
       title: consultation.astrologerName,
@@ -268,20 +263,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
           child: Column(children: [
-            _buildDetailRow('Duration', consultation.duration, first: true),
-            _buildDetailRow('Status', switch (consultation.status) {
+            receiptRow('Duration', consultation.duration, first: true),
+            receiptRow('Status', switch (consultation.status) {
               ConsultationStatus.completed => 'Completed',
               ConsultationStatus.cancelled => 'Missed',
               ConsultationStatus.pending => 'Ongoing',
             }),
-            _buildDetailRow(isAstrologer ? 'Total amount' : 'Charged', '₹${consultation.amount.toStringAsFixed(0)}'),
-            _buildDetailRow('Platform fee (20%)', '₹${platformCommission.toStringAsFixed(0)}'),
-            _buildDetailRow(
-              isAstrologer ? 'Your earnings (80%)' : 'Astrologer received',
-              '₹${astrologerEarnings.toStringAsFixed(0)}',
-              valueColor: isAstrologer ? B.success : null,
-            ),
-            _buildDetailRow('Session ID', consultation.id),
+            receiptRow(isAstrologer ? 'Total amount' : 'Charged', '₹${consultation.amount.toStringAsFixed(0)}'),
+            receiptRow('Session ID', consultation.id),
           ]),
         ),
         if (consultation.rating != null) ...[
@@ -311,47 +300,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  Widget _buildDetailRow(String label, String value, {Color? valueColor, bool first = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      decoration: first ? null : const BoxDecoration(border: Border(top: BorderSide(color: B.line))),
-      child: Row(
-        children: [
-          Text(label, style: const TextStyle(color: B.mute, fontSize: 13)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: valueColor ?? B.ink, fontFeatures: const [FontFeature.tabularFigures()]),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  IconData _getConsultationIcon(ConsultationType type) => switch (type) {
+        ConsultationType.call => Icons.call_outlined,
+        ConsultationType.video => Icons.videocam_outlined,
+        ConsultationType.chat => Icons.chat_bubble_outline,
+      };
 
-  IconData _getConsultationIcon(ConsultationType type) {
-    switch (type) {
-      case ConsultationType.call:
-        return Icons.call_outlined;
-      case ConsultationType.video:
-        return Icons.videocam_outlined;
-      case ConsultationType.chat:
-        return Icons.chat_bubble_outline;
-    }
-  }
-
-  AmTone _getConsultationTone(ConsultationType type) {
-    switch (type) {
-      case ConsultationType.call:
-        return AmTone.danger;
-      case ConsultationType.video:
-        return AmTone.neutral;
-      case ConsultationType.chat:
-        return AmTone.warn;
-    }
-  }
+  AmTone _getConsultationTone(ConsultationType type) => switch (type) {
+        ConsultationType.call => AmTone.danger,
+        ConsultationType.video => AmTone.neutral,
+        ConsultationType.chat => AmTone.warn,
+      };
 
   void _consultAgain(ConsultationHistory consultation) {
     // Navigate to astrologer details page

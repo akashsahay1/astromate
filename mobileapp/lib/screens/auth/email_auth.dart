@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+import '../../common/utils/validation_patterns.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
+import '../../config/config.dart';
 import '../../models/user.dart' as app_user;
-import '../../models/enums.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import 'auth_kit.dart';
-import 'phone_code.dart' show routeAfterLogin;
+import 'phone_code.dart' show appRoles, routeAfterLogin;
 
 /// Email + password log in / sign up, for every app role (same accounts as the website).
 class EmailAuthScreen extends StatefulWidget {
@@ -46,15 +47,13 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
     super.dispose();
   }
 
-  static final _special = RegExp(r'''[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>/?]''');
-
   // Same rules the server enforces
   static String? passwordProblem(String p) {
     if (p.length < 8) return 'At least 8 characters';
     if (!RegExp(r'[A-Z]').hasMatch(p)) return 'Add a capital letter';
     if (!RegExp(r'[a-z]').hasMatch(p)) return 'Add a small letter';
     if (!RegExp(r'\d').hasMatch(p)) return 'Add a number';
-    if (!_special.hasMatch(p)) return 'Add a special character, e.g. @';
+    if (!ValidationPatterns.specialCharPattern.hasMatch(p)) return 'Add a special character, e.g. @';
     return null;
   }
 
@@ -71,14 +70,14 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
           ? await _auth.signUpWithEmail(name: _name.text.trim(), email: email, password: _password.text, userType: widget.userType, username: _wantsUsername ? _username.text.trim() : null)
           : await _auth.signInWithEmailPassword(email: email, password: _password.text);
       if (!mounted) return;
-      if (const [UserRole.astrologer, UserRole.customer, UserRole.pandit, UserRole.merch].contains(user.role)) {
+      if (appRoles.contains(user.role)) {
         routeAfterLogin(context, user, isNew: _signUp);
       } else {
         await _auth.signOut();
         if (mounted) setState(() => _error = 'This account type cannot use the mobile app.');
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -120,7 +119,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.name],
-                  validator: (v) => (v ?? '').trim().length < 2 ? 'Enter your name' : null,
+                  validator: nameProblem,
                 ),
                 const SizedBox(height: 12),
               ],
@@ -135,7 +134,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.email],
-                validator: (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch((v ?? '').trim()) ? null : 'Enter a valid email',
+                validator: (v) => ValidationPatterns.isValidEmail((v ?? '').trim()) ? null : 'Enter a valid email',
               ),
               const SizedBox(height: 12),
               AmField(
@@ -160,14 +159,14 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     _rule('At least 8 characters', p.length >= 8),
                     _rule('Capital and small letters', RegExp(r'[A-Z]').hasMatch(p) && RegExp(r'[a-z]').hasMatch(p)),
-                    _rule('A number and a symbol like @', RegExp(r'\d').hasMatch(p) && _special.hasMatch(p)),
+                    _rule('A number and a symbol like @', RegExp(r'\d').hasMatch(p) && ValidationPatterns.specialCharPattern.hasMatch(p)),
                   ]),
                 ),
               ] else
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () => launchUrl(Uri.parse('https://astromate.online/forgot-password'), mode: LaunchMode.externalApplication),
+                    onPressed: () => launchUrl(Uri.parse('${Config.websiteUrl}/forgot-password'), mode: LaunchMode.externalApplication),
                     child: const Text('Forgot password?', style: TextStyle(color: B.red, fontWeight: FontWeight.w600)),
                   ),
                 ),

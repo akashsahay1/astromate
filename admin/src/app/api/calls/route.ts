@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '@/lib/database';
+import { busyResponse } from '@/lib/astrologer-busy';
 import { Media } from '@/models';
 import { getAuthUser, unauthorized } from '@/lib/security';
 
@@ -229,6 +230,8 @@ export async function POST(request: NextRequest) {
         message: 'Astrologer is not available for calls'
       }, { status: 400 });
     }
+    const busy = await busyResponse(astrologer_id, user_id);
+    if (busy) return busy;
 
     // Check if user exists
     const user = await usersCollection.findOne({ user_id: user_id });

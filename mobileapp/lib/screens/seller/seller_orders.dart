@@ -4,8 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../services/api/seller_api_service.dart';
-import '../bookings/puja_services.dart' show BookingsTopBar, rupees;
-import 'seller_home.dart' show SellerHeader, sellerErrorView;
+import '../../common/widgets/role_widgets.dart';
+import '../../common/utils/format.dart';
 
 const _steps = ['pending', 'packed', 'shipped', 'delivered'];
 int _rank(dynamic s) => _steps.indexOf('${s ?? 'pending'}').clamp(0, 3);
@@ -19,9 +19,12 @@ String _orderStep(Map<String, dynamic> o) {
   return items.isEmpty ? 'pending' : _steps[items.map((i) => _rank(i['fulfilment_status'])).reduce((a, b) => a < b ? a : b)];
 }
 
+/// Cancelled or refunded: the seller must not ship it (same rule as the server's `can_fulfil`).
+bool _closed(Map<String, dynamic> o) => o['can_fulfil'] == false;
+
 /// Fulfilment step as a badge (packed is near-black: the brand has no blue).
-AmBadge _stepBadge(String step, {bool closed = false}) => closed
-    ? const AmBadge('Cancelled', tone: AmTone.danger)
+AmBadge _stepBadge(String step, {Map<String, dynamic>? closedOrder}) => closedOrder != null
+    ? AmBadge(closedOrder['status'] == 'refunded' || closedOrder['payment_status'] == 'refunded' ? 'Refunded' : 'Cancelled', tone: AmTone.danger)
     : switch (step) {
         'pending' => const AmBadge('To pack', tone: AmTone.warn),
         'packed' => const AmBadge('Packed', tone: AmTone.dark),
@@ -42,15 +45,17 @@ class _SellerOrdersTabState extends State<SellerOrdersTab> {
   String _tab = 'ship';
   late Future<List<Map<String, dynamic>>> _future = _load();
 
-  /// "To ship" = orders with items still pending or packed (one list, newest first).
+  /// "To ship" = open orders with items still pending or packed (one list, newest first). Cancelled but
+  /// paid orders (refund pending) are left out, as in the dashboard's to-fulfil count.
   Future<List<Map<String, dynamic>>> _load() async {
     if (_tab != 'ship') return SellerApi.orders(_tab);
     final r = await Future.wait([SellerApi.orders('pending'), SellerApi.orders('packed')]);
-    final byId = {for (final o in [...r[0], ...r[1]]) '${o['_id']}': o};
+    final byId = {for (final o in [...r[0], ...r[1]]) if (!_closed(o)) '${o['_id']}': o};
     return byId.values.toList()..sort((a, b) => '${b['created_at']}'.compareTo('${a['created_at']}'));
   }
 
   Future<void> _refresh() async {
+    if (!mounted) return;
     setState(() => _future = _load());
     await _future.catchError((_) => <Map<String, dynamic>>[]);
   }
@@ -120,7 +125,7 @@ class _SellerOrdersTabState extends State<SellerOrdersTab> {
     final city = '${(o['shipping_address'] as Map?)?['city'] ?? ''}'.trim();
     return Material(
       color: B.surface,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(B.rCard),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () async {
@@ -132,7 +137,7 @@ class _SellerOrdersTabState extends State<SellerOrdersTab> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: Text('#${o['order_number'] ?? ''}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: B.ink))),
-              _stepBadge(_orderStep(o), closed: o['can_fulfil'] == false),
+              _stepBadge(_orderStep(o), closedOrder: _closed(o) ? o : null),
             ]),
             const SizedBox(height: 4),
             Text(
@@ -165,14 +170,22 @@ class SellerOrderScreen extends StatefulWidget {
 }
 
 class _SellerOrderScreenState extends State<SellerOrderScreen> {
-  late Future<Map<String, dynamic>> _future = SellerApi.order(widget.orderId);
+  late Future<Map<String, dynamic>> _future = _fetch();
   final _tracking = TextEditingController();
   final _courier = TextEditingController();
-  bool _prefilled = false;
   bool _trackingError = false;
   bool _busy = false;
 
-  void _reload() => setState(() => _future = SellerApi.order(widget.orderId));
+  /// Loads the order and fills the courier/tracking fields from what was entered before.
+  Future<Map<String, dynamic>> _fetch() async {
+    final o = await SellerApi.order(widget.orderId);
+    final items = _items(o);
+    _tracking.text = items.map((i) => i['tracking_number']).whereType<String>().firstOrNull ?? '';
+    _courier.text = items.map((i) => i['courier']).whereType<String>().firstOrNull ?? '';
+    return o;
+  }
+
+  void _reload() => setState(() => _future = _fetch());
 
   @override
   void dispose() {
@@ -181,8 +194,9 @@ class _SellerOrderScreenState extends State<SellerOrderScreen> {
     super.dispose();
   }
 
-  void _snack(String m, {bool error = false}) =>
-      showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
+  void _snack(String m, {bool error = false}) {
+    if (mounted) showAmToast(context, m, tone: error ? AmTone.danger : AmTone.success);
+  }
 
   Future<void> _open(Uri uri) async {
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
@@ -204,8 +218,8 @@ class _SellerOrderScreenState extends State<SellerOrderScreen> {
     final items = _items(o).where((i) => _rank(i['fulfilment_status']) < _rank(to)).toList();
     String? tracking, courier;
     if (to == 'shipped') {
-      // The customer is emailed the tracking number, so it is required.
-      if (_tracking.text.trim().length < 3) {
+      // The customer sees it on their order, so it is required (the server only needs it non-empty)
+      if (_tracking.text.trim().isEmpty) {
         setState(() => _trackingError = true);
         _snack('Enter the tracking number first', error: true);
         return;
@@ -273,7 +287,7 @@ class _SellerOrderScreenState extends State<SellerOrderScreen> {
 
   Widget? _dock(Map<String, dynamic> o) {
     final step = _orderStep(o);
-    if (o['can_fulfil'] == false || step == 'delivered') {
+    if (_closed(o) || step == 'delivered') {
       // SafeArea(bottom: false) above, so keep clear of the home indicator when there is no dock
       return SizedBox(height: MediaQuery.of(context).padding.bottom);
     }
@@ -295,24 +309,19 @@ class _SellerOrderScreenState extends State<SellerOrderScreen> {
     final phone = '${customer['phone'] ?? ''}'.trim();
     final address = _address(o['shipping_address'] as Map? ?? {});
     final step = _orderStep(o);
-    final closed = o['can_fulfil'] == false;
+    final closed = _closed(o);
     final created = DateTime.tryParse('${o['created_at']}')?.toLocal();
     final tracking = items.map((i) => i['tracking_number']).whereType<String>().toSet();
     final couriers = items.map((i) => i['courier']).whereType<String>().toSet();
     final canShip = !closed && (step == 'pending' || step == 'packed');
-    if (!_prefilled) {
-      _prefilled = true;
-      _tracking.text = tracking.firstOrNull ?? '';
-      _courier.text = couriers.firstOrNull ?? '';
-    }
-    final card = BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1);
+    final card = B.card(B.rCard);
 
     return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
       Row(children: [
         Expanded(
           child: Text(created == null ? '' : 'Placed ${_date.format(created)}', style: const TextStyle(fontSize: 13, color: B.mute)),
         ),
-        _stepBadge(step, closed: closed),
+        _stepBadge(step, closedOrder: closed ? o : null),
       ]),
       if (closed) ...[
         const SizedBox(height: 10),
@@ -331,7 +340,7 @@ class _SellerOrderScreenState extends State<SellerOrderScreen> {
                   child: Text('${i['product_name']} × ${i['quantity']}', style: const TextStyle(fontSize: 14, color: B.ink)),
                 ),
                 if (items.length > 1) ...[_stepBadge('${i['fulfilment_status'] ?? 'pending'}'), const SizedBox(width: 8)],
-                Text(rupees(((i['price'] as num?)?.toDouble() ?? 0) * ((i['quantity'] as num?)?.toDouble() ?? 1)),
+                Text(rupees((i['total_price'] as num?)?.toDouble() ?? 0),
                     style: const TextStyle(fontSize: 14, color: B.ink, fontFeatures: [FontFeature.tabularFigures()])),
               ]),
             ),
@@ -385,7 +394,7 @@ class _SellerOrderScreenState extends State<SellerOrderScreen> {
           controller: _tracking,
           hint: 'e.g. 1489 2201 7731',
           maxLength: 100,
-          helper: _trackingError ? null : 'The customer is emailed the tracking number.',
+          helper: _trackingError ? null : 'The customer sees the tracking number on their order.',
           onChanged: (_) {
             if (_trackingError) setState(() => _trackingError = false);
           },

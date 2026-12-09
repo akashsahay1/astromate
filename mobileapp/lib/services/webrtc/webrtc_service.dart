@@ -45,20 +45,13 @@ class WebRTCService extends ChangeNotifier {
   CallState _callState = CallState.idle;
   CallType _callType = CallType.voice;
   String? _currentSessionId;
-  String? _currentCallId;
   String? _remoteUserId;
   String? _remoteUserName;
   bool _isInitiator = false;
   bool _isMuted = false;
   bool _isCameraOn = true;
   bool _isSpeakerOn = false;
-  bool _isFrontCamera = true;
-  
-  // Call duration tracking
-  DateTime? _callStartTime;
-  DateTime? _callEndTime;
-  Timer? _durationTimer;
-  
+
   // Pending offer queue for race condition handling
   Map<String, dynamic>? _pendingOffer;
 
@@ -79,23 +72,13 @@ class WebRTCService extends ChangeNotifier {
   // Track if socket listeners are already set up
   bool _listenersInitialized = false;
 
-  // Callback for reconnection events
-  Function(bool isReconnecting, int attempt)? onReconnectionStateChanged;
-
-  // Stream controllers
   final StreamController<CallState> _callStateController = 
       StreamController<CallState>.broadcast();
-  final StreamController<bool> _remoteStreamController = 
-      StreamController<bool>.broadcast();
 
   // Getters
   CallState get callState => _callState;
   CallType get callType => _callType;
-  String? get currentSessionId => _currentSessionId;
-  String? get currentCallId => _currentCallId;
-  String? get remoteUserId => _remoteUserId;
   String? get remoteUserName => _remoteUserName;
-  bool get isInitiator => _isInitiator;
   bool get isMuted => _isMuted;
   bool get isCameraOn => _isCameraOn;
   bool get isSpeakerOn => _isSpeakerOn;
@@ -104,174 +87,56 @@ class WebRTCService extends ChangeNotifier {
 
   // Streams
   Stream<CallState> get callStateStream => _callStateController.stream;
-  Stream<bool> get remoteStreamStream => _remoteStreamController.stream;
 
-  // WebRTC Configuration
-  final Map<String, dynamic> _configuration = {
-    'iceServers': [
-      {'urls': 'stun:stun.l.google.com:19302'},
-      {'urls': 'stun:stun1.l.google.com:19302'},
-      {'urls': 'stun:stun2.l.google.com:19302'},
-    ],
-    'sdpSemantics': 'unified-plan',
-    'iceCandidatePoolSize': 10,
-    'bundlePolicy': 'balanced',
-    'rtcpMuxPolicy': 'require',
-  };
+  // STUN defaults; _createPeerConnection adds our TURN relay per call
+  static const List<Map<String, String>> _stunServers = [
+    {'urls': 'stun:stun.l.google.com:19302'},
+    {'urls': 'stun:stun1.l.google.com:19302'},
+    {'urls': 'stun:stun2.l.google.com:19302'},
+  ];
 
-  final Map<String, dynamic> _constraints = {
-    'mandatory': {},
-    'optional': [
-      {'DtlsSrtpKeyAgreement': true},
-    ]
-  };
-
-  /// Initialize WebRTC service
+  /// Initialize renderers and the signalling listeners (safe to call more than once)
   Future<void> initialize() async {
-    try {
-      debugPrint('🔧 Initializing WebRTC renderers...');
-      
-      // Add timeout protection to renderer initialization
-      await _localRenderer.initialize().timeout(
-        const Duration(seconds: 5),
-        onTimeout: () {
-          debugPrint('⚠️ Timeout initializing local renderer');
-          throw Exception('Timeout initializing local renderer');
-        }
-      );
-      
-      await _remoteRenderer.initialize().timeout(
-        const Duration(seconds: 5),
-        onTimeout: () {
-          debugPrint('⚠️ Timeout initializing remote renderer');
-          throw Exception('Timeout initializing remote renderer');
-        }
-      );
-      
-      debugPrint('✅ WebRTC renderers initialized');
-      
-      // Setup socket listeners for WebRTC signaling
-      _setupSocketListeners();
-      
-      // Enable speaker by default for calls
-      await _enableSpeakerForCall();
-      
-      debugPrint('✅ WebRTC Service initialized');
-    } catch (e) {
-      debugPrint('❌ WebRTC initialization failed: $e');
-      throw Exception('Failed to initialize WebRTC: $e');
-    }
-  }
-
-  /// Enable speaker by default for calls
-  Future<void> _enableSpeakerForCall() async {
-    try {
-      _isSpeakerOn = true;
-      await _setAudioRoute(true);
-      debugPrint('🔊 Speaker enabled by default for call');
-      notifyListeners();
-    } catch (e) {
-      debugPrint('❌ Failed to enable speaker by default: $e');
-      // Don't throw, continue with call setup
-    }
+    await _localRenderer.initialize().timeout(const Duration(seconds: 5));
+    await _remoteRenderer.initialize().timeout(const Duration(seconds: 5));
+    _setupSocketListeners();
   }
 
   /// Setup socket event listeners for WebRTC signaling
   void _setupSocketListeners() {
     // Prevent duplicate listener registration
-    if (_listenersInitialized) {
-      debugPrint('⚠️ Socket listeners already initialized, skipping');
-      return;
-    }
+    if (_listenersInitialized) return;
     _listenersInitialized = true;
-    debugPrint('🔌 Setting up WebRTC socket listeners');
 
-    // Incoming call - snake_case only
-    _socketService.on('incoming_call', (data) async {
-      try {
-        debugPrint('📞 RAW incoming call data: $data');
-
-        final callerId = data['caller_id'];
-        final callerName = data['caller_name'];
-        final callTypeStr = data['call_type'] ?? 'voice';
-        final callType = callTypeStr == 'video' ? CallType.video : CallType.voice;
-        final sessionId = data['session_id'];
-
-        // Already in a call → ignore a second one instead of overwriting the live call's state
-        final busy = !const {CallState.idle, CallState.ended, CallState.rejected, CallState.failed}.contains(_callState);
-        if (busy && sessionId != _currentSessionId) {
-          debugPrint('📞 Ignoring incoming call $sessionId — already in call $_currentSessionId');
-          return;
-        }
-
-        debugPrint('📞 Parsed incoming call:');
-        debugPrint('   - caller_id: $callerId');
-        debugPrint('   - caller_name: "$callerName"');
-        debugPrint('   - call_type: $callType');
-        debugPrint('   - session_id: $sessionId');
-
-        _currentSessionId = sessionId;
-        _remoteUserId = callerId;
-        _remoteUserName = callerName;
-        _callType = callType;
-        _isInitiator = false;
-
-        _updateCallState(CallState.ringing);
-      } catch (e) {
-        debugPrint('❌ Error handling incoming call: $e');
-      }
-    });
+    // incoming_call is handled by Home / setIncomingCallData; tracking it here too left a stale
+    // "ringing" state behind every declined call.
 
     // Call initiated - snake_case only
     _socketService.on('call_initiated', (data) async {
       try {
-        debugPrint('🔥 WebRTC: Received call_initiated event: $data');
-        final sessionId = data['session_id'];
-        final targetName = data['target_name'];
-
-        debugPrint('📞 Call initiated to $targetName, session_id: $sessionId');
-
-        _currentSessionId = sessionId;
-        _remoteUserName = targetName;
-
+        _currentSessionId = data['session_id'];
+        _remoteUserName = data['target_name'];
         _updateCallState(CallState.ringing);
-        debugPrint('🔥 WebRTC: Set _currentSessionId = $sessionId');
       } catch (e) {
-        debugPrint('❌ Error handling call initiated: $e');
+        debugPrint('Error handling call initiated: $e');
       }
     });
 
     // Call answered - snake_case only
     _socketService.on('call_answered', (data) async {
       try {
-        debugPrint('🔥 WebRTC: Received call_answered event: $data');
         final sessionId = data['session_id'];
-
-        debugPrint('🔥 WebRTC: Comparing session_id=$sessionId with _currentSessionId=$_currentSessionId');
-        debugPrint('🔥 WebRTC: _isInitiator=$_isInitiator, _peerConnection=${_peerConnection != null}');
-
         _answeredSessionId = sessionId;
         if (sessionId == _currentSessionId) {
-          debugPrint('✅ WebRTC: Call answered - session IDs match!');
           _updateCallState(CallState.connecting);
-
-          // If we are the initiator, create and send offer
-          if (_isInitiator && _peerConnection != null && _mediaReady) {
-            debugPrint('📤 Creating WebRTC offer as initiator');
-            await _createAndSendOffer();
-          } else {
-            debugPrint('🔥 WebRTC: Not creating offer - isInitiator=$_isInitiator, peerConnection=${_peerConnection != null}');
-          }
+          // The caller sends the offer (once its media is ready; initiateCall does it otherwise)
+          if (_isInitiator && _peerConnection != null && _mediaReady) await _createAndSendOffer();
         } else if (_currentSessionId == null && !_isInitiator && sessionId != null) {
-          // For incoming calls, the session ID might not be set yet from call_answered event
-          debugPrint('🔥 WebRTC: Setting session ID for incoming call from call_answered: $sessionId');
+          // Incoming call whose id we don't know yet: wait for the offer
           _currentSessionId = sessionId;
-          // Don't create offer here - wait for the offer to arrive
-        } else {
-          debugPrint('❌ WebRTC: Session ID mismatch! Expected: $_currentSessionId, Got: $sessionId');
         }
       } catch (e) {
-        debugPrint('❌ Error handling call answered: $e');
+        debugPrint('Error handling call answered: $e');
       }
     });
 
@@ -279,15 +144,12 @@ class WebRTCService extends ChangeNotifier {
     _socketService.on('call_rejected', (data) async {
       try {
         final sessionId = data['session_id'];
-        final reason = data['reason'] ?? 'rejected';
-
         if (sessionId == _currentSessionId) {
-          debugPrint('❌ Call rejected: $reason');
           _updateCallState(CallState.rejected);
           await _cleanup();
         }
       } catch (e) {
-        debugPrint('❌ Error handling call rejected: $e');
+        debugPrint('Error handling call rejected: $e');
       }
     });
 
@@ -297,12 +159,11 @@ class WebRTCService extends ChangeNotifier {
         final sessionId = data['session_id'];
 
         if (sessionId == _currentSessionId) {
-          debugPrint('📴 Call ended');
           _updateCallState(CallState.ended);
           await _cleanup();
         }
       } catch (e) {
-        debugPrint('❌ Error handling call ended: $e');
+        debugPrint('Error handling call ended: $e');
       }
     });
 
@@ -311,7 +172,7 @@ class WebRTCService extends ChangeNotifier {
       try {
         await _handleOffer(data);
       } catch (e) {
-        debugPrint('❌ Error handling WebRTC offer: $e');
+        debugPrint('Error handling WebRTC offer: $e');
       }
     });
 
@@ -319,7 +180,7 @@ class WebRTCService extends ChangeNotifier {
       try {
         await _handleAnswer(data);
       } catch (e) {
-        debugPrint('❌ Error handling WebRTC answer: $e');
+        debugPrint('Error handling WebRTC answer: $e');
       }
     });
 
@@ -327,7 +188,7 @@ class WebRTCService extends ChangeNotifier {
       try {
         await _handleIceCandidate(data);
       } catch (e) {
-        debugPrint('❌ Error handling ICE candidate: $e');
+        debugPrint('Error handling ICE candidate: $e');
       }
     });
   }
@@ -335,43 +196,24 @@ class WebRTCService extends ChangeNotifier {
   /// Initiate a call to another user
   Future<void> initiateCall(String targetUserId, CallType callType, {String? sessionId}) async {
     try {
-      // Clean up any existing call first
-      if (_callState != CallState.idle) {
-        debugPrint('⚠️ Previous call in progress, cleaning up first...');
-        await _cleanup();
-      }
-
-      debugPrint('📞 Initiating $callType call to $targetUserId');
+      // Clean up a previous call. Not this one: call_initiated already moved it to ringing, and
+      // tearing down would lose an answer that arrived in the meantime.
+      if (_callState != CallState.idle && _currentSessionId != sessionId) await _cleanup();
 
       _remoteUserId = targetUserId;
       _callType = callType;
       _isInitiator = true;
       
-      // Set the session ID directly if provided
-      if (sessionId != null) {
-        _currentSessionId = sessionId;
-        debugPrint('🔥 WebRTC: Set _currentSessionId = $sessionId directly');
-      }
-      
+      if (sessionId != null) _currentSessionId = sessionId;
+
       _updateCallState(CallState.initiating);
 
       // Create peer connection and local stream
       await _createPeerConnection();
       await _createLocalStream();
 
-      // Process any pending offer now that peer connection is ready (unlikely for initiating calls but for completeness)
-      if (_pendingOffer != null) {
-        debugPrint('🔄 WebRTC: Processing queued offer in initiateCall (unexpected but handled)');
-        final pendingOfferData = _pendingOffer!;
-        _pendingOffer = null; // Clear the pending offer
-        await _handleOffer(pendingOfferData);
-      }
-
-      // NOTE: initiate_call is already emitted by CallService - no need to emit again here
-      // This prevents duplicate incoming_call events on the receiver side
-      debugPrint('📞 WebRTC: Peer connection ready, waiting for call_answered event');
-
-      // Move to ringing state since we have the session ID
+      // initiate_call was already emitted by CallService. Answered while our media was being set up:
+      // send the offer now, otherwise call_answered will.
       if (_answeredSessionId != null && _answeredSessionId == _currentSessionId) {
         _updateCallState(CallState.connecting);
         await _createAndSendOffer();
@@ -381,7 +223,6 @@ class WebRTCService extends ChangeNotifier {
       _mediaReady = true;
 
     } catch (e) {
-      debugPrint('❌ Failed to initiate call: $e');
       if (_currentSessionId != null) _socketService.emit('end_call', {'session_id': _currentSessionId});
       _updateCallState(CallState.failed);
       await _cleanup();
@@ -391,7 +232,6 @@ class WebRTCService extends ChangeNotifier {
 
   /// Set incoming call data (for when UI handles incoming call events)
   Future<void> setIncomingCallData(String sessionId, String callerId, String callerName, CallType callType) async {
-    debugPrint('🔥 WebRTC: Setting incoming call data - sessionId: $sessionId, callerId: $callerId');
     _currentSessionId = sessionId;
     _remoteUserId = callerId;
     _remoteUserName = callerName;
@@ -407,21 +247,18 @@ class WebRTCService extends ChangeNotifier {
         throw Exception('No incoming call to answer');
       }
 
-      debugPrint('✅ Answering call');
-
       _updateCallState(CallState.connecting);
 
       // Create peer connection and local stream
       await _createPeerConnection();
       await _createLocalStream();
 
-      // Process any pending offer now that peer connection is ready
+      // The offer already arrived (the caller knows we answered): just answer it
       if (_pendingOffer != null) {
-        debugPrint('🔄 WebRTC: Processing queued offer now that peer connection is ready');
         final pendingOfferData = _pendingOffer!;
-        _pendingOffer = null; // Clear the pending offer
+        _pendingOffer = null;
         await _handleOffer(pendingOfferData);
-        return; // Don't send answer_call event yet, it will be handled by _handleOffer
+        return;
       }
 
       // Send answer call event using snake_case
@@ -430,7 +267,6 @@ class WebRTCService extends ChangeNotifier {
       });
 
     } catch (e) {
-      debugPrint('❌ Failed to answer call: $e');
       if (_currentSessionId != null) _socketService.emit('reject_call', {'session_id': _currentSessionId, 'reason': 'failed'});
       _updateCallState(CallState.failed);
       await _cleanup();
@@ -438,36 +274,10 @@ class WebRTCService extends ChangeNotifier {
     }
   }
 
-  /// Reject an incoming call
-  Future<void> rejectCall({String reason = 'busy'}) async {
-    try {
-      if (_callState != CallState.ringing || _currentSessionId == null) {
-        return;
-      }
-
-      debugPrint('❌ Rejecting call: $reason');
-
-      _socketService.emit('reject_call', {
-        'session_id': _currentSessionId,
-        'reason': reason,
-      });
-
-      _updateCallState(CallState.rejected);
-      await _cleanup();
-
-    } catch (e) {
-      debugPrint('❌ Failed to reject call: $e');
-    }
-  }
-
   /// End the current call
   Future<void> endCall() async {
     try {
-      if (_currentSessionId == null || _callState == CallState.idle) {
-        return;
-      }
-
-      debugPrint('📴 Ending call');
+      if (_currentSessionId == null || _callState == CallState.idle) return;
 
       _socketService.emit('end_call', {
         'session_id': _currentSessionId,
@@ -477,7 +287,7 @@ class WebRTCService extends ChangeNotifier {
       await _cleanup();
 
     } catch (e) {
-      debugPrint('❌ Failed to end call: $e');
+      debugPrint('Failed to end call: $e');
     }
   }
 
@@ -491,14 +301,12 @@ class WebRTCService extends ChangeNotifier {
       audioTrack.enabled = !_isMuted;
       
       notifyListeners();
-      debugPrint('🎤 Microphone ${_isMuted ? 'muted' : 'unmuted'}');
     } catch (e) {
-      debugPrint('❌ Failed to toggle mute: $e');
+      debugPrint('Failed to toggle mute: $e');
     }
   }
 
   /// Toggle camera on/off (video calls only)
-  /// Toggle camera on/off
   Future<void> toggleCamera() async {
     try {
       if (_localStream == null || _callType != CallType.video) return;
@@ -508,81 +316,19 @@ class WebRTCService extends ChangeNotifier {
       videoTrack.enabled = _isCameraOn;
       
       notifyListeners();
-      debugPrint('📷 Camera ${_isCameraOn ? 'enabled' : 'disabled'}');
     } catch (e) {
-      debugPrint('❌ Failed to toggle camera: $e');
+      debugPrint('Failed to toggle camera: $e');
     }
   }
 
   /// Switch between front and back camera
   Future<void> switchCamera() async {
+    final tracks = _localStream?.getVideoTracks() ?? [];
+    if (tracks.isEmpty) return;
     try {
-      if (_localStream == null || _callType != CallType.video) return;
-
-      debugPrint('🔄 Switching camera...');
-      
-      // Get current video track
-      final videoTracks = _localStream!.getVideoTracks();
-      if (videoTracks.isEmpty) {
-        debugPrint('❌ No video tracks available');
-        return;
-      }
-
-      final currentVideoTrack = videoTracks.first;
-      
-      // Try using Helper.switchCamera first
-      try {
-        await Helper.switchCamera(currentVideoTrack);
-        debugPrint('🔄 Camera switched using Helper');
-        return;
-      } catch (helperError) {
-        debugPrint('⚠️ Helper.switchCamera failed: $helperError, trying manual approach');
-      }
-      
-      // Manual approach: stop current track and create new one with opposite camera
-      final currentFacingMode = _isFrontCamera ? 'user' : 'environment';
-      final newFacingMode = _isFrontCamera ? 'environment' : 'user';
-      
-      debugPrint('🔄 Switching from $currentFacingMode to $newFacingMode camera');
-      
-      // Stop current video track
-      await currentVideoTrack.stop();
-      _localStream!.removeTrack(currentVideoTrack);
-      
-      // Create new video stream with opposite camera
-      final constraints = <String, dynamic>{
-        'audio': false,
-        'video': {
-          'facingMode': newFacingMode,
-          'width': {'min': 320, 'ideal': 640, 'max': 1280},
-          'height': {'min': 240, 'ideal': 480, 'max': 720},
-          'frameRate': {'min': 15, 'ideal': 30, 'max': 30},
-        },
-      };
-      
-      final newStream = await navigator.mediaDevices.getUserMedia(constraints);
-      final newVideoTrack = newStream.getVideoTracks().first;
-      
-      // Add new video track to local stream
-      await _localStream!.addTrack(newVideoTrack);
-      
-      // Update peer connection sender
-      if (_peerConnection != null) {
-        final senders = await _peerConnection!.getSenders();
-        for (final sender in senders) {
-          if (sender.track?.kind == 'video') {
-            await sender.replaceTrack(newVideoTrack);
-            break;
-          }
-        }
-      }
-      
-      // Toggle camera flag
-      _isFrontCamera = !_isFrontCamera;
-      debugPrint('🔄 Camera switched manually to ${_isFrontCamera ? 'front' : 'back'}');
-      
+      await Helper.switchCamera(tracks.first);
     } catch (e) {
-      debugPrint('❌ Failed to switch camera: $e');
+      debugPrint('Failed to switch camera: $e');
     }
   }
 
@@ -593,108 +339,56 @@ class WebRTCService extends ChangeNotifier {
       await _setAudioRoute(_isSpeakerOn);
       
       notifyListeners();
-      debugPrint('🔊 Speaker ${_isSpeakerOn ? 'enabled' : 'disabled'}');
     } catch (e) {
-      debugPrint('❌ Failed to toggle speaker: $e');
+      debugPrint('Failed to toggle speaker: $e');
     }
   }
 
-  /// Enhanced audio routing for iOS/Android compatibility
-  /// Specifically handles iPhone 15 Pro audio routing issues
   Future<void> _setAudioRoute(bool useSpeaker) async {
     try {
-      // Multiple attempts to ensure audio routing works on iPhone 15 Pro
-      debugPrint('🔊 Setting audio route: ${useSpeaker ? 'Speaker' : 'Earpiece'}');
-      
-      // Primary method - standard WebRTC helper
       await Helper.setSpeakerphoneOn(useSpeaker);
-      
-      // Additional delay and retry for iOS devices (especially iPhone 15 Pro)
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        // Small delay to let the first call settle
-        await Future.delayed(const Duration(milliseconds: 100));
-        
-        // Second attempt to ensure it sticks on iPhone 15 Pro
-        await Helper.setSpeakerphoneOn(useSpeaker);
-        
-        debugPrint('📱 iOS: Double-set audio route for iPhone 15 Pro compatibility');
-      }
-      
-      debugPrint('✅ Audio route set successfully: ${useSpeaker ? 'Speaker' : 'Earpiece'}');
     } catch (e) {
-      debugPrint('❌ Failed to set audio route: $e');
-      
-      // Fallback with retry
-      try {
-        debugPrint('🔄 Attempting fallback audio routing...');
-        await Future.delayed(const Duration(milliseconds: 200));
-        await Helper.setSpeakerphoneOn(useSpeaker);
-        debugPrint('✅ Fallback audio routing succeeded');
-      } catch (fallbackError) {
-        debugPrint('❌ Fallback audio routing failed: $fallbackError');
-        // Last resort - just update the UI state
-        debugPrint('⚠️ Audio routing failed, but continuing with call');
-      }
+      debugPrint('Failed to set audio route: $e');
     }
   }
 
-  /// Ensure speaker is enabled when call connects
-  /// Critical for iPhone 15 Pro audio routing
+  /// The route can be reset while the call connects (seen on iPhone): apply the speaker again
   void _ensureSpeakerOnConnection() {
-    // Run asynchronously to not block the connection process
-    Future.microtask(() async {
-      try {
-        // Wait a bit for the connection to stabilize
-        await Future.delayed(const Duration(milliseconds: 500));
-        
-        if (_isSpeakerOn && _callState == CallState.connected) {
-          debugPrint('📱 Ensuring speaker is active on connection (iPhone 15 Pro fix)');
-          await _setAudioRoute(true);
-        }
-      } catch (e) {
-        debugPrint('❌ Failed to ensure speaker on connection: $e');
-      }
+    Future.delayed(const Duration(milliseconds: 500), () async {
+      if (_isSpeakerOn && _callState == CallState.connected) await _setAudioRoute(true);
     });
   }
 
-  /// Create peer connection
-  /// Adds our TURN relay (short-lived credentials from the API) so calls connect on mobile data / strict NATs.
-  /// Falls back to the STUN-only defaults if the request fails.
-  Future<void> _loadIceServers() async {
+  /// Our TURN relay (short-lived credentials from the API) so calls connect on mobile data / strict NATs.
+  /// Fetched per call; falls back to STUN only (never to an earlier call's expired credentials).
+  Future<List<dynamic>> _loadIceServers() async {
     try {
       final token = getIt<AuthService>().authToken;
-      if (token == null) return;
+      if (token == null) return _stunServers;
       final res = await http
           .get(Uri.parse('${await Config.baseUrl}/webrtc/ice-servers'), headers: {'Authorization': 'Bearer $token'})
           .timeout(const Duration(seconds: 5));
       if (res.statusCode == 200) {
         final servers = json.decode(res.body)['data']?['iceServers'];
-        if (servers is List && servers.isNotEmpty) {
-          _configuration['iceServers'] = servers;
-          debugPrint('🔗 ICE servers loaded (${servers.length}, TURN included)');
-        }
+        if (servers is List && servers.isNotEmpty) return servers;
       }
     } catch (e) {
-      debugPrint('⚠️ Could not load ICE servers, using STUN only: $e');
+      debugPrint('Could not load ICE servers, using STUN only: $e');
     }
+    return _stunServers;
   }
 
   Future<void> _createPeerConnection() async {
     try {
-      debugPrint('🔗 Creating peer connection...');
-      await _loadIceServers();
-
-      _peerConnection = await createPeerConnection(_configuration, _constraints).timeout(
-        const Duration(seconds: 10),
-        onTimeout: () {
-          debugPrint('⚠️ Timeout creating peer connection');
-          throw Exception('Timeout creating peer connection');
-        }
-      );
+      _peerConnection = await createPeerConnection({
+        'iceServers': await _loadIceServers(),
+        'sdpSemantics': 'unified-plan',
+        'iceCandidatePoolSize': 10,
+        'bundlePolicy': 'balanced',
+        'rtcpMuxPolicy': 'require',
+      }).timeout(const Duration(seconds: 10));
 
       _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
-        debugPrint('🧊 ICE candidate: ${candidate.candidate}');
-        
         _socketService.emit('webrtc_ice_candidate', {
           'sessionId': _currentSessionId,
           'candidate': candidate.toMap(),
@@ -703,30 +397,15 @@ class WebRTCService extends ChangeNotifier {
       };
 
       _peerConnection!.onAddStream = (MediaStream stream) {
-        debugPrint('📺 Remote stream added with ${stream.getVideoTracks().length} video tracks and ${stream.getAudioTracks().length} audio tracks');
         _remoteRenderer.srcObject = stream;
-        _remoteStreamController.add(true);
-        
-        // Debug track details
-        for (var track in stream.getVideoTracks()) {
-          debugPrint('📹 Remote video track: ${track.id} - enabled: ${track.enabled}');
-        }
-        for (var track in stream.getAudioTracks()) {
-          debugPrint('🎵 Remote audio track: ${track.id} - enabled: ${track.enabled}');
-        }
-        
         // Not "connected" yet: that (and billing) waits for onConnectionState, i.e. media really flowing.
       };
 
       _peerConnection!.onRemoveStream = (MediaStream stream) {
-        debugPrint('📺 Remote stream removed');
         _remoteRenderer.srcObject = null;
-        _remoteStreamController.add(false);
       };
 
       _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
-        debugPrint('🔗 Connection state: $state');
-
         switch (state) {
           case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
             // Reset reconnect attempts on successful connection
@@ -734,7 +413,6 @@ class WebRTCService extends ChangeNotifier {
             _reconnectTimer?.cancel();
             _reconnectAttempts = 0;
             _isReconnecting = false;
-            onReconnectionStateChanged?.call(false, 0);
             if (_callState != CallState.connected) {
               _updateCallState(CallState.connected);
             }
@@ -750,178 +428,54 @@ class WebRTCService extends ChangeNotifier {
             break;
         }
       };
-
-      debugPrint('✅ Peer connection created');
     } catch (e) {
-      debugPrint('❌ Failed to create peer connection: $e');
       throw Exception('Failed to create peer connection: $e');
     }
   }
 
-  /// Create local media stream
+  /// Create local media stream and add its tracks to the peer connection
   Future<void> _createLocalStream() async {
     try {
-      // Request permissions first
       await _requestMediaPermissions();
-      
-      debugPrint('🎥 Creating media stream with constraints...');
-      
-      // Configure media constraints based on call type
-      final audioConstraints = {
-        'sampleRate': 44100,
-        'channelCount': 1,
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-        // Android-specific audio constraints
-        'googEchoCancellation': true,
-        'googEchoCancellation2': true,
-        'googDAEchoCancellation': true,
-        'googAutoGainControl': true,
-        'googAutoGainControl2': true,
-        'googNoiseSuppression': true,
-        'googNoiseSuppression2': true,
-        'googTypingNoiseDetection': true,
-        'googAudioMirroring': false,
-      };
 
-      final videoConstraints = _callType == CallType.video ? {
-        'facingMode': _isFrontCamera ? 'user' : 'environment',
-        'width': {'min': 320, 'ideal': 640, 'max': 1280},
-        'height': {'min': 240, 'ideal': 480, 'max': 720},
-        'frameRate': {'min': 15, 'ideal': 30, 'max': 30},
-      } : false;
-      
-      final mediaConstraints = <String, dynamic>{
-        'audio': audioConstraints,
-        'video': videoConstraints,
-      };
-
-      debugPrint('🎥 Requesting user media...');
-      
-      // Add timeout to prevent hanging on iOS
-      _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints)
-          .timeout(const Duration(seconds: 10), onTimeout: () {
-        throw Exception('Media access timeout - please restart the app and try again');
-      });
-      
-      debugPrint('🎥 Setting local renderer...');
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': _callType == CallType.video
+            ? {
+                'facingMode': 'user',
+                'width': {'min': 320, 'ideal': 640, 'max': 1280},
+                'height': {'min': 240, 'ideal': 480, 'max': 720},
+                'frameRate': {'min': 15, 'ideal': 30, 'max': 30},
+              }
+            : false,
+      }).timeout(const Duration(seconds: 10)); // can hang on iOS
       _localRenderer.srcObject = _localStream;
 
-      // Debug local stream details
-      debugPrint('🎥 Local stream created with ${_localStream!.getVideoTracks().length} video tracks and ${_localStream!.getAudioTracks().length} audio tracks');
-      for (var track in _localStream!.getVideoTracks()) {
-        debugPrint('📹 Local video track: ${track.id} - enabled: ${track.enabled}');
-      }
-      for (var track in _localStream!.getAudioTracks()) {
-        debugPrint('🎵 Local audio track: ${track.id} - enabled: ${track.enabled}');
+      for (final track in _localStream!.getTracks()) {
+        track.enabled = true; // audio must be on (seen disabled on Android)
+        await _peerConnection?.addTrack(track, _localStream!);
       }
 
-      // Add tracks individually to peer connection (non-blocking approach)
-      if (_peerConnection != null) {
-        debugPrint('🎥 Adding tracks to peer connection...');
-        
-        // Add audio track
-        final audioTracks = _localStream!.getAudioTracks();
-        if (audioTracks.isNotEmpty) {
-          final audioTrack = audioTracks.first;
-          debugPrint('🎵 Adding audio track...');
-          debugPrint('🎵 Audio track ID: ${audioTrack.id}');
-          debugPrint('🎵 Audio track enabled: ${audioTrack.enabled}');
-          debugPrint('🎵 Audio track kind: ${audioTrack.kind}');
-          
-          // Ensure audio track is enabled (critical for Android)
-          audioTrack.enabled = true;
-          debugPrint('🎵 Audio track explicitly enabled: ${audioTrack.enabled}');
-          
-          await _peerConnection!.addTrack(audioTrack, _localStream!);
-          debugPrint('✅ Audio track added to peer connection');
-          
-          // Verify track was added successfully
-          final senders = await _peerConnection!.getSenders();
-          final audioSender = senders.where((sender) => sender.track?.kind == 'audio').firstOrNull;
-          if (audioSender != null) {
-            debugPrint('✅ Audio sender confirmed: ${audioSender.track?.id}');
-          } else {
-            debugPrint('❌ No audio sender found after adding track');
-          }
-        } else {
-          debugPrint('❌ No audio tracks found in local stream');
-        }
-        
-        // Add video track
-        final videoTracks = _localStream!.getVideoTracks();
-        if (videoTracks.isNotEmpty) {
-          debugPrint('📹 Adding video track...');
-          await _peerConnection!.addTrack(videoTracks.first, _localStream!);
-          debugPrint('✅ Video track added');
-        }
-        
-        debugPrint('✅ All tracks added to peer connection');
-      }
-
-      debugPrint('✅ Local stream created successfully');
-      
-      // Final verification of audio track state
-      _verifyAudioTrackState();
+      // Speaker on by default for every call (the app's existing behaviour)
+      _isSpeakerOn = true;
+      await _setAudioRoute(_isSpeakerOn);
+      notifyListeners();
     } catch (e) {
-      debugPrint('❌ Failed to create local stream: $e');
       throw Exception('Failed to access camera/microphone: $e');
-    }
-  }
-
-  /// Verify audio track state for debugging
-  void _verifyAudioTrackState() {
-    try {
-      if (_localStream == null) {
-        debugPrint('❌ Local stream is null - cannot verify audio');
-        return;
-      }
-      
-      final audioTracks = _localStream!.getAudioTracks();
-      debugPrint('🎵 Audio track verification:');
-      debugPrint('🎵 Number of audio tracks: ${audioTracks.length}');
-      
-      for (int i = 0; i < audioTracks.length; i++) {
-        final track = audioTracks[i];
-        debugPrint('🎵 Track $i - ID: ${track.id}');
-        debugPrint('🎵 Track $i - Enabled: ${track.enabled}');
-        debugPrint('🎵 Track $i - Kind: ${track.kind}');
-        debugPrint('🎵 Track $i - Muted: ${track.muted}');
-      }
-      
-      debugPrint('🎵 Service mute state: $_isMuted');
-      debugPrint('🎵 Should audio be audible: ${audioTracks.isNotEmpty && audioTracks.first.enabled && !_isMuted}');
-    } catch (e) {
-      debugPrint('❌ Failed to verify audio track state: $e');
     }
   }
 
   /// Request media permissions
   Future<void> _requestMediaPermissions() async {
-    try {
-      debugPrint('🎤 Requesting microphone permission...');
-      // Always request microphone permission
-      final microphoneStatus = await Permission.microphone.request();
-      debugPrint('🎤 Microphone permission status: $microphoneStatus');
-      if (microphoneStatus != PermissionStatus.granted) {
-        debugPrint('❌ Microphone permission denied: $microphoneStatus');
-        throw Exception('Microphone permission denied');
-      }
-      debugPrint('✅ Microphone permission granted');
-
-      // Request camera permission only for video calls
-      if (_callType == CallType.video) {
-        final cameraStatus = await Permission.camera.request();
-        if (cameraStatus != PermissionStatus.granted) {
-          throw Exception('Camera permission denied');
-        }
-      }
-
-      debugPrint('✅ Media permissions granted');
-    } catch (e) {
-      debugPrint('❌ Failed to request media permissions: $e');
-      rethrow;
+    if (await Permission.microphone.request() != PermissionStatus.granted) {
+      throw Exception('Microphone permission denied');
+    }
+    if (_callType == CallType.video && await Permission.camera.request() != PermissionStatus.granted) {
+      throw Exception('Camera permission denied');
     }
   }
 
@@ -932,58 +486,26 @@ class WebRTCService extends ChangeNotifier {
       final offer = data['offer'];
       final fromUserId = data['fromUserId'];
 
-      debugPrint('🔥 WebRTC: Received offer - sessionId: $sessionId, currentSessionId: $_currentSessionId');
-      debugPrint('🔥 WebRTC: Offer from: $fromUserId, peerConnection: ${_peerConnection != null}');
-
-      if (sessionId != _currentSessionId) {
-        debugPrint('❌ WebRTC: Offer session ID mismatch! Expected: $_currentSessionId, Got: $sessionId');
-        return;
-      }
+      if (sessionId != _currentSessionId) return;
 
       if (_peerConnection == null) {
-        debugPrint('🔄 WebRTC: Peer connection not ready, queuing offer for later processing');
-        _pendingOffer = data;
+        _pendingOffer = data; // answered once the peer connection exists
         return;
       }
 
-      debugPrint('📨 Received WebRTC offer from $fromUserId');
-
-      final rtcOffer = RTCSessionDescription(offer['sdp'], offer['type']);
-      await _peerConnection!.setRemoteDescription(rtcOffer);
+      await _peerConnection!.setRemoteDescription(RTCSessionDescription(offer['sdp'], offer['type']));
       await _flushCandidates();
-      debugPrint('✅ WebRTC: Remote description set');
 
-      // Create answer
-      debugPrint('📤 Creating WebRTC answer...');
       final answer = await _peerConnection!.createAnswer();
       await _peerConnection!.setLocalDescription(answer);
-      debugPrint('✅ WebRTC: Local description (answer) set');
 
-      // Debug: Check if audio is included in the answer SDP
-      final sdp = answer.sdp;
-      final hasAudio = sdp!.contains('m=audio');
-      final hasAudioTrack = sdp.contains('a=mid:0') || sdp.contains('a=mid:audio');
-      debugPrint('🎵 Answer SDP contains audio: $hasAudio');
-      debugPrint('🎵 Answer SDP contains audio track: $hasAudioTrack');
-      if (hasAudio) {
-        debugPrint('🎵 Audio section in answer SDP found');
-      } else {
-        debugPrint('❌ No audio section in answer SDP - audio transmission will fail');
-      }
-
-      // Send answer
       _socketService.emit('webrtc_answer', {
         'sessionId': sessionId,
         'answer': answer.toMap(),
         'targetUserId': fromUserId,
       });
-
-      debugPrint('📤 WebRTC answer sent to $fromUserId');
-      
-      // Verify audio track state after answer creation
-      _verifyAudioTrackState();
     } catch (e) {
-      debugPrint('❌ Failed to handle offer: $e');
+      debugPrint('Failed to handle offer: $e');
     }
   }
 
@@ -992,19 +514,14 @@ class WebRTCService extends ChangeNotifier {
     try {
       final sessionId = data['sessionId'];
       final answer = data['answer'];
-      final fromUserId = data['fromUserId'];
 
       if (sessionId != _currentSessionId || !_isInitiator) return;
-
-      debugPrint('📨 Received WebRTC answer from $fromUserId');
 
       final rtcAnswer = RTCSessionDescription(answer['sdp'], answer['type']);
       await _peerConnection!.setRemoteDescription(rtcAnswer);
       await _flushCandidates();
-
-      debugPrint('✅ WebRTC answer processed');
     } catch (e) {
-      debugPrint('❌ Failed to handle answer: $e');
+      debugPrint('Failed to handle answer: $e');
     }
   }
 
@@ -1027,53 +544,26 @@ class WebRTCService extends ChangeNotifier {
         return;
       }
       await _peerConnection!.addCandidate(iceCandidate);
-      debugPrint('🧊 ICE candidate added');
     } catch (e) {
-      debugPrint('❌ Failed to handle ICE candidate: $e');
+      debugPrint('Failed to handle ICE candidate: $e');
     }
   }
 
-
-  /// Update call state and notify listeners
   /// Create and send WebRTC offer
   Future<void> _createAndSendOffer({bool iceRestart = false}) async {
     try {
-      if (_peerConnection == null) {
-        debugPrint('❌ Cannot create offer: peer connection is null');
-        return;
-      }
+      if (_peerConnection == null) return;
 
-      debugPrint('📤 Creating WebRTC offer...');
-      
-      // Create offer
       final offer = await _peerConnection!.createOffer(iceRestart ? {'mandatory': {'IceRestart': true}, 'optional': []} : {});
       await _peerConnection!.setLocalDescription(offer);
 
-      // Debug: Check if audio is included in the offer SDP
-      final sdp = offer.sdp;
-      final hasAudio = sdp!.contains('m=audio');
-      final hasAudioTrack = sdp.contains('a=mid:0') || sdp.contains('a=mid:audio');
-      debugPrint('🎵 Offer SDP contains audio: $hasAudio');
-      debugPrint('🎵 Offer SDP contains audio track: $hasAudioTrack');
-      if (hasAudio) {
-        debugPrint('🎵 Audio section in SDP found');
-      } else {
-        debugPrint('❌ No audio section in SDP - audio transmission will fail');
-      }
-
-      // Send offer to remote peer
       _socketService.emit('webrtc_offer', {
         'sessionId': _currentSessionId,
         'targetUserId': _remoteUserId,
         'offer': offer.toMap(),
       });
-
-      debugPrint('📤 WebRTC offer sent');
-      
-      // Verify audio track state after offer creation
-      _verifyAudioTrackState();
     } catch (e) {
-      debugPrint('❌ Failed to create and send offer: $e');
+      debugPrint('Failed to create and send offer: $e');
       _updateCallState(CallState.failed);
     }
   }
@@ -1090,28 +580,10 @@ class WebRTCService extends ChangeNotifier {
         });
       }
 
-      // Track call duration for billing
-      if (newState == CallState.connected && _callStartTime == null) {
-        _callStartTime = DateTime.now();
-        // Start duration timer to notify listeners every second
-        _durationTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-          notifyListeners(); // Update UI with current duration
-        });
-        debugPrint('⏱️ Call started at: $_callStartTime');
-        
-        // Ensure speaker is enabled when call connects (iPhone 15 Pro fix)
-        _ensureSpeakerOnConnection();
-      } else if ((newState == CallState.ended || newState == CallState.failed || newState == CallState.rejected) && _callStartTime != null) {
-        _callEndTime = DateTime.now();
-        _durationTimer?.cancel();
-        _durationTimer = null;
-        final duration = _callEndTime!.difference(_callStartTime!);
-        debugPrint('⏱️ Call ended at: $_callEndTime, Total duration: ${duration.inMinutes}:${(duration.inSeconds % 60).toString().padLeft(2, '0')}');
-      }
-      
+      if (newState == CallState.connected) _ensureSpeakerOnConnection();
+
       _callStateController.add(newState);
       notifyListeners();
-      debugPrint('📞 Call state changed to: $newState');
     }
   }
 
@@ -1129,7 +601,6 @@ class WebRTCService extends ChangeNotifier {
         return;
       }
       _reconnectAttempts++;
-      onReconnectionStateChanged?.call(true, _reconnectAttempts);
       if (_isInitiator) await _createAndSendOffer(iceRestart: true);
       if (_isReconnecting) _reconnectTimer = Timer(const Duration(seconds: 8), tick);
     }
@@ -1152,26 +623,18 @@ class WebRTCService extends ChangeNotifier {
       try {
         await _peerConnection?.addCandidate(c);
       } catch (e) {
-        debugPrint('❌ Queued ICE candidate rejected: $e');
+        debugPrint('Queued ICE candidate rejected: $e');
       }
     }
-  }
-
-  /// Cancel ongoing reconnection attempts
-  void cancelReconnection() {
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _isReconnecting = false;
-    _reconnectAttempts = 0;
-    onReconnectionStateChanged?.call(false, 0);
-    debugPrint('🛑 Reconnection cancelled');
   }
 
   /// Cleanup WebRTC resources
   Future<void> _cleanup() async {
     try {
-      // Cancel any ongoing reconnection
-      cancelReconnection();
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _isReconnecting = false;
+      _reconnectAttempts = 0;
 
       // Stop local stream
       if (_localStream != null) {
@@ -1192,20 +655,15 @@ class WebRTCService extends ChangeNotifier {
 
       // Reset state
       _currentSessionId = null;
-      _currentCallId = null;
+      _answeredSessionId = null;
       _remoteUserId = null;
       _remoteUserName = null;
       _isInitiator = false;
       _isMuted = false;
       _isCameraOn = true;
-      _isSpeakerOn = false;
+      // _isSpeakerOn is not reset: the audio route stays where it is, and the flag must match it
 
-      // Clean up duration tracking
-      _durationTimer?.cancel();
-      _durationTimer = null;
-      _callStartTime = null;
-      _callEndTime = null;
-      _pendingOffer = null; // Clear any pending offer
+      _pendingOffer = null;
       _pendingCandidates.clear();
       _remoteDescriptionSet = false;
       _mediaReady = false;
@@ -1215,10 +673,8 @@ class WebRTCService extends ChangeNotifier {
       if (_callState != CallState.idle) {
         _updateCallState(CallState.idle);
       }
-
-      debugPrint('🧹 WebRTC cleanup completed');
     } catch (e) {
-      debugPrint('❌ Error during cleanup: $e');
+      debugPrint('WebRTC cleanup failed: $e');
     }
   }
 
@@ -1229,42 +685,9 @@ class WebRTCService extends ChangeNotifier {
     _localRenderer.dispose();
     _remoteRenderer.dispose();
     _callStateController.close();
-    _remoteStreamController.close();
     super.dispose();
   }
 
-  /// Get call duration (if connected)
-  String getCallDuration() {
-    if (_callStartTime == null) {
-      return "00:00";
-    }
-    
-    final currentTime = DateTime.now();
-    final duration = currentTime.difference(_callStartTime!);
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds % 60;
-    
-    return "${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
-  }
-  
-  /// Get total call duration in minutes for billing
-  int getCallDurationMinutes() {
-    if (_callStartTime == null) return 0;
-    
-    final endTime = _callEndTime ?? DateTime.now();
-    final duration = endTime.difference(_callStartTime!);
-    return duration.inMinutes;
-  }
-  
-  /// Get call start time
-  DateTime? get callStartTime => _callStartTime;
-  
-  /// Get call end time
-  DateTime? get callEndTime => _callEndTime;
-
   /// Check if call is active
   bool get isCallActive => _callState == CallState.connected;
-
-  /// Check if call is in progress (any state except idle)
-  bool get isCallInProgress => _callState != CallState.idle;
 }

@@ -1,7 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
+import '../../services/astro/kundli_milan.dart' show Person, normalizeTime;
+import '../../services/auth/auth_service.dart';
+import '../../services/service_locator.dart';
+
+List<Widget> _spaced12(List<Widget> children) => [
+  for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: 12), children[i]],
+];
 
 /// Shared frame for the free tools (kundli, milan, Lo Shu, lucky numbers, panchang):
 /// warm-white page, plain app bar with back + title, cards spaced 12, optional sticky [dock].
@@ -15,108 +23,155 @@ class ToolScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: B.bg,
-    appBar: AppBar(
-      backgroundColor: B.bg,
-      surfaceTintColor: B.bg,
-      foregroundColor: B.ink,
-      elevation: 0,
-      centerTitle: false,
-      title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink)),
-    ),
-    body: ListView(
-      controller: controller,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      children: [
-        for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: 12), children[i]],
-      ],
-    ),
+    appBar: toolAppBar(Text(title)),
+    body: ListView(controller: controller, padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: _spaced12(children)),
     bottomNavigationBar: dock == null ? null : AmDock(children: dock!),
   );
 }
 
-/// White card with the brand's soft shadow; children spaced 12.
+/// White card with the brand's soft shadow; children spaced 12. With [onTap] the whole card is a button (ripple).
 class ToolCard extends StatelessWidget {
   final List<Widget> children;
   final EdgeInsets padding;
-  const ToolCard({super.key, required this.children, this.padding = const EdgeInsets.all(16)});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: padding,
-    decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard - 4), boxShadow: B.sh1),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: 12), children[i]],
-      ],
-    ),
-  );
-}
-
-/// Small grey caps heading used inside cards ("READING", "YOUR LUCKY NUMBER").
-class ToolOver extends StatelessWidget {
-  final String text;
-  final TextAlign align;
-  const ToolOver(this.text, {super.key, this.align = TextAlign.start});
-  @override
-  Widget build(BuildContext context) => Text(
-    text.toUpperCase(),
-    textAlign: align,
-    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute),
-  );
-}
-
-/// AmField look for pickers (date / time): label above, tappable box, optional red error below.
-class AmPickField extends StatelessWidget {
-  final String label;
-  final String? value;
-  final String hint;
-  final IconData icon;
-  final VoidCallback onTap;
-  final String? errorText;
-  const AmPickField({super.key, required this.label, required this.value, required this.onTap, this.hint = 'Select', this.icon = Icons.calendar_today_outlined, this.errorText});
+  final VoidCallback? onTap;
+  const ToolCard({super.key, required this.children, this.padding = const EdgeInsets.all(16), this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final err = errorText != null;
-    final empty = value == null || value!.isEmpty;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      Padding(
-        padding: const EdgeInsets.only(left: 2, bottom: 6),
-        child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.ink2)),
-      ),
-      Semantics(
-        button: true,
-        label: label,
-        value: value,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(B.rField),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 50),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: err ? B.red50 : B.surface,
-              borderRadius: BorderRadius.circular(B.rField),
-              border: Border.all(color: err ? B.red : B.line, width: err ? 1.5 : 1),
-            ),
-            child: Row(children: [
-              Expanded(
-                child: Text(empty ? hint : value!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 15, fontWeight: empty ? FontWeight.w400 : FontWeight.w500, color: empty ? B.faint : B.ink)),
-              ),
-              Icon(icon, size: 18, color: B.faint),
-            ]),
-          ),
-        ),
-      ),
-      if (err)
-        Padding(
-          padding: const EdgeInsets.only(left: 2, top: 6),
-          child: Text(errorText!, style: const TextStyle(fontSize: 12, color: B.red, fontWeight: FontWeight.w500)),
-        ),
-    ]);
+    final body = Padding(padding: padding, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced12(children)));
+    return Container(
+      decoration: B.card(),
+      clipBehavior: onTap == null ? Clip.none : Clip.antiAlias,
+      child: onTap == null ? body : Material(color: Colors.transparent, child: InkWell(onTap: onTap, child: body)),
+    );
   }
 }
+
+/// One person's birth details, shared by Free Kundli and Kundli Milan.
+class BirthDetails {
+  final name = TextEditingController();
+  final place = TextEditingController();
+  String gender;
+  DateTime? dob;
+  TimeOfDay? tob;
+
+  BirthDetails({this.gender = 'Male'});
+
+  /// Prefill from the signed-in user, if any.
+  BirthDetails.fromCurrentUser() : gender = 'Male' {
+    final u = getIt<AuthService>().currentUser;
+    if (u == null) return;
+    name.text = u.name;
+    place.text = u.placeOfBirth ?? '';
+    final g = (u.gender ?? '').toLowerCase();
+    if (g == 'female') gender = 'Female';
+    if (g == 'other') gender = 'Other';
+    dob = u.dateOfBirth;
+    final t = normalizeTime(u.timeOfBirth)?.split(':');
+    if (t != null) tob = TimeOfDay(hour: int.parse(t[0]), minute: int.parse(t[1]));
+  }
+
+  bool get isValid => name.text.trim().isNotEmpty && dob != null;
+  String get dobStr => DateFormat('yyyy-MM-dd').format(dob!);
+  String? get tobStr => tob == null ? null : '${tob!.hour.toString().padLeft(2, '0')}:${tob!.minute.toString().padLeft(2, '0')}';
+  Person toPerson() => Person(name: name.text.trim(), gender: gender, dob: dobStr, tob: tobStr);
+
+  void dispose() {
+    name.dispose();
+    place.dispose();
+  }
+}
+
+/// Name / gender / DOB / time / place fields. [showErrors] turns on inline required-field messages.
+class BirthFields extends StatelessWidget {
+  final BirthDetails d;
+  final bool showErrors;
+  final VoidCallback onChanged;
+  const BirthFields({super.key, required this.d, required this.showErrors, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => Form(
+        // always: validators only return a message once showErrors is on
+        autovalidateMode: AutovalidateMode.always,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AmField(
+            label: 'Name*',
+            controller: d.name,
+            hint: 'Full name',
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => onChanged(),
+            validator: (v) => showErrors && (v ?? '').trim().isEmpty ? 'Please enter a name' : null,
+          ),
+          const SizedBox(height: 12),
+          AmSegmented<String>(
+            options: const [('Male', 'Male'), ('Female', 'Female'), ('Other', 'Other')],
+            value: d.gender,
+            onChanged: (g) {
+              d.gender = g;
+              onChanged();
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: AmPickField(
+                label: 'Date*',
+                value: d.dob == null ? null : DateFormat('d MMM yyyy').format(d.dob!),
+                errorText: showErrors && d.dob == null ? 'Select a date' : null,
+                onTap: () async {
+                  final picked = await pickDob(context, d.dob);
+                  if (picked != null) {
+                    d.dob = picked;
+                    onChanged();
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AmPickField(
+                label: 'Time',
+                value: d.tob?.format(context),
+                icon: Icons.schedule,
+                onTap: () async {
+                  final picked = await showTimePicker(context: context, initialTime: d.tob ?? const TimeOfDay(hour: 12, minute: 0));
+                  if (picked != null) {
+                    d.tob = picked;
+                    onChanged();
+                  }
+                },
+              ),
+            ),
+          ]),
+          const Padding(
+            padding: EdgeInsets.only(left: 2, top: 6),
+            child: Text('Time is optional; if unknown, 12:00 noon (IST) is used.', style: TextStyle(fontSize: 12, color: B.mute)),
+          ),
+          const SizedBox(height: 12),
+          // ponytail: optional and not used in the maths (IST assumed); add timezone lookup to use it
+          AmField(
+            label: 'Place of birth (optional)',
+            controller: d.place,
+            hint: 'City, State, Country',
+            prefix: const Icon(Icons.place_outlined, size: 18, color: B.faint),
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => onChanged(),
+          ),
+        ]),
+      );
+}
+
+/// DOB picker shared by the tools. A profile DOB outside 1900…today would fail showDatePicker's assert, so it is clamped.
+Future<DateTime?> pickDob(BuildContext context, DateTime? current) {
+  final now = DateTime.now(), first = DateTime(1900);
+  var initial = current ?? DateTime(now.year - 25);
+  if (initial.isAfter(now)) initial = now;
+  if (initial.isBefore(first)) initial = first;
+  return showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: now);
+}
+
+/// Scrolls [key]'s widget into view after the next frame (result panels sit below the form).
+void scrollIntoViewNextFrame(GlobalKey key) => WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = key.currentContext;
+      if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 300));
+    });

@@ -5,14 +5,14 @@ import '../../common/design/brand.dart';
 import '../../models/booking.dart';
 import '../../services/api/bookings_api_service.dart';
 import 'my_bookings.dart' show BookingStatusChip, bookingDateFormat;
-import 'puja_services.dart' show BookingsMessage, BookingsTopBar, rupees;
+import '../../common/utils/format.dart';
 
 /// Bookings assigned to the signed-in pandit (puja / mantra jaap) or astrologer (consultation plans):
 /// summary tiles, Assigned / Upcoming / Completed tabs, accept / decline / mark completed.
 class AssignedBookingsView extends StatefulWidget {
-  final String name;
   final String role; // 'pandit' | 'astrologer' (also the API prefix)
-  const AssignedBookingsView({super.key, required this.name, required this.role});
+  // ponytail: [name] is unused; kept only so home.dart / pandit_home.dart still compile. Drop it with those callers.
+  const AssignedBookingsView({super.key, required this.role});
 
   @override
   State<AssignedBookingsView> createState() => _AssignedBookingsViewState();
@@ -53,6 +53,17 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
   int _count(String s) => ((_summary?['counts'] as Map?)?[s] as num?)?.toInt() ?? 0;
 
   Future<void> _act(Booking b, String action) async {
+    // Busy before the dialog: a fast double tap otherwise opens two confirms and sends two PATCHes
+    if (_busy.contains(b.bookingId)) return;
+    setState(() => _busy.add(b.bookingId));
+    try {
+      await _confirmAndSend(b, action);
+    } finally {
+      if (mounted) setState(() => _busy.remove(b.bookingId));
+    }
+  }
+
+  Future<void> _confirmAndSend(Booking b, String action) async {
     String? reason;
     if (action == 'decline') {
       reason = await _askReason(b);
@@ -72,7 +83,6 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
       );
       if (!ok || !mounted) return;
     }
-    setState(() => _busy.add(b.bookingId));
     try {
       await BookingsApi.assignedAction(widget.role, b.bookingId, action, reason: reason);
       _snack(switch (action) {
@@ -83,8 +93,6 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
       await _refresh();
     } catch (e) {
       _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
-    } finally {
-      if (mounted) setState(() => _busy.remove(b.bookingId));
     }
   }
 
@@ -108,7 +116,8 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
           ],
         ),
       ),
-    ).whenComplete(c.dispose);
+    // ponytail: dispose after the sheet's exit animation, which can still rebuild the field
+    ).whenComplete(() => Future.delayed(const Duration(seconds: 1), c.dispose));
   }
 
   Future<void> _open(Uri uri) async {
@@ -130,14 +139,11 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             sliver: SliverToBoxAdapter(
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 10,
+              child: Column(
                 children: [
-                  _tile('Earned', earnings == null ? '–' : rupees(earnings)),
-                  _tile('New', _summary == null ? '–' : '${_count('assigned')}'),
-                  _tile('Upcoming', _summary == null ? '–' : '${_count('confirmed')}'),
-                  _tile('Completed', _summary == null ? '–' : '${_count('completed')}'),
+                  _pair(_tile('Earned', earnings == null ? '–' : rupees(earnings)), _tile('New', _summary == null ? '–' : '${_count('assigned')}')),
+                  const SizedBox(height: 10),
+                  _pair(_tile('Upcoming', _summary == null ? '–' : '${_count('confirmed')}'), _tile('Completed', _summary == null ? '–' : '${_count('completed')}')),
                 ],
               ),
             ),
@@ -201,26 +207,23 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
     );
   }
 
-  Widget _tile(String label, String value) => Builder(
-    builder: (context) {
-      return Container(
-        width: (MediaQuery.of(context).size.width - 32 - 10) / 2, // two per row
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: const TextStyle(fontSize: 11, color: B.mute)),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink),
-            ),
-          ],
+  Widget _pair(Widget a, Widget b) => Row(children: [Expanded(child: a), const SizedBox(width: 10), Expanded(child: b)]);
+
+  Widget _tile(String label, String value) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 11, color: B.mute)),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink),
         ),
-      );
-    },
+      ],
+    ),
   );
 
   Widget _card(Booking b) {
@@ -228,7 +231,7 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
     final started = !b.scheduledAt.isAfter(DateTime.now());
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+      decoration: B.card(B.rCard),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -343,12 +346,11 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
 
 /// Astrologer dashboard entry: assigned consultation-plan bookings as a full screen.
 class AstrologerBookingsScreen extends StatelessWidget {
-  final String name;
-  const AstrologerBookingsScreen({super.key, required this.name});
+  const AstrologerBookingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: B.bg,
-    body: AssignedBookingsView(name: name, role: 'astrologer'),
+    body: const AssignedBookingsView(role: 'astrologer'),
   );
 }

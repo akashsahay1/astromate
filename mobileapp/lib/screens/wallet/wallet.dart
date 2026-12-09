@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart' show Razorpay;
 import 'add_fund.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
@@ -11,6 +12,7 @@ import '../../services/wallet/wallet_service.dart';
 import '../../common/utils/error_handler.dart';
 import '../../services/payment/razorpay_service.dart';
 import '../../config/payment_config.dart';
+import '../../common/utils/format.dart';
 import 'transaction_history.dart';
 
 class WalletScreen extends StatefulWidget {
@@ -49,27 +51,22 @@ class _WalletScreenState extends State<WalletScreen> {
     _authService = getIt<AuthService>();
     _userApiService = getIt<UserApiService>();
     _currentUser = _authService.currentUser;
-    _loadData();
-    _refreshUserProfile();
+    _refresh();
     if (widget.topUpAmount != null) WidgetsBinding.instance.addPostFrameCallback((_) => _showRechargeDialog());
   }
 
-  Future<void> _refreshUserProfile() async {
+  /// Fresh profile (role, payout details), then balance + transactions (+ earnings/payout for astrologers).
+  /// A failed profile call still loads the rest.
+  Future<void> _refresh() async {
     try {
-      final token = _authService.authToken;
-      if (token != null) {
-        final user = await _userApiService.getCurrentUser(token);
-        if (mounted) {
-          setState(() {
-            _currentUser = user;
-          });
-          // Reload data with updated user info
-          _loadData();
-        }
+      if (_authService.authToken != null) {
+        final user = await _userApiService.getCurrentUser();
+        if (mounted) setState(() => _currentUser = user);
       }
     } catch (e) {
-      debugPrint('Error refreshing user profile: $e');
+      debugPrint('Wallet: profile refresh failed: $e');
     }
+    if (mounted) await _loadData();
   }
 
   Future<void> _loadData() async {
@@ -85,10 +82,9 @@ class _WalletScreenState extends State<WalletScreen> {
 
   Future<void> _loadPendingPayout() async {
     try {
-      final token = _authService.authToken;
-      if (token == null) return;
+      if (_authService.authToken == null) return;
 
-      final response = await _userApiService.getPendingPayoutStatus(token);
+      final response = await _userApiService.getPendingPayoutStatus();
       if (mounted) {
         setState(() {
           if (response['success'] == true && response['data'] != null) {
@@ -99,58 +95,28 @@ class _WalletScreenState extends State<WalletScreen> {
         });
       }
     } catch (e) {
-      debugPrint('Error loading pending payout: $e');
+      debugPrint('Wallet: pending payout load failed: $e');
     }
   }
 
+  /// WalletService keeps the last known balance when the call fails (not the stale login snapshot).
   Future<void> _loadWalletBalance() async {
-    try {
-      final token = _authService.authToken;
-      if (token == null) {
-        throw Exception('No access token available');
-      }
-
-      // First try to get from API
-      try {
-        final walletData = await _userApiService.getWalletBalance(token);
-        setState(() {
-          _walletBalance =
-              (walletData['wallet_balance'] ?? walletData['balance'] ?? 0)
-                  .toDouble();
-          _isLoadingBalance = false;
-        });
-        WalletService.instance.setBalance(_walletBalance); // Home and everything else update immediately
-        return;
-      } catch (apiError) {
-        debugPrint('API Error loading wallet balance: $apiError');
-      }
-
-      // Fallback to user profile data
-      final user = _authService.currentUser;
-      setState(() {
-        _walletBalance = user?.walletBalance ?? 0.0;
-        _isLoadingBalance = false;
-      });
-    } catch (e) {
-      debugPrint('Error loading wallet balance: $e');
-      // Final fallback to user profile data
-      final user = _authService.currentUser;
-      setState(() {
-        _walletBalance = user?.walletBalance ?? 0.0;
-        _isLoadingBalance = false;
-      });
-    }
+    final w = WalletService.instance;
+    await w.loadWalletBalance();
+    if (!mounted) return;
+    setState(() {
+      _walletBalance = w.loaded ? w.currentBalance : (_currentUser?.walletBalance ?? 0);
+      _isLoadingBalance = false;
+    });
   }
 
   Future<void> _loadTransactions() async {
     try {
-      final token = _authService.authToken;
-      if (token == null) {
+      if (_authService.authToken == null) {
         throw Exception('No access token available');
       }
 
       final transactionsData = await _userApiService.getWalletTransactions(
-        token,
         limit: 10,
       );
       final transactions =
@@ -159,73 +125,36 @@ class _WalletScreenState extends State<WalletScreen> {
               .toList() ??
           [];
 
+      if (!mounted) return;
       setState(() {
         _recentTransactions = transactions;
         _isLoadingTransactions = false;
       });
     } catch (e) {
-      debugPrint('Error loading transactions: $e');
-      setState(() {
-        _isLoadingTransactions = false;
-      });
+      debugPrint('Wallet: transactions load failed: $e');
+      if (mounted) setState(() => _isLoadingTransactions = false);
     }
   }
 
   Future<void> _loadEarningsData() async {
+    Map<String, dynamic>? d;
     try {
-      final token = _authService.authToken;
-      if (token == null) {
-        throw Exception('No access token available');
-      }
-
-      // Get the current user profile data
-      final user = _authService.currentUser;
-
-      // Try to load dashboard data for earnings info
-      final dashboardResponse = await _userApiService.getAstrologerDashboard();
-
-      if (dashboardResponse['success'] == true) {
-        // Use ONLY real data from the response (fields are at top level, not nested under 'data')
-        setState(() {
-          _todaysEarnings = (dashboardResponse['today_earnings'] ?? 0)
-              .toDouble();
-          _totalEarnings =
-              (dashboardResponse['total_earnings'] ?? user?.totalEarnings ?? 0)
-                  .toDouble();
-          _todaysConsultations = dashboardResponse['today_consultations'] ?? 0;
-          _totalConsultations =
-              dashboardResponse['total_consultations'] ??
-              user?.totalConsultations ??
-              0;
-          _averageRating =
-              (dashboardResponse['average_rating'] ?? user?.rating ?? 0)
-                  .toDouble();
-          _isLoadingEarnings = false;
-        });
-      } else {
-        // Use ONLY real data from user profile - NO DUMMY DATA
-        setState(() {
-          _todaysEarnings = 0.0; // No API for today's data yet
-          _totalEarnings = user?.totalEarnings ?? 0.0;
-          _todaysConsultations = 0; // No API for today's data yet
-          _totalConsultations = user?.totalConsultations ?? 0;
-          _averageRating = user?.rating ?? 0.0;
-          _isLoadingEarnings = false;
-        });
-      }
+      final r = await _userApiService.getAstrologerDashboard();
+      if (r['success'] == true) d = r; // fields are top level, not under 'data'
     } catch (e) {
-      debugPrint('Error loading earnings data: $e');
-      // Use ONLY real data from user profile - NO DUMMY DATA
-      final user = _authService.currentUser;
-      setState(() {
-        _todaysEarnings = 0.0;
-        _totalEarnings = user?.totalEarnings ?? 0.0;
-        _todaysConsultations = 0;
-        _totalConsultations = user?.totalConsultations ?? 0;
-        _averageRating = user?.rating ?? 0.0;
-        _isLoadingEarnings = false;
-      });
+      debugPrint('Wallet: dashboard load failed: $e');
     }
+    if (!mounted) return;
+    // No dashboard: real profile totals only, no dummy data
+    final user = _authService.currentUser;
+    setState(() {
+      _todaysEarnings = ((d?['today_earnings'] ?? 0) as num).toDouble();
+      _totalEarnings = ((d?['total_earnings'] ?? user?.totalEarnings ?? 0) as num).toDouble();
+      _todaysConsultations = ((d?['today_consultations'] ?? 0) as num).toInt();
+      _totalConsultations = ((d?['total_consultations'] ?? user?.totalConsultations ?? 0) as num).toInt();
+      _averageRating = ((d?['average_rating'] ?? user?.rating ?? 0) as num).toDouble();
+      _isLoadingEarnings = false;
+    });
   }
 
   int _quick = 500;
@@ -246,9 +175,7 @@ class _WalletScreenState extends State<WalletScreen> {
       ),
       body: RefreshIndicator(
         color: B.red,
-        onRefresh: () async {
-          await _refreshUserProfile();
-        },
+        onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -261,12 +188,12 @@ class _WalletScreenState extends State<WalletScreen> {
             // Only customers add money (astrologers earn it)
             if (isCustomer) ...[
               const SizedBox(height: 18),
-              const _Over('Add money'),
+              const ToolOver('Add money'),
               const SizedBox(height: 8),
               Wrap(spacing: 6, runSpacing: 6, children: [
                 for (final a in const [100, 200, 500, 1000, 2000])
                   ChoiceChip(
-                    label: Text('₹${_inr(a)}'),
+                    label: Text(rupees(a)),
                     selected: _quick == a,
                     showCheckmark: false,
                     onSelected: (_) => setState(() => _quick = a),
@@ -274,11 +201,11 @@ class _WalletScreenState extends State<WalletScreen> {
                     selectedColor: B.ink,
                     side: BorderSide.none,
                     shape: const StadiumBorder(),
-                    labelStyle: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: _quick == a ? Colors.white : B.ink),
+                    labelStyle: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: _quick == a ? B.surface : B.ink),
                   ),
               ]),
               const SizedBox(height: 12),
-              AmButton('Add ₹${_inr(_quick)}', icon: const Icon(Icons.add), onPressed: () => _showRechargeDialog(_quick.toDouble())),
+              AmButton('Add ${rupees(_quick)}', icon: const Icon(Icons.add), onPressed: () => _showRechargeDialog(_quick.toDouble())),
             ],
             const SizedBox(height: 20),
             _buildTransactionsList(),
@@ -286,11 +213,6 @@ class _WalletScreenState extends State<WalletScreen> {
         ),
       ),
     );
-  }
-
-  static String _inr(int v) {
-    final s = v.toString();
-    return s.length > 3 ? '${s.substring(0, s.length - 3)},${s.substring(s.length - 3)}' : s;
   }
 
   Widget _buildWalletBalanceCard() {
@@ -343,7 +265,7 @@ class _WalletScreenState extends State<WalletScreen> {
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(color: B.surface.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(12)),
                 child: Text('Payout pending: ₹${(_pendingPayout!['amount'] ?? 0).toStringAsFixed(2)}',
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: B.warnInk)),
               ),
@@ -379,7 +301,7 @@ class _WalletScreenState extends State<WalletScreen> {
     final amount = await showAmSheet<double>(
       context,
       title: 'Add money',
-      child: (_) => AddFundScreen(currentBalance: _walletBalance, initialAmount: preset ?? widget.topUpAmount),
+      child: (_) => AddFundSheet(currentBalance: _walletBalance, initialAmount: preset ?? widget.topUpAmount),
     );
     if (amount != null && mounted) _processRecharge(amount);
   }
@@ -432,20 +354,10 @@ class _WalletScreenState extends State<WalletScreen> {
         throw Exception('User not found');
       }
 
-      // Initialize payment configuration with timeout
       try {
-        debugPrint('🔄 Initializing payment config...');
-        await PaymentConfig.instance.initialize().timeout(
-          const Duration(seconds: 10),
-          onTimeout: () {
-            throw Exception(
-              'Payment configuration timeout. Please check your internet connection.',
-            );
-          },
-        );
-        debugPrint('✅ Payment config initialized successfully');
+        await PaymentConfig.instance.initialize().timeout(const Duration(seconds: 10));
       } catch (e) {
-        debugPrint('❌ Failed to initialize payment config: $e');
+        debugPrint('Wallet: payment config failed: $e');
         if (closeLoading()) {
           showFailed('Payment unavailable', 'We could not reach the payment service. Check your internet and try again.');
         }
@@ -462,7 +374,6 @@ class _WalletScreenState extends State<WalletScreen> {
       }
 
       await RazorpayService.instance.processWalletRecharge(
-        context: context,
         amount: amount,
         user: currentUser,
         onSuccess: (response) async {
@@ -475,10 +386,7 @@ class _WalletScreenState extends State<WalletScreen> {
             );
 
             if (closeLoading()) {
-              // Small delay to ensure transaction is committed to database
-              await Future.delayed(const Duration(milliseconds: 500));
-
-              // Refresh wallet data
+              // verify credits before it returns, so the new balance is already there
               await _loadData();
 
               if (mounted) {
@@ -486,13 +394,13 @@ class _WalletScreenState extends State<WalletScreen> {
                   context,
                   success: true,
                   title: 'Money added',
-                  amount: '₹${amount.toStringAsFixed(0)}',
-                  message: 'New balance ₹${_walletBalance.toStringAsFixed(2)}',
+                  amount: rupees(amount),
+                  message: 'New balance ${rupees(_walletBalance)}',
                 );
               }
             }
           } catch (e) {
-            debugPrint('❌ Payment verify error: $e');
+            debugPrint('Wallet: payment verify failed: $e');
             if (closeLoading() && mounted) {
               // No retry here: the money was already taken
               showAmResult(
@@ -507,16 +415,18 @@ class _WalletScreenState extends State<WalletScreen> {
         },
         onError: (response) {
           if (closeLoading()) {
-            final cancelled = (response.message ?? '').toLowerCase().contains('cancel');
+            // By code, not message text: a bank decline mentioning "cancel" isn't a user cancel. Raw SDK/Dio
+            // text never reaches the user.
+            final cancelled = response.code == Razorpay.PAYMENT_CANCELLED;
             showFailed(
               cancelled ? 'Payment cancelled' : 'Payment failed',
-              cancelled ? 'No money was taken.' : (response.message?.isNotEmpty == true ? response.message! : 'Something went wrong. Please try again.'),
+              cancelled ? 'No money was taken.' : 'The payment did not go through. If money was taken, it is refunded automatically by your bank.',
             );
           }
         },
       );
     } catch (e) {
-      debugPrint('❌ Payment process error: $e');
+      debugPrint('Wallet: payment start failed: $e');
       if (closeLoading()) {
         showFailed('Payment failed', 'We could not start the payment. Please try again.');
       }
@@ -538,7 +448,7 @@ class _WalletScreenState extends State<WalletScreen> {
         );
     Widget pair(Widget a, Widget b) => Row(children: [Expanded(child: a), const SizedBox(width: 10), Expanded(child: b)]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const _Over('Earnings'),
+      const ToolOver('Earnings'),
       const SizedBox(height: 8),
       pair(stat('Today', '₹${_todaysEarnings.toStringAsFixed(2)}'), stat('Total', '₹${_totalEarnings.toStringAsFixed(2)}')),
       const SizedBox(height: 10),
@@ -573,8 +483,9 @@ class _WalletScreenState extends State<WalletScreen> {
           'Bank - $maskedAccount (${_currentUser!.bankName ?? 'Bank'})';
     }
 
-    final TextEditingController amountController = TextEditingController();
+    final amountController = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    final maxPayout = _walletBalance < _maxPayout ? _walletBalance : _maxPayout;
 
     showAmSheet<void>(
       context,
@@ -585,20 +496,21 @@ class _WalletScreenState extends State<WalletScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Available balance ₹${_walletBalance.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.success)),
+            Text('Available balance ${rupees(_walletBalance)}',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.ink)),
             const SizedBox(height: 14),
             AmField(
               label: 'Payout amount',
               controller: amountController,
-              hint: 'Minimum ₹1000',
+              hint: 'Minimum ${rupees(_minPayout)}',
               keyboardType: TextInputType.number,
               prefix: const AmPrefixText('₹'),
-              helper: 'Enter amount between ₹1000 and ₹${_walletBalance.toStringAsFixed(0)}',
+              helper: 'Enter amount between ${rupees(_minPayout)} and ${rupees(maxPayout.floorToDouble())}',
               validator: (v) {
                 final amount = double.tryParse(v ?? '') ?? 0;
-                if (amount < 1000) return 'Minimum payout amount is ₹1000';
+                if (amount < _minPayout) return 'Minimum payout amount is ${rupees(_minPayout)}';
                 if (amount > _walletBalance) return 'Amount exceeds available balance';
+                if (amount > _maxPayout) return 'Maximum payout is ${rupees(_maxPayout)} per request';
                 return null;
               },
             ),
@@ -620,12 +532,15 @@ class _WalletScreenState extends State<WalletScreen> {
           ],
         ),
       ),
-    );
+    // ponytail: dispose after the sheet's exit animation, which can still rebuild the field
+    ).whenComplete(() => Future.delayed(const Duration(seconds: 1), amountController.dispose));
   }
 
+  // Same limits as the server (admin/src/app/api/astrologers/payouts/route.ts)
+  static const double _minPayout = 1000, _maxPayout = 50000;
+
   void _requestPayout(double amount) async {
-    final token = _authService.authToken;
-    if (token == null) {
+    if (_authService.authToken == null) {
       showAmToast(context, 'Please sign in again', tone: AmTone.danger);
       return;
     }
@@ -639,7 +554,6 @@ class _WalletScreenState extends State<WalletScreen> {
 
     try {
       final response = await _userApiService.requestAstrologerPayout(
-        token,
         amount: amount,
       );
       closeLoading();
@@ -662,12 +576,4 @@ class _WalletScreenState extends State<WalletScreen> {
       }
     }
   }
-}
-
-class _Over extends StatelessWidget {
-  final String text;
-  const _Over(this.text);
-  @override
-  Widget build(BuildContext context) =>
-      Text(text.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute));
 }

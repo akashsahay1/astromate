@@ -22,20 +22,7 @@ class _CartScreenState extends State<CartScreen> {
   void initState() {
     super.initState();
     _cartService = getIt<CartService>();
-    // Listen to cart changes
     _cartService.addListener(_onCartChanged);
-    
-    // Debug existing cart items
-    debugPrint('🛒 Current cart items:');
-    for (final item in _cartService.items) {
-      debugPrint('🛒 Item: ${item.productName}, image: ${item.productImage}');
-      if (item.productImage == null || item.productImage!.isEmpty) {
-        debugPrint('🛒 ⚠️ Cart item ${item.productName} has no image URL!');
-      }
-    }
-    
-    // Show option to clear cart if items have missing images
-    _checkForMissingImages();
   }
 
   @override
@@ -55,17 +42,10 @@ class _CartScreenState extends State<CartScreen> {
       _isUpdating = true;
     });
 
-    try {
-      await _cartService.updateQuantity(productId, quantity);
-    } catch (e) {
-      if (mounted) {
-        showAmToast(context, 'Could not update quantity. Please try again.', tone: AmTone.danger);
-      }
-    } finally {
-      setState(() {
-        _isUpdating = false;
-      });
-    }
+    final ok = await _cartService.updateQuantity(productId, quantity);
+    if (!mounted) return;
+    setState(() => _isUpdating = false);
+    if (!ok) showAmToast(context, _cartService.error ?? 'Could not update quantity. Please try again.', tone: AmTone.danger);
   }
 
   Future<bool> _confirm(String title, String body, String action) =>
@@ -79,17 +59,10 @@ class _CartScreenState extends State<CartScreen> {
         _isUpdating = true;
       });
 
-      try {
-        await _cartService.removeFromCart(productId);
-      } catch (e) {
-        if (mounted) {
-          showAmToast(context, 'Could not remove item. Please try again.', tone: AmTone.danger);
-        }
-      } finally {
-        setState(() {
-          _isUpdating = false;
-        });
-      }
+      final ok = await _cartService.removeFromCart(productId);
+      if (!mounted) return;
+      setState(() => _isUpdating = false);
+      if (!ok) showAmToast(context, _cartService.error ?? 'Could not remove item. Please try again.', tone: AmTone.danger);
     }
   }
 
@@ -101,32 +74,18 @@ class _CartScreenState extends State<CartScreen> {
         _isUpdating = true;
       });
 
-      try {
-        await _cartService.clearCart();
-      } catch (e) {
-        if (mounted) {
-          showAmToast(context, 'Could not clear cart. Please try again.', tone: AmTone.danger);
-        }
-      } finally {
-        setState(() {
-          _isUpdating = false;
-        });
-      }
+      final ok = await _cartService.clearCart();
+      if (!mounted) return;
+      setState(() => _isUpdating = false);
+      if (!ok) showAmToast(context, _cartService.error ?? 'Could not clear cart. Please try again.', tone: AmTone.danger);
     }
   }
 
   void _proceedToCheckout() {
-    final validation = _cartService.validateCart();
-    
-    if (!validation['is_valid']) {
-      showAmToast(context, 'Cart validation failed: ${validation['errors'].join(', ')}', tone: AmTone.danger);
-      return;
-    }
-
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => CheckoutScreen(cart: _cartService.cart),
+        builder: (context) => const CheckoutScreen(),
       ),
     );
   }
@@ -185,7 +144,7 @@ class _CartScreenState extends State<CartScreen> {
   Widget _buildCartItemCard(CartItem item) {
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
+      decoration: B.card(B.rCard),
       child: Row(children: [
         Container(
           width: 64,
@@ -193,9 +152,9 @@ class _CartScreenState extends State<CartScreen> {
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            gradient: const RadialGradient(center: Alignment(0, -0.2), radius: 0.8, colors: [Color(0xFFFFF3D1), B.yellow50]),
+            gradient: const RadialGradient(center: Alignment(0, -0.2), radius: 0.8, colors: [B.yellow100, B.yellow50]),
           ),
-          child: _buildProductImage(item),
+          child: cartItemImage(item, fit: BoxFit.contain, iconSize: 26),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -222,48 +181,6 @@ class _CartScreenState extends State<CartScreen> {
       ]),
     );
   }
-
-  Widget _buildProductImage(CartItem item) {
-    debugPrint('🖼️ Cart image URL: ${item.productImage}');
-    
-    // If cart item doesn't have an image, show placeholder
-    if (item.productImage == null || item.productImage!.isEmpty) {
-      debugPrint('🖼️ No image URL for cart item ${item.productName}, showing placeholder');
-      return _buildPlaceholderImage();
-    }
-    
-    return Image.network(
-      item.productImage!,
-      fit: BoxFit.contain,
-      errorBuilder: (context, error, stackTrace) {
-        debugPrint('❌ Failed to load cart image: $error for URL: ${item.productImage}');
-        return _buildPlaceholderImage();
-      },
-      loadingBuilder: (context, child, loadingProgress) {
-        if (loadingProgress == null) return child;
-        return Center(
-          child: CircularProgressIndicator(
-            value: loadingProgress.expectedTotalBytes != null 
-                ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes! 
-                : null,
-            strokeWidth: 2,
-            color: B.red,
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPlaceholderImage() {
-    return const Center(child: Icon(Icons.shopping_bag_outlined, size: 26, color: B.warnInk));
-  }
-
-  void _checkForMissingImages() {
-    // No longer needed - CartService now automatically enriches items with missing images
-    // This method can be removed in future cleanup
-    debugPrint('🛒 Cart items will be automatically enriched with missing data by CartService');
-  }
-
 
   Widget _buildQuantityControls(CartItem item) {
     return Container(
@@ -296,28 +213,41 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
-  Widget _buildSummaryTicket() {
-    final summary = _cartService.getCartSummary();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(color: B.surface, borderRadius: BorderRadius.circular(16), boxShadow: B.sh1),
-      child: Column(children: [
-        _buildSummaryRow('Items', summary['formatted_subtotal']),
-        _buildSummaryRow('Delivery', summary['formatted_shipping']),
-        _buildSummaryRow('GST (${summary['gst_rate']?.toStringAsFixed(0) ?? '18'}%)', summary['formatted_tax']),
-        _buildSummaryRow('Total', summary['formatted_total'], isTotal: true),
-      ]),
-    );
-  }
+  Widget _buildSummaryTicket() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: B.card(B.rCard),
+        child: Column(children: cartSummaryRows(_cartService.getCartSummary(), firstLine: false)),
+      );
+}
 
-  Widget _buildSummaryRow(String label, String value, {bool isTotal = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: label == 'Items' ? null : const BoxDecoration(border: Border(top: BorderSide(color: B.line))),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(label, style: TextStyle(fontSize: 13, color: isTotal ? B.ink : B.mute, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w400)),
-        Text(value, style: TextStyle(fontSize: 13, color: B.ink, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500)),
-      ]),
-    );
-  }
+/// A cart line's product photo, or the bag placeholder when it has none or fails (cart and checkout).
+Widget cartItemImage(CartItem item, {BoxFit fit = BoxFit.cover, double iconSize = 20}) {
+  final placeholder = Center(child: Icon(Icons.shopping_bag_outlined, size: iconSize, color: B.warnInk));
+  final url = item.productImage;
+  if (url == null || url.isEmpty) return placeholder;
+  return Image.network(
+    url,
+    fit: fit,
+    errorBuilder: (context, error, stackTrace) => placeholder,
+    loadingBuilder: (context, child, progress) =>
+        progress == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2, color: B.red)),
+  );
+}
+
+/// Items / Delivery / GST / Total rows of a [CartService.getCartSummary] (cart and checkout).
+List<Widget> cartSummaryRows(Map<String, dynamic> summary, {bool firstLine = true}) {
+  Widget row(String label, String value, {bool isTotal = false, bool line = true}) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: line ? const BoxDecoration(border: Border(top: BorderSide(color: B.line))) : null,
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(label, style: TextStyle(fontSize: 13, color: isTotal ? B.ink : B.mute, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w400)),
+          Text(value, style: TextStyle(fontSize: 13, color: B.ink, fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500)),
+        ]),
+      );
+  return [
+    row('Items', summary['formatted_subtotal'], line: firstLine),
+    row('Delivery', summary['formatted_shipping']),
+    row('GST (${(summary['gst_rate'] as double).toStringAsFixed(0)}%)', summary['formatted_tax']),
+    row('Total', summary['formatted_total'], isTotal: true),
+  ];
 }

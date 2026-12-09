@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'dart:ui' show ImageFilter;
 import '../../common/design/am_widgets.dart';
@@ -9,7 +10,6 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../../services/socket/socket_service.dart';
 import '../../services/webrtc/webrtc_service.dart' as webrtc;
 import '../../services/billing/billing_service.dart';
-import '../../services/network/network_diagnostics_service.dart';
 import '../../services/call/call_service.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/api/user_api_service.dart';
@@ -19,7 +19,6 @@ import 'history.dart';
 import '../wallet/wallet.dart';
 import '../../models/astrologer.dart';
 import '../../models/call.dart' as call_models;
-import '../astrologer/astrologer_details.dart';
 
 class ActiveCallScreen extends StatefulWidget {
   final Map<String, dynamic> callData;
@@ -39,7 +38,6 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   late final SocketService _socketService;
   late final webrtc.WebRTCService _webrtcService;
   late final BillingService _billingService;
-  late final NetworkDiagnosticsService _networkDiagnostics;
   late final CallService _callService;
   late final AuthService _authService;
 
@@ -49,13 +47,12 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   Duration _callDuration = Duration.zero;
 
   bool _isMuted = false;
-  bool _isSpeakerOn = false;
   bool _isCameraOn = true;
   bool _isConnected = false;
   bool _isConnecting = true;
   bool _isCallEndedHandled = false;
   bool _ending = false;
-  bool _isBillingStarting = false;
+  bool _billingStarted = false; // once per call: billing stops itself on low balance and must not restart
 
   @override
   void initState() {
@@ -66,26 +63,18 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     _socketService = getIt<SocketService>();
     _webrtcService = getIt<webrtc.WebRTCService>();
     _billingService = BillingService.instance;
-    _networkDiagnostics = NetworkDiagnosticsService.instance;
     _callService = getIt<CallService>();
     _authService = getIt<AuthService>();
 
     _setupCallListeners();
     _setupBillingListeners();
-    _setupNetworkDiagnostics();
 
     // Register this call screen with CallService
     _callService.setCallScreenActive(widget.callData);
 
-    // Initialize call connection
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final delay = widget.isIncoming
-          ? const Duration(milliseconds: 100)
-          : const Duration(milliseconds: 300);
-      await Future.delayed(delay);
-      if (mounted) {
-        _initializeCall();
-      }
+    // Connect once the first frame is up
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _connectCall();
     });
     if (widget.isIncoming) {
       _connectWatchdog = Timer(const Duration(seconds: 30), () {
@@ -107,78 +96,38 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   void _onCallErrorEvent(dynamic data) {
     final sid = data is Map ? (data['session_id'] ?? data['sessionId']) : null;
     if (sid != null && sid.toString() != _sessionId) return; // another session's error
-    _handleCallEnded('Call failed: ${data is Map ? data['error'] : data}');
-  }
-  void _onCallAnsweredEvent(dynamic data) {
-    if (!_isThisCall(data)) return;
-    if (mounted) setState(() => _isConnecting = true); // timer and billing start once media is connected
+    if (sid == null && _isConnected) return; // an error with no session (e.g. answering a 2nd call) isn't this live call's
+    debugPrint('Call error: ${data is Map ? data['error'] : data}');
+    _handleCallEnded(_notConnected);
   }
 
   void _setupCallListeners() {
     _socketService.on('call_ended', _onCallEndedEvent);
     _socketService.on('call_error', _onCallErrorEvent);
-    _socketService.on('call_answered', _onCallAnsweredEvent);
-
+    // Mute / camera / speaker; call state changes come from the stream in _connectCall
     _webrtcService.addListener(_onWebRTCStateChanged);
   }
 
   void _setupBillingListeners() {
     _billingService.addListener(_onBillingStateChanged);
-
-    _billingService.setLowBalanceCallback((remainingMinutes) {
-      if (mounted) {
-        _showLowBalanceWarning(remainingMinutes);
-      }
-    });
-
-    _billingService.setInsufficientBalanceCallback(() {
-      if (mounted) {
-        _handleInsufficientBalance();
-      }
-    });
-
-    _billingService.setBillingCompleteCallback((summary) {
-      if (mounted) {
-        debugPrint('💰 Billing completed: ${summary.formattedAmount} for ${summary.formattedDuration}');
-      }
-    });
-  }
-
-  void _setupNetworkDiagnostics() {
-    _networkDiagnostics.addListener(_onNetworkMetricsChanged);
-  }
-
-  void _onNetworkMetricsChanged() {
-    if (mounted) setState(() {});
+    _billingService.onLowBalance = _showLowBalanceWarning;
+    _billingService.onInsufficientBalance = _handleInsufficientBalance;
   }
 
   void _onWebRTCStateChanged() {
-    if (mounted) {
-      setState(() {
-        _isConnected = _webrtcService.isCallActive;
-        _isConnecting = _webrtcService.callState == webrtc.CallState.connecting;
-        _isMuted = _webrtcService.isMuted;
-        _isCameraOn = _webrtcService.isCameraOn;
-      });
-
-      final shouldStartTimer = _isConnected && _callTimer == null;
-      if (shouldStartTimer) {
-        _startCallTimer();
-      }
-
-      final shouldStartBilling = _isConnected && !_billingService.isSessionActive;
-      if (shouldStartBilling) {
-        _startBilling();
-      }
-    }
+    if (!mounted) return;
+    setState(() {
+      _isMuted = _webrtcService.isMuted;
+      _isCameraOn = _webrtcService.isCameraOn;
+    });
   }
 
   void _onBillingStateChanged() {
     if (mounted) setState(() {});
   }
 
-  void _startCallTimer() {
-    _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+  Timer _startCallTimer() {
+    return Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted) {
         setState(() {
           _callDuration = Duration(seconds: _callDuration.inSeconds + 1);
@@ -187,116 +136,82 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     });
   }
 
-  Future<void> _initializeCall() async {
-    try {
-      if (mounted) {
-        setState(() {
-          _isConnecting = true;
-        });
-      }
+  void _onCallState(webrtc.CallState callState) {
+    if (!mounted) return;
+    setState(() {
+      _isConnecting = callState == webrtc.CallState.connecting ||
+          callState == webrtc.CallState.initiating ||
+          callState == webrtc.CallState.ringing;
+      _isConnected = callState == webrtc.CallState.connected;
+    });
 
-      _initializeWebRTCAsync();
-
-      _callStateSub = _webrtcService.callStateStream.listen((callState) {
-        if (mounted) {
-          setState(() {
-            _isConnecting = callState == webrtc.CallState.connecting ||
-                callState == webrtc.CallState.initiating ||
-                callState == webrtc.CallState.ringing;
-            _isConnected = callState == webrtc.CallState.connected;
-          });
-
-          if (callState == webrtc.CallState.connected &&
-              !_billingService.isSessionActive) {
-            _startBilling();
-            if (_callTimer == null) {
-              _startCallTimer();
-            }
-            _networkDiagnostics.startMonitoring(null);
-          }
-
-          if (callState == webrtc.CallState.ended ||
-              callState == webrtc.CallState.failed ||
-              callState == webrtc.CallState.rejected) {
-            _handleCallEnded('Call ${callState.name}');
-          }
+    if (_isConnected && !_isCallEndedHandled && !_ending) {
+      _callTimer ??= _startCallTimer();
+      if (!_billingStarted) {
+        _billingStarted = true;
+        _startBilling();
+        if (Platform.isAndroid && _sessionId != null) {
+          NotificationService.markAndroidCallOngoing(_sessionId!, _getDisplayName(),
+              video: widget.callData['call_type'] == 'video');
         }
-      });
-    } catch (e) {
-      debugPrint('❌ Failed to initialize call: $e');
-      _handleCallEnded('Failed to connect: $e');
+      }
+    }
+
+    if (callState == webrtc.CallState.ended ||
+        callState == webrtc.CallState.failed ||
+        callState == webrtc.CallState.rejected) {
+      _handleCallEnded(_callTimer != null ? 'Call ended' : _notConnected);
     }
   }
 
-  void _initializeWebRTCAsync() {
-    Future(() async {
-      try {
-        await Future.delayed(const Duration(milliseconds: 100));
-        if (!mounted) return;
+  static const _notConnected = 'The call could not be connected. Check your connection and microphone access.';
 
-        await _webrtcService.initialize();
-        if (!mounted) return;
+  Future<void> _connectCall() async {
+    setState(() => _isConnecting = true);
+    _callStateSub = _webrtcService.callStateStream.listen(_onCallState);
+    try {
+      await _webrtcService.initialize();
+      if (!mounted) return;
 
-        if (widget.isIncoming) {
-          final sessionId = widget.callData['session_id']?.toString() ?? '';
-          final callerId = widget.callData['caller_id']?.toString() ?? '';
-          final callerName = widget.callData['caller_name']?.toString() ?? 'Unknown';
-          final callTypeStr = widget.callData['call_type']?.toString() ?? 'voice';
-          final callType = callTypeStr == 'video'
-              ? webrtc.CallType.video
-              : webrtc.CallType.voice;
-
-          if (sessionId.isNotEmpty && callerId.isNotEmpty) {
-            await _webrtcService.setIncomingCallData(
-                sessionId, callerId, callerName, callType);
-            await _webrtcService.answerCall();
-          } else {
-            throw Exception('Missing session_id or caller_id');
-          }
-        } else {
-          final callTypeStr = widget.callData['call_type']?.toString() ?? 'voice';
-          final callType = callTypeStr == 'video'
-              ? webrtc.CallType.video
-              : webrtc.CallType.voice;
-          final targetUserId = widget.callData['receiver_id']?.toString() ?? '';
-          final sessionId = widget.callData['session_id']?.toString();
-          await _webrtcService.initiateCall(targetUserId, callType,
-              sessionId: sessionId);
-        }
-      } catch (e) {
-        debugPrint('❌ Background WebRTC initialization failed: $e');
-        if (mounted) {
-          showAmToast(context, 'Connection failed: $e', tone: AmTone.danger);
-        }
+      final callType = widget.callData['call_type']?.toString() == 'video' ? webrtc.CallType.video : webrtc.CallType.voice;
+      if (widget.isIncoming) {
+        final sessionId = widget.callData['session_id']?.toString() ?? '';
+        final callerId = widget.callData['caller_id']?.toString() ?? '';
+        final callerName = widget.callData['caller_name']?.toString() ?? 'Unknown';
+        if (sessionId.isEmpty || callerId.isEmpty) throw Exception('Missing session_id or caller_id');
+        await _webrtcService.setIncomingCallData(sessionId, callerId, callerName, callType);
+        await _webrtcService.answerCall();
+      } else {
+        final targetUserId = widget.callData['receiver_id']?.toString() ?? '';
+        await _webrtcService.initiateCall(targetUserId, callType, sessionId: widget.callData['session_id']?.toString());
       }
-    });
+    } catch (e) {
+      debugPrint('Call setup failed: $e');
+      _handleCallEnded(_notConnected);
+    }
   }
 
   @override
   void dispose() {
     _socketService.off('call_ended', _onCallEndedEvent);
     _socketService.off('call_error', _onCallErrorEvent);
-    _socketService.off('call_answered', _onCallAnsweredEvent);
     _callService.clearCallScreenActive();
     CallService.setScreenMode(); // screen may sleep again
     NotificationService.onNativeHangUp = null;
-    NotificationService().endCallKit(); // close the native (iPhone) call if it was kept open
-    // Screen gone any other way than End call: the per-minute billing timer must not keep charging
-    if (_billingService.isSessionActive) _billingService.stopBilling();
+    // close the native (iPhone) call if it was kept open; only this one, not a next call already ringing
+    NotificationService().endCallKit(sessionId: _sessionId);
+    // Screen gone any other way than End call: the per-minute billing timer must not keep charging,
+    // and a start still in flight must not begin later (stopBilling cancels it)
+    _billingService.stopBilling();
+    if (_billingService.onLowBalance == _showLowBalanceWarning) _billingService.onLowBalance = null;
+    if (_billingService.onInsufficientBalance == _handleInsufficientBalance) _billingService.onInsufficientBalance = null;
     _callTimer?.cancel();
     _connectWatchdog?.cancel();
     _callStateSub?.cancel();
     _webrtcService.removeListener(_onWebRTCStateChanged);
     _billingService.removeListener(_onBillingStateChanged);
-    _networkDiagnostics.removeListener(_onNetworkMetricsChanged);
-    _networkDiagnostics.stopMonitoring();
 
-    try {
-      _webrtcService.endCall();
-    } catch (e) {
-      debugPrint('⚠️ Error cleaning up WebRTC: $e');
-    }
-
+    _webrtcService.endCall();
     super.dispose();
   }
 
@@ -332,14 +247,14 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     );
   }
 
-  String get _timeText => _isConnecting ? 'Calling…' : _formatCallDuration(_callDuration);
+  String get _timeText => _isConnecting ? 'Calling…' : formatDuration(_callDuration);
 
-  Widget _costBadge({bool dark = false}) => Container(
+  Widget _costBadge() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(color: dark ? B.ink : B.yellow100, borderRadius: BorderRadius.circular(99)),
+        decoration: BoxDecoration(color: B.yellow100, borderRadius: BorderRadius.circular(99)),
         child: Text(
           _billingService.getFormattedTotalBilled(),
-          style: TextStyle(color: dark ? Colors.white : B.warnInk, fontSize: 12, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()]),
+          style: const TextStyle(color: B.warnInk, fontSize: 12, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
         ),
       );
 
@@ -431,9 +346,9 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
             objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
             placeholderBuilder: (context) => const DecoratedBox(
               decoration: BoxDecoration(
-                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF6B4A36), Color(0xFF2B1B12)], stops: [0, 0.7]),
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [B.nightRed, B.night], stops: [0, 0.7]),
               ),
-              child: Center(child: Icon(Icons.videocam_off, size: 64, color: Colors.white54)),
+              child: Center(child: Icon(Icons.videocam_off, size: 64, color: B.faint)),
             ),
           ),
         ),
@@ -563,9 +478,9 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       ),
       _buildControlButton(
         onPressed: _toggleSpeaker,
-        icon: _isSpeakerOn ? Icons.volume_up : Icons.volume_down_outlined,
-        label: _isSpeakerOn ? 'Speaker on' : 'Speaker off',
-        isActive: _isSpeakerOn,
+        icon: _webrtcService.isSpeakerOn ? Icons.volume_up : Icons.volume_down_outlined,
+        label: _webrtcService.isSpeakerOn ? 'Speaker on' : 'Speaker off',
+        isActive: _webrtcService.isSpeakerOn,
       ),
       if (isVideoCall)
         _buildControlButton(
@@ -635,12 +550,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     _webrtcService.toggleMute();
   }
 
-  void _toggleSpeaker() {
-    setState(() {
-      _isSpeakerOn = !_isSpeakerOn;
-    });
-    _webrtcService.toggleSpeaker();
-  }
+  void _toggleSpeaker() => _webrtcService.toggleSpeaker(); // the button reads the service's state
 
   void _toggleCamera() {
     _webrtcService.toggleCamera();
@@ -652,104 +562,53 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     // Each step gets a time limit: one hung step (dead socket, CallKit busy with another call) used to
     // leave the screen open with the button already "used", so the call could not be ended at all
     Future<void> step(Future<void> Function() f) =>
-        f().timeout(const Duration(seconds: 3)).catchError((Object e) => debugPrint('❌ End call step: $e'));
-    await step(() => NotificationService().endCallKit());
+        f().timeout(const Duration(seconds: 3)).catchError((Object e) => debugPrint('End call step: $e'));
+    await step(() => NotificationService().endCallKit(sessionId: _sessionId));
     await step(() => _billingService.stopBilling());
     await step(() => _webrtcService.endCall());
-    _handleCallEnded(_isConnected ? 'Call ended' : 'Call could not connect');
+    _handleCallEnded(_callTimer != null ? 'Call ended' : _notConnected);
   }
 
   void _handleCallEnded(String reason) async {
     if (!mounted || _isCallEndedHandled) return;
     _isCallEndedHandled = true;
 
-    debugPrint('📴 Handling call ended: $reason');
-
     final billingWasActive = _billingService.isSessionActive;
     final formattedBilled = _billingService.getFormattedTotalBilled();
-    final callDuration = _formatCallDuration(_callDuration);
+    final callDuration = formatDuration(_callDuration);
 
     try {
       await _billingService.stopBilling();
     } catch (e) {
-      debugPrint('❌ Error stopping billing: $e');
+      debugPrint('Error stopping billing: $e');
     }
 
     _callTimer?.cancel();
     _callTimer = null;
-
-    final currentUser = _authService.currentUser;
-    final isAstrologer = currentUser != null && currentUser.isAstrologer;
-    final hasAstrologerData = widget.callData['astrologer'] != null;
-
-    final shouldShowDialog =
-        billingWasActive || (isAstrologer && _callDuration.inSeconds > 0);
-    final shouldNavigateToAstrologerDetails =
-        !isAstrologer && hasAstrologerData;
-
-    if (shouldShowDialog) {
-      if (isAstrologer) {
-        _navigateAstrologerToHistory(formattedBilled, callDuration, reason);
-      } else {
-        _navigateCustomerToAstrologerDetails(
-            formattedBilled, callDuration, reason);
-      }
-    } else if (shouldNavigateToAstrologerDetails) {
-      _navigateToAstrologerDetailsImmediate();
-    } else {
-      _simpleNavigateBack(reason);
-    }
-  }
-
-  void _simpleNavigateBack(String reason) {
     if (!mounted) return;
 
-    final currentUser = _authService.currentUser;
-    final isAstrologer = currentUser != null && currentUser.isAstrologer;
-
-    if (!isAstrologer && widget.callData['astrologer'] != null) {
-      _navigateToAstrologerDetailsImmediate();
+    final isAstrologer = _authService.currentUser?.isAstrologer ?? false;
+    // Toast first: the messenger is app-wide, and this screen's context is gone after navigating
+    if (isAstrologer && _callDuration.inSeconds > 0) {
+      showAmToast(context, 'Call ended ($callDuration). Earnings are in your wallet.', tone: AmTone.success, duration: const Duration(seconds: 4));
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const HistoryScreen()),
+        (route) => route.isFirst,
+      );
       return;
     }
-
-    showAmToast(context, reason, duration: const Duration(seconds: 2));
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).maybePop();
-      }
-    });
-  }
-
-  void _navigateAstrologerToHistory(
-      String formattedBilled, String callDuration, String reason) {
-    if (!mounted) return;
-
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (context) => const HistoryScreen()),
-      (route) => route.isFirst,
-    );
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      showAmToast(context, 'Call ended ($callDuration). Earnings are in your wallet.', tone: AmTone.success, duration: const Duration(seconds: 4));
-    });
-  }
-
-  void _navigateCustomerToAstrologerDetails(
-      String formattedBilled, String callDuration, String reason) {
-    if (!mounted) return;
-
-    _navigateToAstrologerDetailsImmediate();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (billingWasActive) {
       showAmToast(context, 'Call ended. Charged $formattedBilled ($callDuration)', duration: const Duration(seconds: 4));
-    });
+    } else if (isAstrologer || widget.callData['astrologer'] == null) {
+      showAmToast(context, reason, duration: const Duration(seconds: 2));
+    }
+    // The call was started from the astrologer's page: going back returns to it
+    _closeThisScreen();
   }
 
   Future<void> _startBilling() async {
-    // Only the customer is billed (same as chat); the expert's phone tried every second and failed
-    if (_isBillingStarting || _billingService.isSessionActive || (_authService.currentUser?.isAstrologer ?? false)) return;
-    _isBillingStarting = true;
+    // Only the customer is billed (same as chat)
+    if (_authService.currentUser?.isAstrologer ?? false) return;
 
     try {
       var astrologerData = widget.callData['astrologer'];
@@ -764,41 +623,21 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
         }
       }
 
-      if (astrologerData == null) {
-        debugPrint('❌ No astrologer data found for billing');
-        _handleCallEnded('Could not start the call. Please try again.');
-        return;
-      }
+      final sessionId = _sessionId;
+      // Never bill against a made-up session id: fail instead
+      if (astrologerData == null || sessionId == null || sessionId.isEmpty) throw Exception('No astrologer or session for billing');
 
-      final astrologer = Astrologer.fromJson(astrologerData);
-      final callTypeStr =
-          widget.callData['call_type'] ?? widget.callData['callType'];
-      final callType = callTypeStr == 'video'
-          ? call_models.CallType.video
-          : call_models.CallType.voice;
-      final sessionId = (widget.callData['session_id'] ??
-              widget.callData['sessionId'])
-          ?.toString() ??
-          'unknown';
-
-      final currentUser = _authService.currentUser;
-      final userId = currentUser?.id;
-
-      final success = await _billingService.startCallBilling(
+      final callTypeStr = widget.callData['call_type'] ?? widget.callData['callType'];
+      // Too low a balance reports itself through onInsufficientBalance; a cancelled start (call ended) is fine
+      await _billingService.startCallBilling(
         sessionId: sessionId,
-        astrologer: astrologer,
-        callType: callType,
-        userId: userId,
+        astrologer: Astrologer.fromJson(astrologerData),
+        callType: callTypeStr == 'video' ? call_models.CallType.video : call_models.CallType.voice,
+        userId: _authService.currentUser?.id,
       );
-
-      if (!success) {
-        _handleInsufficientBalance();
-      }
     } catch (e) {
-      debugPrint('❌ Failed to start billing: $e');
+      debugPrint('Failed to start billing: $e');
       _handleCallEnded('Could not start the call. Please try again.'); // never continue unbilled
-    } finally {
-      _isBillingStarting = false;
     }
   }
 
@@ -809,7 +648,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       final astrologer = await userApiService.getAstrologerById(astrologerId);
       return astrologer.toJson();
     } catch (e) {
-      debugPrint('❌ Failed to fetch astrologer data: $e');
+      debugPrint('Failed to fetch astrologer data: $e');
     }
     return null;
   }
@@ -829,7 +668,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   }
 
   void _handleInsufficientBalance() {
-    if (mounted) {
+    if (mounted && !_isCallEndedHandled) {
       showAmToast(context, 'Balance too low. The call will end shortly.', tone: AmTone.danger, duration: const Duration(seconds: 3));
 
       Future.delayed(const Duration(seconds: 3), () {
@@ -838,41 +677,15 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     }
   }
 
-  String _formatCallDuration(Duration duration) {
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-    final hours = twoDigits(duration.inHours);
-    final minutes = twoDigits(duration.inMinutes.remainder(60));
-    final seconds = twoDigits(duration.inSeconds.remainder(60));
-
-    if (duration.inHours > 0) {
-      return '$hours:$minutes:$seconds';
-    } else {
-      return '$minutes:$seconds';
-    }
+  /// Close this screen even when the wallet or a dialog is open on top of it (a plain pop closed
+  /// that instead). pop(), not maybePop(): this screen's PopScope blocks maybePop.
+  void _closeThisScreen() {
+    final nav = Navigator.of(context);
+    final me = ModalRoute.of(context);
+    nav.popUntil((r) => r == me || r.isFirst);
+    if (me != null && me.isCurrent && nav.canPop()) nav.pop();
   }
 
-  void _navigateToAstrologerDetailsImmediate() {
-    if (!mounted) return;
-
-    try {
-      final astrologerData = widget.callData['astrologer'];
-      if (astrologerData == null) {
-        Navigator.of(context).pop();
-        return;
-      }
-
-      final astrologer = Astrologer.fromJson(astrologerData);
-
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (context) => AstrologerDetailsScreen(astrologer: astrologer),
-        ),
-      );
-    } catch (e) {
-      debugPrint('❌ Failed navigation: $e');
-      Navigator.of(context).pop();
-    }
-  }
 }
 
 
@@ -882,19 +695,19 @@ class _CallGradient extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Stack(children: [
-      Positioned.fill(child: ColoredBox(color: B.night)),
+    return Stack(children: [
+      const Positioned.fill(child: ColoredBox(color: B.night)),
       Positioned.fill(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: RadialGradient(center: Alignment(0, -1), radius: 1.1, colors: [B.nightRed, Color(0x004A0A06)], stops: [0, 0.6]),
+            gradient: RadialGradient(center: const Alignment(0, -1), radius: 1.1, colors: [B.nightRed, B.nightRed.withAlpha(0)], stops: const [0, 0.6]),
           ),
         ),
       ),
       Positioned.fill(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: RadialGradient(center: Alignment(0, 1), radius: 0.9, colors: [Color(0xFF2A0A05), Color(0x002A0A05)], stops: [0, 0.7]),
+            gradient: RadialGradient(center: const Alignment(0, 1), radius: 0.9, colors: [B.nightRed.withAlpha(140), B.nightRed.withAlpha(0)], stops: const [0, 0.7]),
           ),
         ),
       ),

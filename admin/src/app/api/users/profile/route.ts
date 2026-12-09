@@ -308,11 +308,12 @@ export async function PUT(request: NextRequest) {
     }
     
     // Handle field mapping between mobile app and database
-    if (updateData.time_of_birth) {
+    // !== undefined: an empty string clears the field
+    if (updateData.time_of_birth !== undefined) {
       updateData.birth_time = updateData.time_of_birth;
       delete updateData.time_of_birth;
     }
-    if (updateData.place_of_birth) {
+    if (updateData.place_of_birth !== undefined) {
       updateData.birth_place = updateData.place_of_birth;
       delete updateData.place_of_birth;
     }
@@ -353,6 +354,16 @@ export async function PUT(request: NextRequest) {
 
     if (existingUser.user_type !== 'merch') { delete updateData.business_name; delete updateData.gst_number; }
     else if (typeof updateData.gst_number === 'string') updateData.gst_number = updateData.gst_number.trim().toUpperCase();
+
+    // Approved sellers: name, email and phone are fixed like an approved expert's (phone changes go through change-phone).
+    if (existingUser.user_type === 'merch' && existingUser.verification_status === 'verified') {
+      const blocked = ['full_name', 'phone_number'].filter(k => k in updateData && String(updateData[k] ?? '') !== String(existingUser[k] ?? ''));
+      if (requestedEmail && requestedEmail !== String(existingUser.email_address || '').toLowerCase()) blocked.push('email_address');
+      if (blocked.length) {
+        return NextResponse.json({ success: false, error: 'PROFILE_LOCKED', fields: blocked,
+          message: 'Your seller account is approved. To change these details, please contact support@astromate.online.' }, { status: 403 });
+      }
+    }
 
     // Experts: editable until submitted; read-only while under review; editable again if rejected;
     // after approval only a few public fields (anything else goes through support).
@@ -465,6 +476,20 @@ export async function PUT(request: NextRequest) {
           error: 'INVALID_PHONE',
           message: 'Please provide a valid phone number'
         }, { status: 400 });
+      }
+      // Phone login matches on this field, so a number already on another account must not be claimable
+      const digits = cleanPhone.replace(/\D/g, '');
+      const local10 = digits.slice(-10);
+      const taken = await usersCollection.findOne({
+        user_id: { $ne: user.userId as string },
+        phone_number: { $in: [cleanPhone, digits, local10, `+91${local10}`, `91${local10}`] },
+      });
+      if (taken) {
+        return NextResponse.json({
+          success: false,
+          error: 'PHONE_IN_USE',
+          message: 'This phone number is already used by another account',
+        }, { status: 409 });
       }
       updateData.phone_number = cleanPhone;
     }
