@@ -4,6 +4,7 @@ import DatabaseService from '../../../../../lib/database';
 import { emailService } from '../../../../../lib/email-service';
 import '../../../../../lib/security';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
+import { orderStatusAlert } from '@/lib/orders';
 
 // POST - Bulk update order status (admin only)
 async function handlePOST(request: AuthenticatedNextRequest) {
@@ -69,6 +70,7 @@ async function handlePOST(request: AuthenticatedNextRequest) {
       
       // Send individual customer notifications
       const emailPromises = ordersToUpdate.map(async (order) => {
+        if (order.status !== status) orderStatusAlert(order, status);
         try {
           // Get user information
           // orders store the custom user_id ("user_..."), not the Mongo _id

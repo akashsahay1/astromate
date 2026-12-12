@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from './database';
 import { SecurityMiddleware } from './security';
 import { BOOKING_STATUSES, expertUpdateBooking, type BookingStatus, type ExpertAction } from './bookings';
+import { bookingAlert } from './booking-alerts';
 
 // Route handlers for the people bookings are assigned to: pandits (puja / mantra jaap, /api/pandit/*)
 // and astrologers (consultation plans, /api/astrologer/*). Same endpoints, role-checked caller.
@@ -47,6 +48,9 @@ export const updateAssignedBooking = (role: ExpertRole) => async (request: NextR
   const body = await request.json().catch(() => ({}));
   const r = await expertUpdateBooking((await params).id, me, String(body?.action) as ExpertAction, typeof body?.reason === 'string' ? body.reason : undefined, role);
   if (!r.ok) return fail(r.status, 'INVALID_ACTION', r.message);
+  const action = String(body?.action);
+  if (action === 'accept' || action === 'complete') bookingAlert(action === 'accept' ? 'confirmed' : 'completed', r.booking);
+  if (action === 'decline') bookingAlert('declined', r.booking, { reason: String(body?.reason || ''), by: String(me.full_name || role) });
   const { _id, status_history, ...pub } = r.booking; // eslint-disable-line @typescript-eslint/no-unused-vars
   return NextResponse.json({ success: true, data: pub });
 };

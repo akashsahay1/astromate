@@ -4,6 +4,8 @@ import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody
 import DatabaseService from '@/lib/database';
 import { pickFields } from '@/lib/products';
 import { emailService } from '@/lib/email-service';
+import { alertUser } from '@/lib/alerts';
+import { NotificationType } from '@/lib/notifications';
 
 // Helper function to convert relative image URLs to full URLs
 function getFullImageUrl(imageUrl: string | null | undefined, request: NextRequest): string | null {
@@ -279,6 +281,9 @@ async function handlePATCH(
 
   // Tell the seller (platform products have none)
   if (product.seller_id) {
+    alertUser(String(product.seller_id), status === 'approved' ? 'Product approved' : 'Product not approved',
+      status === 'approved' ? `${product.name} is now live in the Astromate shop.` : `${product.name} needs changes.${reason ? ` Reason: ${reason}.` : ''} Edit it in the app to resubmit.`,
+      { product_id: String(product.product_id || product._id), status }, NotificationType.PRODUCT_REVIEWED);
     const seller = await (await DatabaseService.getCollection('users')).findOne({ user_id: product.seller_id }, { projection: { full_name: 1, business_name: 1, email_address: 1 } });
     if (seller?.email_address) {
       emailService.sendProductReviewNotification({ name: seller.business_name || seller.full_name, email: seller.email_address }, { name: product.name }, status, reason)

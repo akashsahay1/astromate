@@ -117,6 +117,14 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     const al = await call('GET', '/astrologer/bookings', tS);
     ok('astrologer sees the plan booking', al.s === 200 && JSON.stringify(al.j).includes(PB), al);
     ok('astrologer accepts', (await call('PATCH', `/astrologer/bookings/${PB}`, tS, { action: 'accept' })).s === 200);
+    // booking alerts land in each person's in-app Notifications list (push goes out alongside)
+    await new Promise(r => setTimeout(r, 2000));
+    const alerts = async (uid, bid) => (await db.collection('notifications').find({ user_id: uid, type: 'booking_update', 'data.booking_id': bid }).toArray()).map(n => n.title);
+    const cB = await alerts(CUST, B), pB = await alerts(PAN, B), cPB = await alerts(CUST, PB), sPB = await alerts(AST, PB);
+    ok('customer alerted: puja booked, assigned, confirmed, completed', ['booking received', 'assigned', 'confirmed', 'completed'].every(w => cB.some(t => t.toLowerCase().includes(w))), cB);
+    ok('pandit alerted about the new puja booking', pB.some(t => /new puja booking/i.test(t)), pB);
+    ok('astrologer alerted about the plan booking', sPB.some(t => /new consultation booking/i.test(t)), sPB);
+    ok('customer alerted the plan was confirmed', cPB.some(t => /confirmed/i.test(t)), cPB);
 
     // ---------- Seller: product approval → customer buys → seller fulfils ----------
     const cat = (await products.findOne({ is_active: true, category: { $exists: true } }))?.category || 'Jewelry';
@@ -139,7 +147,7 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     const dbOrder = await orders.findOne({ order_number: order?.order_number });
     ok('order item tagged with seller', dbOrder?.items?.[0]?.seller_id === MER, dbOrder?.items?.[0]);
     await new Promise(r => setTimeout(r, 1500));
-    const note = await db.collection('notifications').findOne({ $or: [{ user_id: MER }, { userId: MER }] });
+    const note = await db.collection('notifications').findOne({ $or: [{ user_id: MER }, { userId: MER }], type: 'seller_new_order' });
     ok('seller got a new-order notification', !!note, note);
     const so = await call('GET', '/seller/orders', tM);
     ok('seller sees the order', so.s === 200 && JSON.stringify(so.j).includes(order?.order_number), so);
@@ -149,6 +157,10 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     ok('seller ships with tracking', (await call('PATCH', `/seller/orders/${oid}`, tM, { status: 'shipped', tracking_number: 'TRK123', courier: 'India Post' })).s === 200);
     ok('seller marks delivered', (await call('PATCH', `/seller/orders/${oid}`, tM, { status: 'delivered' })).s === 200);
     ok('order delivered for the customer', (await orders.findOne({ _id: dbOrder._id })).status === 'delivered');
+    await new Promise(r => setTimeout(r, 2000));
+    const oT = (await db.collection('notifications').find({ user_id: CUST, type: 'order_update' }).toArray()).map(n => n.title);
+    ok('customer alerted: order confirmed, shipped, delivered', ['confirmed', 'shipped', 'delivered'].every(w => oT.some(t => t.includes(w))), oT);
+    ok('seller alerted the product was approved', !!(await db.collection('notifications').findOne({ user_id: MER, type: 'product_reviewed' })));
     const sum = await call('GET', '/seller/summary', tM);
     ok('seller summary shows the delivered sale', sum.s === 200 && Number(sum.j.data.revenue.delivered_total) === 998, sum);
     ok('other roles cannot use seller API', (await call('GET', '/seller/orders', tC)).s === 403);

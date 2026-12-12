@@ -4,6 +4,7 @@ import { customer, fail } from './auth';
 import { emailService } from '@/lib/email-service';
 import { bookingConfirmedEmail, adminNewBookingEmail } from '@/lib/email-templates';
 import { assigneeType, BOOKING_TYPES, createBooking, createPaidBooking, SERVICE_COLLECTION, type BookingType, type NewBooking } from '@/lib/bookings';
+import { bookingAlert } from '@/lib/booking-alerts';
 
 // App (customer) bookings: POST books a puja / mantra jaap / consultation plan (Mool Yojana), GET lists the caller's own bookings.
 // POST { pay_now: true } debits the wallet and creates the booking already paid (nothing is created when short).
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
     emailService.send(user.email_address as string | undefined, bookingConfirmedEmail(String(user.full_name || 'there'), mailB)),
     emailService.toAdmins(adminNewBookingEmail(mailB)),
   ]).catch(e => console.error('booking emails failed:', e));
+  bookingAlert('created', booking);
   const { _id, status_history, ...pub } = booking; // eslint-disable-line @typescript-eslint/no-unused-vars
   const who = assigneeType(type) === 'astrologer' ? 'an astrologer' : 'a pandit';
   return NextResponse.json({ success: true, data: pub, message: booking.payment_status === 'paid' ? `Booking confirmed and paid — we will assign ${who} shortly.` : `Booking received — we will assign ${who} shortly.` }, { status: 201 });

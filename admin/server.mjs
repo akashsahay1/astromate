@@ -235,6 +235,34 @@ app.prepare().then(() => {
   };
   setInterval(() => refreshStatuses().catch((e) => console.error('❌ [STATUS] refresh error:', e)), 2000);
 
+  // Booking reminders: ~1 hour before a confirmed puja / mantra jaap / consultation, the customer and
+  // the assigned pandit or astrologer get an app alert (also saved to their in-app Notifications list).
+  // reminder_sent_at is claimed first so two sweeps (or a restart) never send it twice.
+  const LABEL = { puja: 'Puja', mantra: 'Mantra jaap', consultation: 'Consultation' };
+  const remindBookings = async () => {
+    const db = await getDb();
+    const now = new Date();
+    const due = await db.collection('bookings').find({
+      status: 'confirmed', reminder_sent_at: { $exists: false }, scheduled_at: { $gt: now, $lte: new Date(now.getTime() + 60 * 60 * 1000) },
+    }).limit(100).toArray();
+    for (const b of due) {
+      const claimed = await db.collection('bookings').updateOne({ _id: b._id, reminder_sent_at: { $exists: false } }, { $set: { reminder_sent_at: now } });
+      if (!claimed.modifiedCount) continue;
+      const at = new Date(b.scheduled_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+      const kind = LABEL[b.booking_type] || 'Booking';
+      const sendTo = async (userId, forWho, body) => {
+        if (!userId) return;
+        const title = `${kind} starts at ${at}`;
+        const data = { type: 'booking_update', booking_id: b.booking_id, booking_type: b.booking_type, for: forWho };
+        await db.collection('notifications').insertOne({ user_id: userId, type: 'booking_update', title, body, data, is_read: false, created_at: now, updated_at: now });
+        await push(userId, title, body, data);
+      };
+      await sendTo(b.customer_id, 'customer', `Reminder: your ${b.service_name || kind.toLowerCase()} starts at ${at}.`);
+      await sendTo(b.assigned_to, 'expert', `Reminder: ${b.service_name || kind.toLowerCase()} for ${b.customer_name || 'your customer'} starts at ${at}.`);
+    }
+  };
+  setInterval(() => remindBookings().catch((e) => console.error('❌ [REMINDER] error:', e)), 5 * 60 * 1000);
+
   // End a call that is still ringing: stored as missed, the receiver's phone stops ringing, the caller is told
   const stopRinging = async (session, callerId) => {
     const r = await (await getDb()).collection('sessions').updateOne({ _id: session._id, status: 'ringing' },

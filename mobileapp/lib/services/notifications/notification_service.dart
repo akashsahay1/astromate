@@ -17,6 +17,7 @@ import '../local/local_storage_service.dart';
 import '../service_locator.dart';
 import '../auth/auth_service.dart';
 import '../call/call_service.dart' show callUuid;
+import 'notification_router.dart';
 
 /// Service for handling both Firebase push notifications and local notifications
 class NotificationService {
@@ -215,8 +216,8 @@ class NotificationService {
       settings: initSettings,
       onDidReceiveNotificationResponse: (NotificationResponse response) async {
         if (response.payload != null && response.payload!.isNotEmpty) {
-          final data = jsonDecode(response.payload!);
-          _onNotificationTapped?.call(data);
+          final data = Map<String, dynamic>.from(jsonDecode(response.payload!) as Map);
+          if (!openFromNotification(data)) _onNotificationTapped?.call(data);
         }
       },
     );
@@ -293,7 +294,7 @@ class NotificationService {
     // isBackground = the user TAPPED a notification the OS already showed: open the right place,
     // don't show it a second time. (Incoming call/chat keep their own handling below.)
     if (isBackground && notificationType != 'incoming_call' && notificationType != 'incoming_chat') {
-      _onNotificationTapped?.call(data);
+      if (!openFromNotification(data)) _onNotificationTapped?.call(data);
       return;
     }
 
@@ -310,6 +311,12 @@ class NotificationService {
         _localNotifications.cancel(id: 1);
       case 'call_missed':
         _handleMissedCallNotification(data);
+      default:
+        // Bookings, orders, products, wallet, payouts…: Android only shows these when the app is in
+        // the background, so show them ourselves while it is open (iPhone shows them already, see
+        // setForegroundNotificationPresentationOptions).
+        final n = message.notification;
+        if (Platform.isAndroid && n?.title != null) showGeneralNotification(title: n!.title!, body: n.body ?? '', payload: data);
     }
   }
 
@@ -473,7 +480,7 @@ class NotificationService {
     final payloadString = payload != null ? jsonEncode(payload) : null;
 
     await _localNotifications.show(
-      id: 3, // Unique ID for general notifications
+      id: 1000 + DateTime.now().millisecondsSinceEpoch % 100000, // own id: one alert doesn't replace another
       title: title,
       body: body,
       notificationDetails: notificationDetails,

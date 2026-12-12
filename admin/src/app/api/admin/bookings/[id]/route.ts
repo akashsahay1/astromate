@@ -5,6 +5,7 @@ import { emailService } from '@/lib/email-service';
 import { bookingAssignedCustomerEmail, bookingAssignedExpertEmail } from '@/lib/email-templates';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import { assigneeType, CAN_ASSIGN, CAN_CANCEL, NEXT_STATUS, refundBooking, type BookingStatus, type StatusEvent } from '@/lib/bookings';
+import { bookingAlert } from '@/lib/booking-alerts';
 
 type Ctx = { params: Promise<{ id: string }> };
 const fail = (status: number, message: string) => NextResponse.json({ success: false, message }, { status });
@@ -90,10 +91,15 @@ async function handlePATCH(req: AuthenticatedNextRequest, ctx: Ctx) {
     { returnDocument: 'after' },
   );
   if (!updated) return fail(409, 'The booking changed meanwhile — reload and try again');
-  if (body.action === 'assign') emailAssigned(updated).catch(e => console.error('booking assigned emails failed:', e));
-  if (body.action === 'cancel' && updated.payment_status === 'paid') {
-    await refundBooking(updated._id); // wallet-paid booking → money back to the customer
-    return NextResponse.json({ success: true, data: { ...updated, payment_status: 'refunded' } });
+  if (body.action === 'assign') {
+    emailAssigned(updated).catch(e => console.error('booking assigned emails failed:', e));
+    bookingAlert('assigned', updated as never, { previousExpert: booking.assigned_to });
+  }
+  if (body.action === 'status' && (updated.status === 'confirmed' || updated.status === 'completed')) bookingAlert(updated.status, updated as never);
+  if (body.action === 'cancel') {
+    const refunded = updated.payment_status === 'paid' ? await refundBooking(updated._id) : 0; // wallet-paid → money back
+    bookingAlert('cancelled_by_admin', updated as never, { reason: String(updated.cancel_reason || ''), refunded });
+    if (refunded) return NextResponse.json({ success: true, data: { ...updated, payment_status: 'refunded' } });
   }
   return NextResponse.json({ success: true, data: updated });
 }

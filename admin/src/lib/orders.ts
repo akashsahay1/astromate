@@ -3,6 +3,8 @@ import DatabaseService from '@/lib/database';
 import NotificationService from '@/lib/notifications';
 import { emailService } from '@/lib/email-service';
 import { orderConfirmedEmail, adminNewOrderEmail } from '@/lib/email-templates';
+import { alertTeam, alertUser, inr } from './alerts';
+import { NotificationType } from './notifications';
 
 /**
  * Mark a shop order paid exactly once, then take the stock and clear the cart.
@@ -25,6 +27,7 @@ export async function markOrderPaid(order: WithId<Document>, paymentId: string):
   // sellers hear about their items right away (not awaited: never delays or fails the payment)
   NotificationService.sendSellerNewOrderNotifications(order as Parameters<typeof NotificationService.sendSellerNewOrderNotifications>[0]).catch(e => console.error('seller notify', e));
   emailOrderPaid(order).catch(e => console.error('order paid emails failed:', e));
+  orderStatusAlert(order, 'confirmed');
   return true;
 }
 
@@ -75,5 +78,26 @@ export async function cancelOrderByCustomer(order: WithId<Document>, reason?: st
       });
     }
   }
+  const pendingRefund = order.payment_status === 'paid' && order.payment_method !== 'wallet';
+  alertTeam(`Order ${order.order_number} cancelled by the customer`,
+    `The customer cancelled order ${order.order_number} (${inr(order.total_amount)}).${reason ? ` Reason: ${reason}.` : ''}${pendingRefund ? ' It was paid online: refund it from the order page.' : refundedToWallet ? ` ${inr(refundedToWallet)} went back to their wallet.` : ''}`,
+    { label: 'Open orders', path: '/orders' });
+  for (const sellerId of new Set((order.items || []).map((i: Document) => i.seller_id).filter(Boolean))) {
+    alertUser(String(sellerId), 'Order cancelled', `Order ${order.order_number} was cancelled by the customer. Don't ship it.`,
+      { order_id: String(order._id), order_number: String(order.order_number || '') }, NotificationType.ORDER_UPDATE);
+  }
   return { ok: true, refundedToWallet };
+}
+
+const ORDER_TEXT: Record<string, string> = {
+  confirmed: 'is confirmed', processing: 'is being prepared', packed: 'is packed', shipped: 'has been shipped',
+  out_for_delivery: 'is out for delivery', delivered: 'has been delivered', cancelled: 'was cancelled', refunded: 'has been refunded',
+};
+/** App alert to the customer when their order changes status (emails are sent separately). */
+export function orderStatusAlert(order: Document, status: string, tracking?: string): void {
+  const text = ORDER_TEXT[status];
+  if (!text) return;
+  const t = status === 'shipped' && (tracking || order.tracking_number) ? ` Tracking number: ${tracking || order.tracking_number}.` : '';
+  alertUser(String(order.user_id), `Order ${text}`, `Your order ${order.order_number} ${text}.${t}`,
+    { order_id: String(order._id), order_number: String(order.order_number || '') }, NotificationType.ORDER_UPDATE);
 }

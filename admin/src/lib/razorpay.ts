@@ -4,6 +4,8 @@ import DatabaseService from '@/lib/database';
 import { markOrderPaid } from '@/lib/orders';
 import { emailService } from '@/lib/email-service';
 import { walletRechargedEmail } from '@/lib/email-templates';
+import { alertUser, inr } from './alerts';
+import { NotificationType } from './notifications';
 
 export async function getRazorpayConfig(): Promise<{ keyId: string; keySecret: string; webhookSecret?: string } | null> {
   const settings = await (await DatabaseService.getCollection('app_settings')).findOne({ type: 'general' });
@@ -84,6 +86,7 @@ export async function settleRazorpayPayment(opts: {
       { $inc: { wallet_balance: amount }, $currentDate: { updated_at: true } },
     );
     emailWalletReceipt(claimed.user_id, amount, opts.paymentId).catch(e => console.error('wallet receipt email failed:', e));
+    alertUser(String(claimed.user_id), 'Money added to your wallet', `${inr(amount)} was added to your Astromate wallet.`, { amount: String(amount) }, NotificationType.WALLET_RECHARGED);
   } else if (claimed.purpose === 'product_purchase') {
     const order = await (await DatabaseService.getCollection('orders')).findOne({ razorpay_order_id: opts.razorpayOrderId, user_id: claimed.user_id });
     if (order) await markOrderPaid(order, opts.paymentId);

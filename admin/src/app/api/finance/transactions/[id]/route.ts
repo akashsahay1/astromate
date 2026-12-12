@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
 import { ObjectId } from 'mongodb';
 import { jwtVerify } from 'jose';
+import { alertUser, inr } from '@/lib/alerts';
+import { NotificationType } from '@/lib/notifications';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET!
@@ -155,6 +157,11 @@ export async function PATCH(
       }, { status: 404 });
     }
 
+    if (currentTransaction.transaction_type === 'withdrawal') {
+      alertUser(String(currentTransaction.user_id), status === 'completed' ? 'Payout sent' : 'Payout not processed',
+        status === 'completed' ? `${inr(currentTransaction.amount)} has been paid to your bank account.` : `Your payout of ${inr(currentTransaction.amount)} was ${status}.${admin_notes ? ` Note: ${admin_notes}` : ''} The amount is back in your balance.`,
+        { transaction_id: transactionId, status }, NotificationType.WITHDRAWAL_PROCESSED);
+    }
     return NextResponse.json({
       success: true,
       message: `Transaction ${admin_action}d successfully`,

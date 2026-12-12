@@ -4,6 +4,8 @@ import DatabaseService from '@/lib/database';
 import { getAuthUser } from '@/lib/security';
 import { expertMissing } from '@/lib/expert-profile';
 import { emailService } from '@/lib/email-service';
+import { alertUser } from '@/lib/alerts';
+import { NotificationType } from '@/lib/notifications';
 
 // Approve or reject an astrologer/pandit application. Only the decision (and a reason for rejecting) is needed —
 // the admin never has to fill in the applicant's details. Admin-only via middleware (/api/admin/*).
@@ -41,6 +43,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (person.email) {
     emailService.sendAstrologerStatusNotification(person, status, why || undefined).catch(e => console.error('applicant decision email failed:', e));
   }
+  alertUser(String(u.user_id), approved ? 'Your profile is approved' : 'Your profile needs changes',
+    approved ? 'Welcome to Astromate! You can now go online and take consultations.' : `${why || 'Please update your profile'}. Open the app to fix it and resubmit.`,
+    { status }, approved ? NotificationType.ASTROLOGER_APPROVED : NotificationType.ASTROLOGER_REJECTED);
   emailService.sendAdminAstrologerDecision(person, status, why || undefined).catch(e => console.error('admin decision email failed:', e));
   return NextResponse.json({ success: true, verification_status: status });
 }

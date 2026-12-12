@@ -3,6 +3,7 @@ import { ObjectId } from 'mongodb';
 import DatabaseService from '@/lib/database';
 import { REVIEW_FIELDS } from '@/lib/products';
 import { sellerAuth, fail, mediaUrls, sellerProduct, sellerProductInput } from '@/lib/seller';
+import { alertTeam } from '@/lib/alerts';
 
 // Seller app: GET / PUT (partial) / DELETE (hides it) one of the seller's own products. :id is product_id or _id.
 type Ctx = { params: Promise<{ id: string }> };
@@ -52,6 +53,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
   const now = new Date();
   const set = { ...updates, updated_at: now, ...(resubmit && { approval_status: 'pending', approval_note: '', approved_at: null, approved_by: null, submitted_at: now }) };
   await col.updateOne({ _id: p._id }, { $set: set });
+  if (resubmit) alertTeam('Product sent for review again', `A seller changed "${updates.name ?? p.name}". It is hidden from the shop until you approve it.`, { label: 'Review products', path: '/products' });
   return respond(request, { ...p, ...set }, resubmit ? 'Product updated and sent for review. It is hidden from the shop until approved.' : 'Product updated');
 }
 

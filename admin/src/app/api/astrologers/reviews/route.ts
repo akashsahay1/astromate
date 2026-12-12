@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
 import { getAuthUser, unauthorized } from '@/lib/security';
 import { ObjectId } from 'mongodb';
+import { alertUser } from '@/lib/alerts';
 
 // GET /api/astrologers/reviews?astrologer_id={id} - Get reviews for an astrologer
 export async function GET(request: NextRequest) {
@@ -157,6 +158,8 @@ export async function POST(request: NextRequest) {
     };
 
     const result = await reviewsCollection.insertOne(newReview);
+    alertUser(String(astrologer_id), `New ${Number(rating)}★ review`, comment ? `"${String(comment).slice(0, 120)}"` : 'A customer rated your consultation.',
+      { review_id: String(result.insertedId) });
 
     if (result.insertedId) {
       // Update astrologer's average rating

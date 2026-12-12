@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
 import { generateProductId } from '@/lib/custom-id';
 import { sellerAuth, fail, mediaUrls, sellerProduct, sellerProductInput } from '@/lib/seller';
+import { alertTeam } from '@/lib/alerts';
 
 // Seller app: GET own products (?approval=pending|approved|rejected, ?page, ?limit), POST a new one (starts pending review).
 
@@ -56,6 +57,7 @@ export async function POST(request: NextRequest) {
     updated_at: now,
   };
   const r = await col.insertOne(doc);
+  alertTeam('New product to review', `A seller submitted "${doc.name}". It stays hidden from the shop until you approve it.`, { label: 'Review products', path: '/products' });
   const urls = await mediaUrls(request, [doc.image_id, ...(Array.isArray(doc.images) ? doc.images : [])]);
   return NextResponse.json({
     success: true, message: 'Product submitted for review. It appears in the shop once an admin approves it.',

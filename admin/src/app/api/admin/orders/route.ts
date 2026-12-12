@@ -4,6 +4,7 @@ import DatabaseService from '../../../../lib/database';
 import { emailService } from '../../../../lib/email-service';
 import '../../../../lib/security';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
+import { orderStatusAlert } from '@/lib/orders';
 
 // Type definitions
 interface OrderItem {
@@ -385,6 +386,7 @@ async function handlePUT(request: AuthenticatedNextRequest) {
 
     // Send email notifications if status changed
     if (status && status !== oldStatus && currentOrder.user_id) {
+      orderStatusAlert(currentOrder, status, tracking_number);
       try {
         const usersCollection = await DatabaseService.getCollection('users');
         // Look up user by custom user_id, not MongoDB ObjectId

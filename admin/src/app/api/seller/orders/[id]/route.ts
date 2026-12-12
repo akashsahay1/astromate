@@ -4,6 +4,7 @@ import DatabaseService from '@/lib/database';
 import { emailService } from '@/lib/email-service';
 import { FULFILMENT_STATUSES, type FulfilmentStatus } from '@/lib/products';
 import { sellerAuth, fail, sellerOrder, sellerOrderQuery } from '@/lib/seller';
+import { orderStatusAlert } from '@/lib/orders';
 
 // Seller app: GET one order (their items only) / PATCH fulfilment of their items.
 type Ctx = { params: Promise<{ id: string }> };
@@ -76,6 +77,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (!r.modifiedCount) return fail(409, 'ORDER_CHANGED', 'The order was just updated by someone else. Reload and try again.');
 
   const customer = await customerOf(o);
+  if (orderSet.status) orderStatusAlert(o, String(orderSet.status), tracking);
   if (orderSet.status && customer?.email_address) {
     emailService.sendOrderStatusNotification({
       customerName: customer.full_name || 'Valued Customer', customerEmail: customer.email_address, orderNumber: o.order_number,
