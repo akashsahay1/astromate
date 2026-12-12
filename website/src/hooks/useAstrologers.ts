@@ -9,6 +9,10 @@ const hindi: Record<string, string> = {
   Punjabi: "पंजाबी", Tamil: "तमिल", Telugu: "तेलुगु", Kannada: "कन्नड़", Malayalam: "मलयालम", Odia: "ओड़िया",
 };
 
+// One bad record ("Hindi, English" text instead of a list) used to crash the whole site white
+const toList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : [];
+
 export type Astrologer = {
   id: string;
   name: string;
@@ -26,7 +30,7 @@ export type Astrologer = {
 };
 
 type ApiAstrologer = {
-  id: string; full_name: string; skills?: string[]; languages?: string[]; experience_years?: number;
+  id: string; full_name: string; skills?: string[] | string; languages?: string[] | string; experience_years?: number;
   total_consultations?: number; chat_rate: number; call_rate: number; rating?: number; is_online?: boolean; status?: string;
   profile_image?: string | null; bio?: string;
 };
@@ -44,8 +48,8 @@ export function useAstrologers() {
       return (j.data?.astrologers ?? []).map((a: ApiAstrologer) => ({
         id: a.id,
         name: a.full_name,
-        specialty: (a.skills ?? []).join(", "),
-        languages: a.languages ?? [],
+        specialty: toList(a.skills).join(", "),
+        languages: toList(a.languages),
         experienceYears: a.experience_years ?? 0,
         consultations: a.total_consultations ?? 0,
         chatPrice: a.chat_rate,

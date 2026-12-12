@@ -14,6 +14,10 @@ function getBaseUrl(request: NextRequest): string {
   return `http://${host}`;
 }
 
+// Old records can hold "Hindi, English" text instead of a list; apps and the website expect a list
+const toList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',').map(s => s.trim()).filter(Boolean) : [];
+
 export async function GET(request: NextRequest) {
   try {
     const _ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
@@ -102,9 +106,9 @@ export async function GET(request: NextRequest) {
           social_auth_profile_image: astrologer.social_auth_profile_image, // Include social image URL
           profile_image: resolvedProfileImage, // Include resolved image URL
           bio: astrologer.bio || '',
-          qualifications: astrologer.qualifications,
-          skills: astrologer.skills,
-          languages: astrologer.languages || ['Hindi', 'English'],
+          qualifications: toList(astrologer.qualifications),
+          skills: toList(astrologer.skills),
+          languages: toList(astrologer.languages).length ? toList(astrologer.languages) : ['Hindi', 'English'],
           experience_years: astrologer.experience_years ?? 0,
           // "Online" = switch on AND a phone that can ring; accounts never signed in on a phone stay offline
           is_online: canRing(astrologer),

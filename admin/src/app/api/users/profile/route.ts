@@ -336,6 +336,11 @@ export async function PUT(request: NextRequest) {
     for (const field of Object.keys(updateData)) {
       if (!editableFields.has(field)) delete updateData[field];
     }
+    // The app sends these as "Hindi, English"; stored as text they crashed the website's astrologer list
+    for (const field of ['skills', 'languages', 'qualifications']) {
+      const v = updateData[field];
+      if (typeof v === 'string') updateData[field] = v.split(',').map(s => s.trim()).filter(Boolean);
+    }
 
     // Validate required fields based on user type
     const usersCollection = await DatabaseService.getCollection('users');
