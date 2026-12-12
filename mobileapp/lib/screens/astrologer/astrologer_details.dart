@@ -101,6 +101,19 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     }
   }
 
+  /// Centred when it fits, scrolls sideways when it doesn't.
+  Widget _chipLine(List<Widget> chips) => LayoutBuilder(
+    builder: (_, c) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: c.maxWidth),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (var i = 0; i < chips.length; i++) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 6), child: chips[i]),
+        ]),
+      ),
+    ),
+  );
+
   /// Fresh profile (rating, review count, skills…) without the loading screen.
   Future<void> _refreshAstrologer() async {
     try {
@@ -240,18 +253,9 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           const SizedBox(width: 4),
           const Icon(Icons.verified_outlined, size: 18, color: B.success),
         ]),
-        if (a.skills.isNotEmpty)
-          Text(a.skills.take(3).join(', '),
-              textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.mute)),
-        const SizedBox(height: 8),
-        Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
-          LiveStatus(a, (st) => switch (st) {
-                'online' => const AmBadge('Online', tone: AmTone.success),
-                'busy' => const AmBadge('Busy', tone: AmTone.warn),
-                _ => const AmBadge('Offline', tone: AmTone.neutral),
-              }),
-          AmBadge('${a.experienceYears} yrs', tone: AmTone.dark),
-        ]),
+        // every skill, then every language, under the name: one line each, swipe sideways when they don't fit
+        if (a.skills.isNotEmpty) ...[const SizedBox(height: 6), _chipLine([for (final s in a.skills) AmBadge(s)])],
+        if (a.languages.isNotEmpty) ...[const SizedBox(height: 6), _chipLine([for (final l in a.languages) AmBadge(l, tone: AmTone.neutral)])],
         const SizedBox(height: 16),
         Row(children: [
           stat(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New', '${a.totalReviews} reviews'),
@@ -260,27 +264,6 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           const SizedBox(width: 8),
           stat('${a.experienceYears}+', 'years'),
         ]),
-        if (a.skills.isNotEmpty || a.languages.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: B.card(),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (a.skills.isNotEmpty) ...[
-                const Text('EXPERTISE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [for (final s in a.skills) AmBadge(s)]),
-              ],
-              if (a.skills.isNotEmpty && a.languages.isNotEmpty) const SizedBox(height: 14),
-              if (a.languages.isNotEmpty) ...[
-                const Text('LANGUAGES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [for (final l in a.languages) AmBadge(l, tone: AmTone.neutral)]),
-              ],
-            ]),
-          ),
-        ],
         if (a.certificates.isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(

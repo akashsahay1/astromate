@@ -2,6 +2,7 @@
 <resources>
     <!-- Astromate Brand Colors -->
     <color name="primary">#FE0000</color>
+    <color name="notification_red">#DB0007</color>
     <color name="primary_color">#FE0000</color>
     <color name="primary_light">#FF4D4D</color>
     <color name="primary_dark">#B30000</color>

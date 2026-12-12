@@ -37,7 +37,7 @@ import '../astrologer/consultations.dart';
 import '../shop/orders_list.dart';
 import '../bookings/puja_services.dart';
 import '../bookings/my_bookings.dart';
-import '../bookings/assigned_bookings.dart' show AstrologerBookingsScreen;
+import '../bookings/assigned_bookings.dart' show AstrologerBookingsScreen, BookingPrompter;
 import '../wallet/wallet.dart';
 import '../consultation/history.dart';
 import '../support/help.dart';
@@ -554,7 +554,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: B.bg,
-      body: _buildSelectedScreen(),
+      body: _currentUser?.isAstrologer == true
+          ? BookingPrompter(role: 'astrologer', child: _buildSelectedScreen())
+          : _buildSelectedScreen(),
       bottomNavigationBar: _buildBottomNavigationBar(),
     );
   }
@@ -730,6 +732,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const OrdersListScreen())),
                 ),
               AmRow(icon: Icons.history, title: 'History', subtitle: 'View your past consultations', onTap: _viewConsultationHistory),
+              AmRow(icon: Icons.help_outline, title: 'Help & support', subtitle: 'Common answers and contact', onTap: _openHelp),
             ]),
             const SizedBox(height: 18),
             AmGroup(children: [

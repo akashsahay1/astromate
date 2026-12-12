@@ -19,6 +19,7 @@ import '../service_locator.dart';
 import '../auth/auth_service.dart';
 import '../call/call_service.dart' show callUuid;
 import 'notification_router.dart';
+import '../../screens/bookings/assigned_bookings.dart' show BookingPrompter;
 
 /// Service for handling both Firebase push notifications and local notifications
 class NotificationService {
@@ -199,7 +200,7 @@ class NotificationService {
 
   /// Initialize local notifications
   Future<void> _initializeLocalNotifications() async {
-    const AndroidInitializationSettings androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const AndroidInitializationSettings androidSettings = AndroidInitializationSettings('@drawable/ic_notification');
     
     const DarwinInitializationSettings iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
@@ -218,7 +219,7 @@ class NotificationService {
       onDidReceiveNotificationResponse: (NotificationResponse response) async {
         if (response.payload != null && response.payload!.isNotEmpty) {
           final data = Map<String, dynamic>.from(jsonDecode(response.payload!) as Map);
-          if (!openFromNotification(data)) _onNotificationTapped?.call(data);
+          openTapped(data);
         }
       },
     );
@@ -273,6 +274,12 @@ class NotificationService {
   }
 
   /// Setup message handlers for different app states
+  /// One tap path for a push and for a row in the notifications list: the router opens booking / order /
+  /// wallet screens; calls and chats fall back to the home screen's handler.
+  void openTapped(Map<String, dynamic> data) {
+    if (!openFromNotification(data)) _onNotificationTapped?.call(data);
+  }
+
   /// Unread in-app notifications, shown on the bell badge.
   static final unread = ValueNotifier<int>(0);
 
@@ -293,6 +300,7 @@ class NotificationService {
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       handleMessage(message, isBackground: false);
       refreshUnread(); // server stores the notification before pushing, so the count is already right
+      if (message.data['type'] == 'booking_update' && message.data['for'] == 'expert') BookingPrompter.ping.value++;
     });
 
     // Handle messages when app is in background but not terminated
@@ -314,7 +322,7 @@ class NotificationService {
     // isBackground = the user TAPPED a notification the OS already showed: open the right place,
     // don't show it a second time. (Incoming call/chat keep their own handling below.)
     if (isBackground && notificationType != 'incoming_call' && notificationType != 'incoming_chat') {
-      if (!openFromNotification(data)) _onNotificationTapped?.call(data);
+      openTapped(data);
       return;
     }
 

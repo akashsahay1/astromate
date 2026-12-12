@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../notifications/notifications.dart' show lightNotificationBell;
@@ -365,4 +366,91 @@ class AstrologerBookingsScreen extends StatelessWidget {
     backgroundColor: B.bg,
     body: const AssignedBookingsView(role: 'astrologer'),
   );
+}
+
+/// Pops a centred dialog over the expert's app while a booking needs them: one waiting to be accepted,
+/// or one that is due and not started. Checks when the app opens or comes back, on every booking push,
+/// and every 5 minutes (the server's reminder rhythm). Stays quiet over calls, chats and other screens.
+class BookingPrompter extends StatefulWidget {
+  final String role; // 'astrologer' | 'pandit'
+  final Widget child;
+  const BookingPrompter({super.key, required this.role, required this.child});
+
+  /// Bumped by a foreground booking push so the dialog shows at once.
+  static final ping = ValueNotifier<int>(0);
+
+  @override
+  State<BookingPrompter> createState() => _BookingPrompterState();
+}
+
+class _BookingPrompterState extends State<BookingPrompter> with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    BookingPrompter.ping.addListener(_check);
+    _timer = Timer.periodic(const Duration(minutes: 5), (_) => _check());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    BookingPrompter.ping.removeListener(_check);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    if (_open || !mounted) return;
+    final List<Booking> list;
+    try {
+      list = await BookingsApi.assignedBookings(widget.role, ['assigned', 'confirmed']);
+    } catch (_) {
+      return; // offline: the next tick tries again
+    }
+    // only over the expert's own home, never over a call, chat or another open screen
+    if (_open || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    final now = DateTime.now();
+    final waiting = list.where((b) => b.status == 'assigned').firstOrNull;
+    final due = list.where((b) => b.status == 'confirmed' && b.startedAt == null && !b.scheduledAt.isAfter(now)).firstOrNull;
+    final b = waiting ?? due;
+    if (b == null) return;
+    final accept = b == waiting;
+    final when = bookingDateFormat.format(b.scheduledAt);
+    final late = now.difference(b.scheduledAt).inMinutes;
+    _open = true;
+    final ok = await showAmDialog(
+      context,
+      icon: accept ? Icons.notifications_active_outlined : Icons.schedule,
+      tone: accept ? AmTone.warn : AmTone.danger,
+      title: accept ? 'New booking waiting' : 'Have you started?',
+      message: accept
+          ? '${b.serviceName} on $when for ${b.customerName}. Please accept it, or open Bookings to decline.'
+          : '${b.serviceName} for ${b.customerName} was due at $when${late > 0 ? ' ($late min ago)' : ''}. '
+              'Tap Start when you begin.${b.customerPhone.isNotEmpty ? ' Customer: ${b.customerPhone}' : ''}',
+      primary: accept ? 'Accept' : 'Start now',
+      secondary: 'Not now',
+      dismissible: false,
+    );
+    _open = false;
+    if (ok != true || !mounted) return;
+    try {
+      await BookingsApi.assignedAction(widget.role, b.bookingId, accept ? 'accept' : 'start');
+      if (mounted) showAmToast(context, accept ? 'Booking accepted' : 'Started — the customer can see it', tone: AmTone.success);
+    } catch (e) {
+      if (mounted) showAmToast(context, e.toString().replaceFirst('Exception: ', ''), tone: AmTone.danger);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

@@ -32,6 +32,16 @@ class OrdersApiService {
     }
   }
 
+  /// One of the customer's own orders, or null if it can't be loaded.
+  Future<Order?> getOrder(String id) async {
+    try {
+      final r = await _dio.get('${ApiEndpoints.orders}/$id');
+      return r.data['success'] == true ? Order.fromJson(Map<String, dynamic>.from(r.data['order'] as Map)) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// [items] are `{product_id, quantity}`; the server prices them itself.
   Future<Map<String, dynamic>> createOrder({
     required List<Map<String, dynamic>> items,

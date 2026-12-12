@@ -179,7 +179,8 @@ class CallkitNotificationService : Service() {
         }
 
         val smallIcon =
-            applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.sym_call_incoming
+            resources.getIdentifier("ic_notification", "drawable", packageName).takeIf { it != 0 }
+                ?: android.R.drawable.sym_call_incoming // the app's white status-bar mark, not the colour launcher icon
 
         val notification =
             androidx.core.app.NotificationCompat.Builder(

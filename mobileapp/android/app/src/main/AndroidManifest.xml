@@ -39,6 +39,9 @@
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
         android:usesCleartextTraffic="true">
+        <!-- status-bar icon for pushes shown by Android while the app is closed (white mark, brand red tint) -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notification" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/notification_red" />
         
         <!-- Photo crop screen (image_cropper / uCrop) -->
         <activity

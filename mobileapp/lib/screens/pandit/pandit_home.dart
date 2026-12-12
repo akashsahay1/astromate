@@ -45,11 +45,11 @@ class _PanditHomeScreenState extends State<PanditHomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: B.bg,
-      body: _tab == 0
-          ? (_user?.isAdminVerified == true && _user?.isActive == true
-              ? const AssignedBookingsView(role: 'pandit')
-              : _ReviewState(user: _user, onRefresh: _refreshUser))
-          : _PanditProfile(user: _user, onChanged: _refreshUser),
+      body: _user?.isAdminVerified == true && _user?.isActive == true
+          ? BookingPrompter(role: 'pandit', child: _tab == 0 ? const AssignedBookingsView(role: 'pandit') : _PanditProfile(user: _user, onChanged: _refreshUser))
+          : _tab == 0
+              ? _ReviewState(user: _user, onRefresh: _refreshUser)
+              : _PanditProfile(user: _user, onChanged: _refreshUser),
       bottomNavigationBar: AstroPillNav(
         items: const [AstroNavItem('Bookings', Icons.event_note_outlined), AstroNavItem('Profile', Icons.person_outline)],
         currentIndex: _tab,

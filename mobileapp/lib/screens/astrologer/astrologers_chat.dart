@@ -6,7 +6,7 @@ import '../../widgets/home/expert_list_top.dart';
 import '../../services/api/user_api_service.dart';
 import '../../models/astrologer.dart';
 
-enum SortBy { name, rate, rating, experience }
+enum SortBy { recommended, name, rating, experience }
 
 enum FilterBy { all, online, offline }
 
@@ -45,7 +45,7 @@ class _ExpertListScreenState extends State<ExpertListScreen> {
   bool _isLoadingMore = false;
 
   // Filter and sort state
-  SortBy _currentSort = SortBy.rate;
+  SortBy _currentSort = SortBy.recommended;
   FilterBy _currentFilter = FilterBy.all;
   String _searchQuery = '';
   String? _selectedSkill;
@@ -53,7 +53,7 @@ class _ExpertListScreenState extends State<ExpertListScreen> {
   double _maxExperience = 50;
 
   // Temporary filter state for the sheet
-  SortBy _tempSort = SortBy.rate;
+  SortBy _tempSort = SortBy.recommended;
   FilterBy _tempFilter = FilterBy.all;
   double _tempMinExperience = 0;
   double _tempMaxExperience = 50;
@@ -67,7 +67,7 @@ class _ExpertListScreenState extends State<ExpertListScreen> {
   List<String> _availableSkills = [];
 
   String get _label => widget.chat ? 'Chat' : 'Call';
-  double _rate(Astrologer a) => widget.chat ? a.chatRate : a.callRate;
+  double _rate(Astrologer a) => widget.chat ? a.chatRate : a.callRate; // shown on the card, never used to sort
 
   bool get _filtering =>
       _searchQuery.isNotEmpty || _selectedSkill != null || _currentFilter != FilterBy.all || _minExperience > 0 || _maxExperience < 50;
@@ -162,16 +162,21 @@ class _ExpertListScreenState extends State<ExpertListScreen> {
       return a.experienceYears >= _minExperience && a.experienceYears <= _maxExperience;
     }).toList();
 
-    switch (_currentSort) {
-      case SortBy.name:
-        filtered.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
-      case SortBy.rate:
-        filtered.sort((a, b) => _rate(a).compareTo(_rate(b)));
-      case SortBy.rating:
-        filtered.sort((a, b) => b.rating.compareTo(a.rating));
-      case SortBy.experience:
-        filtered.sort((a, b) => b.experienceYears.compareTo(a.experienceYears));
-    }
+    // Online experts always first; then the chosen order. Recommended keeps the server's order
+    // (featured, then newest), using the original position so equal items never shuffle. Never by price.
+    final pos = {for (var i = 0; i < filtered.length; i++) filtered[i]: i};
+    int by(Astrologer a, Astrologer b) => switch (_currentSort) {
+          SortBy.recommended => 0,
+          SortBy.name => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+          SortBy.rating => b.rating.compareTo(a.rating),
+          SortBy.experience => b.experienceYears.compareTo(a.experienceYears),
+        };
+    filtered.sort((a, b) {
+      final online = (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0);
+      if (online != 0) return online;
+      final c = by(a, b);
+      return c != 0 ? c : pos[a]!.compareTo(pos[b]!);
+    });
 
     setState(() => _filteredAstrologers = filtered);
     // ponytail: search and filters run on the app, so while one is on, fetch every page (the server
@@ -274,8 +279,8 @@ class _ExpertListScreenState extends State<ExpertListScreen> {
           children: [
             const Text('Sort By', style: heading),
             const SizedBox(height: 8),
+            _buildSortOption('Recommended', SortBy.recommended, setDialogState),
             _buildSortOption('Name (A-Z)', SortBy.name, setDialogState),
-            _buildSortOption('$_label Rate (Low to High)', SortBy.rate, setDialogState),
             _buildSortOption('Rating (High to Low)', SortBy.rating, setDialogState),
             _buildSortOption('Experience (High to Low)', SortBy.experience, setDialogState),
             const SizedBox(height: 16),
@@ -318,7 +323,7 @@ class _ExpertListScreenState extends State<ExpertListScreen> {
               'Clear all',
               kind: AmButtonKind.text,
               onPressed: () {
-                _currentSort = SortBy.rate;
+                _currentSort = SortBy.recommended;
                 _currentFilter = FilterBy.all;
                 _selectedSkill = null;
                 _minExperience = 0;

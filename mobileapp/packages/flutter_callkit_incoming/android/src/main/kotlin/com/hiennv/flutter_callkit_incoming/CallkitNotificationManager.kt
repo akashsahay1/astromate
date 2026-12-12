@@ -215,7 +215,8 @@ class CallkitNotificationManager(
         notificationBuilder?.setContentIntent(getActivityPendingIntent(notificationId, data))
         notificationBuilder?.setDeleteIntent(getTimeOutPendingIntent(notificationId, data))
         val typeCall = data.getInt(CallkitConstants.EXTRA_CALLKIT_TYPE, -1)
-        var smallIcon = context.applicationInfo.icon
+        var smallIcon = context.resources.getIdentifier("ic_notification", "drawable", context.packageName)
+            .takeIf { it != 0 } ?: context.applicationInfo.icon
         if (typeCall > 0) {
             smallIcon = R.drawable.ic_video
         }
@@ -625,7 +626,8 @@ class CallkitNotificationManager(
         notificationOngoingBuilder?.setSound(null)
 
         val typeCall = data.getInt(CallkitConstants.EXTRA_CALLKIT_TYPE, -1)
-        var smallIcon = context.applicationInfo.icon
+        var smallIcon = context.resources.getIdentifier("ic_notification", "drawable", context.packageName)
+            .takeIf { it != 0 } ?: context.applicationInfo.icon
         if (typeCall > 0) {
             smallIcon = R.drawable.ic_video
         }

@@ -551,7 +551,7 @@ export class NotificationService {
    * Tell each seller (merch) that a paid order contains their products: push + email + in-app.
    * Called once per order from markOrderPaid; failures are logged, never thrown.
    */
-  static async sendSellerNewOrderNotifications(order: { order_number?: string; items?: { seller_id?: string | null; product_name?: string; name?: string; quantity?: number; total_price?: number; price?: number }[]; shipping_address?: { city?: string; state?: string } }): Promise<void> {
+  static async sendSellerNewOrderNotifications(order: { _id?: unknown; order_number?: string; items?: { seller_id?: string | null; product_name?: string; name?: string; quantity?: number; total_price?: number; price?: number }[]; shipping_address?: { city?: string; state?: string } }): Promise<void> {
     const bySeller = new Map<string, NonNullable<typeof order.items>>();
     for (const it of order.items || []) if (it.seller_id) bySeller.set(it.seller_id, [...(bySeller.get(it.seller_id) || []), it]);
     if (!bySeller.size) return;
@@ -568,7 +568,7 @@ export class NotificationService {
             type: NotificationType.SELLER_NEW_ORDER,
             title: `New order ${order.order_number || ''}: ${units} item${units === 1 ? '' : 's'} to pack`,
             body: `You have a new paid order${where ? ` for ${where}` : ''}. Open the Astromate app → Orders to pack and ship it.`,
-            data: { orderNumber: order.order_number || '', screen: 'seller_orders', sellerName: seller.business_name || seller.full_name || '', items, city: order.shipping_address?.city },
+            data: { order_id: order._id ? String(order._id) : '', orderNumber: order.order_number || '', screen: 'seller_orders', sellerName: seller.business_name || seller.full_name || '', items, city: order.shipping_address?.city },
             priority: NotificationPriority.HIGH,
           },
         );

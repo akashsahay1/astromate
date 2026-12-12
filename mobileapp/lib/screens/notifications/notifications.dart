@@ -113,6 +113,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         iconTone: tone,
                         title: '${n['title'] ?? ''}',
                         subtitle: [if (body.isNotEmpty) body, _when(n['created_at'])].join(' · '),
+                        // same data as the push, so it opens the same screen
+                        onTap: () => getIt<NotificationService>().openTapped({
+                          ...((n['data'] as Map?)?.map((k, v) => MapEntry('$k', v)) ?? const {}),
+                          'type': n['type'],
+                        }),
                         trailing: n['is_read'] == true
                             ? const SizedBox.shrink()
                             : Container(width: 8, height: 8, decoration: const BoxDecoration(color: B.red, shape: BoxShape.circle)),
