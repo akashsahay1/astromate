@@ -15,7 +15,8 @@ const adminUserTypes = ['administrator', 'admin', 'manager'];
 // Admin-only by path + method: user edit/delete by ObjectId, maintenance, monitoring reads, astrologer-option edits.
 // The app may still POST error/performance reports and read astrologer options.
 const isAdminOnly = (pathname: string, method: string) =>
-  /^\/api\/users\/[0-9a-f]{24}(\/audit)?\/?$/i.test(pathname) ||
+  // /api/users/<any id>[/audit] (edit/delete by _id or user_id) is admin-only; the app's own named routes and /<id>/profile are not
+  /^\/api\/users\/(?!(?:account|bulk-update|change-phone|create|profile|wallet)(?:\/|$))[^/]+(\/audit)?\/?$/i.test(pathname) ||
   pathname.startsWith('/api/database/') ||
   (/^\/api\/reports\/(errors|performance)\/?$/.test(pathname) && method !== 'POST') ||
   pathname.startsWith('/api/reports/realtime-stats') ||

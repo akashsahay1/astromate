@@ -456,3 +456,39 @@ export function adminConsultationEmail(c: Consultation): Mail {
     + button('Open in admin', `${ADMIN()}/sessions`),
     `${c.kind} ${c.id}: ${c.customerName} -> ${c.expertName}, ${c.minutes} min, charged ${rupees(c.charged)}, expert ${rupees(c.earned)}, commission ${rupees(c.commission)}.`, true);
 }
+
+// =====================================================================================
+// Rate change requests (rates are locked after approval; the team approves changes)
+// =====================================================================================
+
+type RateSet = { chat: number; call: number; video: number };
+const pct = (from: number, to: number) => (from ? `${to >= from ? '+' : '−'}${Math.round(Math.abs(to - from) / from * 100)}%` : 'new');
+const rateRows = (cur: RateSet, req: RateSet): Row[] => ([['chat', 'Chat'], ['call', 'Voice call'], ['video', 'Video call']] as const)
+  .map(([k, label]) => [`${label} /min`, cur[k] === req[k] ? `${rupees(req[k])} (no change)` : `${rupees(cur[k])} → ${rupees(req[k])}  (${pct(cur[k], req[k])})`]);
+
+/** To the team: an astrologer asked for new rates. */
+export function adminRateRequestEmail(r: { astrologer_name: string; current: RateSet; requested: RateSet; message: string; experience?: number }): Mail {
+  return mail(`Rate change request: ${r.astrologer_name}`, `${r.astrologer_name} asked to change their consultation rates.`,
+    hero({ icon: 'clipboard-check', tone: 'info', eyebrow: 'Action needed', title: 'New rate change request', lead: `<strong style="color:${C.ink}">${esc(r.astrologer_name)}</strong>${r.experience ? ` (${r.experience} yrs)` : ''} asked to change their rates. Their current rates stay live until you decide.` })
+    + details(rateRows(r.current, r.requested))
+    + callout('brand', 'Their message', esc(r.message))
+    + button('Review in admin panel', `${ADMIN()}/accounts/rate-requests`),
+    `${r.astrologer_name} asked for new rates. Chat ${r.current.chat}→${r.requested.chat}, voice ${r.current.call}→${r.requested.call}, video ${r.current.video}→${r.requested.video}. Message: ${r.message}. Review: ${ADMIN()}/accounts/rate-requests`, true);
+}
+
+/** To the astrologer: their request was approved or rejected. */
+export function rateDecisionEmail(o: { name: string; requested: RateSet; approved: boolean; reason?: string }): Mail {
+  const n = esc(o.name);
+  const q = o.requested;
+  if (o.approved) {
+    return mail('Your new rates are approved', 'Your new consultation rates are live.',
+      hero({ icon: 'badge-check', tone: 'success', eyebrow: 'Rates updated', title: 'Your new rates are live', lead: `Hi ${n}, the Astromate team approved your rate change.` })
+      + details([['Chat', `${rupees(q.chat)} / min`], ['Voice call', `${rupees(q.call)} / min`], ['Video call', `${rupees(q.video)} / min`]]) + signoff,
+      `Hi ${o.name}, your new rates are approved: chat ${q.chat}, voice ${q.call}, video ${q.video} per minute.`);
+  }
+  return mail('Your rate change request was not approved', 'See why, and send a new request from the app.',
+    hero({ icon: 'file-pen-line', tone: 'danger', eyebrow: 'Rate change request', title: 'Your request was not approved', lead: `Hi ${n}, the Astromate team reviewed your rate change. Your current rates stay the same.` })
+    + (o.reason ? callout('danger', 'Reason', esc(o.reason)) : '')
+    + p('You can send a new request from Profile › Consultation rates in the app.', 24) + signoff,
+    `Hi ${o.name}, your rate change request was not approved.${o.reason ? ` Reason: ${o.reason}.` : ''} You can send a new request from the app.`);
+}

@@ -5,6 +5,7 @@ import {
   InputSanitizer
 } from '../../../../lib/security';
 import { Media } from '@/models';
+import { validateSingleRate, type RateType } from '@/lib/rate-validation';
 
 // Helper function to get base URL for images
 function getBaseUrl(request: NextRequest): string {
@@ -427,43 +428,18 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    // Validate and update rates
-    if (chat_rate !== undefined) {
-      const rate = Number(chat_rate);
-      if (rate >= 5 && rate <= 1000) {
-        updateData.chat_rate = rate;
-      } else {
-        return NextResponse.json({
-          success: false,
-          error: 'INVALID_CHAT_RATE',
-          message: 'Chat rate must be between ₹5 and ₹1000 per minute'
-        }, { status: 400 });
-      }
-    }
-
-    if (call_rate !== undefined) {
-      const rate = Number(call_rate);
-      if (rate >= 10 && rate <= 2000) {
-        updateData.call_rate = rate;
-      } else {
-        return NextResponse.json({
-          success: false,
-          error: 'INVALID_CALL_RATE',
-          message: 'Call rate must be between ₹10 and ₹2000 per minute'
-        }, { status: 400 });
-      }
-    }
-
-    if (video_rate !== undefined) {
-      const rate = Number(video_rate);
-      if (rate >= 15 && rate <= 3000) {
-        updateData.video_rate = rate;
-      } else {
-        return NextResponse.json({
-          success: false,
-          error: 'INVALID_VIDEO_RATE',
-          message: 'Video rate must be between ₹15 and ₹3000 per minute'
-        }, { status: 400 });
+    // Rates: locked after approval (changes go through a rate change request); shared limits otherwise
+    const rates = { chat: chat_rate, call: call_rate, video: video_rate } as const;
+    if (Object.values(rates).some(v => v !== undefined)) {
+      const me = await usersCollection.findOne({ user_id: astrologerId }, { projection: { verification_status: 1, chat_rate: 1, call_rate: 1, video_rate: 1 } });
+      for (const [type, v] of Object.entries(rates) as [RateType, unknown][]) {
+        if (v === undefined) continue;
+        if (me?.verification_status === 'verified' && Number(v) !== Number(me[`${type}_rate`] ?? 0)) {
+          return NextResponse.json({ success: false, error: 'RATES_LOCKED', message: 'Your rates are locked after approval. Send a rate change request from Consultation rates.' }, { status: 403 });
+        }
+        const r = validateSingleRate(v, type);
+        if (!r.isValid) return NextResponse.json({ success: false, error: `INVALID_${type.toUpperCase()}_RATE`, message: r.error }, { status: 400 });
+        if (r.value !== undefined) updateData[`${type}_rate`] = r.value;
       }
     }
 

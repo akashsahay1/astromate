@@ -79,6 +79,7 @@ export enum NotificationType {
   SELLER_NEW_ORDER = 'seller_new_order',
   ASTROLOGER_APPROVED = 'astrologer_approved',
   ASTROLOGER_REJECTED = 'astrologer_rejected',
+  RATE_CHANGE_DECIDED = 'rate_change_decided',
   WALLET_RECHARGED = 'wallet_recharged',
   WITHDRAWAL_PROCESSED = 'withdrawal_processed',
   SESSION_STARTED = 'session_started',

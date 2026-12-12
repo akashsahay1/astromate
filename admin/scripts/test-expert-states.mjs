@@ -19,7 +19,7 @@ const call = async (method, path, t, body) => { const r = await fetch(BASE + pat
   const c = await MongoClient.connect(process.env.MONGODB_URL || 'mongodb://127.0.0.1:27017');
   const db = c.db(process.env.DB_NAME || 'astromateDB'); const users = db.collection('users');
   const A = 'test_state_astro', ADM = 'test_state_admin', EMAIL = 'test.state.astro@example.com', PW = 'Test@12345x';
-  const cleanup = async () => { await users.deleteMany({ user_id: { $in: [A, ADM] } }); await db.collection('deleted_accounts').deleteMany({ user_id: A }); };
+  const cleanup = async () => { await users.deleteMany({ user_id: { $in: [A, ADM] } }); await db.collection('deleted_accounts').deleteMany({ user_id: A }); await db.collection('rate_change_requests').deleteMany({ astrologer_id: A }); };
   await cleanup();
   const base = { user_id: A, user_type: 'astrologer', full_name: 'State Astro', email_address: EMAIL, email_verified: true, password: await bcrypt.hash(PW, 10),
     bio: 'Vedic astrologer with many years of practice and happy clients.', experience_years: 5, languages: ['Hindi'], skills: ['Vedic', 'Tarot'], qualifications: ['MA Jyotish'], call_rate: 20, phone_number: '+919876500011', address: '1 MG Road', city: 'Ranchi', state: 'Jharkhand', zip: '834001',
@@ -82,8 +82,50 @@ const call = async (method, path, t, body) => { const r = await fetch(BASE + pat
     st = await users.findOne({ user_id: A });
     ok('admin approve of a complete application activates it', r.s === 200 && st.verification_status === 'verified' && st.account_status === 'active', { r, v: st.verification_status, a: st.account_status });
 
-    r = await call('PUT', '/api/users/profile', t, { bio: base.bio + ' Now approved.', call_rate: 25 });
-    ok('approved: can change bio and rates', r.s === 200, r);
+    r = await call('PUT', '/api/users/profile', t, { bio: base.bio + ' Now approved.' });
+    ok('approved: can change bio', r.s === 200, r);
+
+    // Rates are locked after approval; changes go through a rate change request the team decides on
+    const rr = db.collection('rate_change_requests');
+    r = await call('PUT', '/api/users/profile', t, { call_rate: 99 });
+    ok('approved: rates locked in profile', r.s === 403 && /rate change request/.test(r.j.message) && (await users.findOne({ user_id: A })).call_rate === 20, r);
+    r = await call('PUT', '/api/astrologers/dashboard', t, { call_rate: 99 });
+    ok('approved: rates locked in dashboard', r.s === 403 && r.j.error === 'RATES_LOCKED', r);
+    r = await call('PUT', '/api/astrologers/dashboard', t, { call_rate: 20 });
+    ok('approved: re-sending the same rate is fine', r.s === 200, r);
+    r = await call('PUT', `/api/users/${A}`, t, { call_rate: 99, verification_status: 'verified' });
+    ok('user_xxx edit route is admin-only', r.s === 401 || r.s === 403, r);
+    r = await call('POST', '/api/astrologers/rate-requests', t, { chat_rate: 20, call_rate: 30, video_rate: 40, message: 'short' });
+    ok('request needs a real message', r.s === 400, r);
+    r = await call('POST', '/api/astrologers/rate-requests', t, { chat_rate: 20, call_rate: 5000, video_rate: 40, message: 'Fully booked most evenings now' });
+    ok('request rates must be within limits', r.s === 400, r);
+    r = await call('POST', '/api/astrologers/rate-requests', t, { chat_rate: 20, call_rate: 30, video_rate: 40, message: 'Fully booked most evenings now' });
+    const req1 = r.j.request?.id;
+    ok('request sent', r.s === 200 && r.j.request?.status === 'pending' && r.j.request.current.call === 20, r);
+    r = await call('POST', '/api/astrologers/rate-requests', t, { chat_rate: 25, call_rate: 30, video_rate: 40, message: 'Fully booked most evenings now' });
+    ok('only one pending request', r.s === 409, r);
+    r = await call('GET', '/api/admin/rate-requests?status=pending', t);
+    ok('astrologer cannot see the admin list', r.s === 401 || r.s === 403, r);
+    r = await call('GET', '/api/admin/rate-requests?status=pending', tAdm);
+    ok('admin sees the request', r.s === 200 && r.j.requests.some(x => x.id === req1) && r.j.pending >= 1, r);
+    r = await call('POST', '/api/admin/rate-requests', tAdm, { ids: [req1], decision: 'reject', reason: 'no' });
+    ok('reject needs a reason', r.s === 400, r);
+    r = await call('POST', '/api/admin/rate-requests', tAdm, { ids: [req1], decision: 'reject', reason: 'Please build more reviews first' });
+    ok('admin rejects; rates unchanged', r.s === 200 && r.j.decided === 1 && (await users.findOne({ user_id: A })).call_rate === 20, r);
+    r = await call('GET', '/api/astrologers/rate-requests', t);
+    ok('astrologer sees the reason', r.j.locked === true && r.j.requests[0]?.status === 'rejected' && r.j.requests[0].reject_reason === 'Please build more reviews first', r);
+    r = await call('POST', '/api/astrologers/rate-requests', t, { chat_rate: 20, call_rate: 30, video_rate: 40, message: 'Fully booked most evenings now' });
+    const req2 = r.j.request?.id;
+    r = await call('DELETE', '/api/astrologers/rate-requests', t);
+    ok('astrologer can withdraw', r.s === 200 && (await rr.findOne({ astrologer_id: A, status: 'pending' })) === null, r);
+    r = await call('POST', '/api/astrologers/rate-requests', t, { chat_rate: 22, call_rate: 30, video_rate: 45, message: 'Fully booked most evenings now' });
+    const req3 = r.j.request?.id;
+    r = await call('POST', '/api/admin/rate-requests', tAdm, { ids: [req2, req3, 'not-an-id'], decision: 'approve' });
+    const after = await users.findOne({ user_id: A });
+    ok('bulk approve skips withdrawn / bad ids, applies new rates', r.s === 200 && r.j.decided === 1 && after.chat_rate === 22 && after.call_rate === 30 && after.video_rate === 45, { r, after });
+    r = await call('POST', '/api/admin/rate-requests', tAdm, { ids: [req3], decision: 'reject', reason: 'Changed my mind' });
+    ok('already decided can not be decided again', r.j.decided === 0 && (await rr.findOne({ astrologer_id: A, status: 'approved' })) !== null, r);
+    await rr.deleteMany({ astrologer_id: A });
     r = await call('PUT', '/api/users/profile', t, { full_name: 'Someone Else' });
     ok('approved: name locked', r.s === 403 && r.j.error === 'PROFILE_LOCKED', r);
     r = await call('PUT', '/api/users/profile', t, { account_number: '999999999999' });

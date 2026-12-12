@@ -196,7 +196,7 @@ export const GET = withSecurity(async (request: NextRequest) => {
   requireAuth: true,
   allowedRoles: ['administrator'],
   requireCSRF: false, // GET requests don't need CSRF protection
-  rateLimit: {
+  rateLimit: { // signed-in admins skip limits (withSecurity)
     requests: 100,
     windowMs: 15 * 60 * 1000,
   },

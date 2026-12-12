@@ -8,6 +8,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { title: 'Overview', icon: '⊞', href: '/dashboard' },
       { title: 'Astrologers', icon: '♉', href: '/accounts/astrologers' },
+      { title: 'Rate Requests', icon: '₹', href: '/accounts/rate-requests' },
       { title: 'Pandits', icon: '🕉️', href: '/pandits' },
       { title: 'Bookings', icon: '📋', href: '/bookings' },
       { title: 'Messages', icon: '💬', children: [

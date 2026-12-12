@@ -54,6 +54,8 @@ async function deleteFile(filePath: string, options?: { deleteFromFilesystem?: b
 }
 
 // GET user profile
+const RATE_FIELDS = ['chat_rate', 'call_rate', 'video_rate'];
+
 export async function GET(request: NextRequest) {
   try {
     const _ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
@@ -376,7 +378,8 @@ export async function PUT(request: NextRequest) {
       const approved = existingUser.verification_status === 'verified';
       const underReview = !approved && !!existingUser.profile_submitted_at && existingUser.verification_status !== 'rejected';
       if (approved || underReview) {
-        const allowed = new Set(approved ? ['bio', 'languages', 'call_rate', 'chat_rate', 'video_rate', 'profile_image'] : []);
+        // Rates are not here: after approval they change only through a rate change request (admin approves)
+        const allowed = new Set(approved ? ['bio', 'languages', 'profile_image'] : []);
         const bank = (existingUser.bank_details || {}) as Record<string, unknown>;
         const same = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || String(a ?? '') === String(b ?? '');
         // Filling in a detail that was never given (e.g. bank/PAN after the profile counted as submitted) is fine;
@@ -393,7 +396,9 @@ export async function PUT(request: NextRequest) {
           return NextResponse.json({
             success: false, error: approved ? 'PROFILE_LOCKED' : 'PROFILE_UNDER_REVIEW', fields: blocked,
             message: approved
-              ? 'Your profile is approved. To change these details, please contact support@astromate.online.'
+              ? (blocked.every(k => RATE_FIELDS.includes(k))
+                ? 'Your rates are locked after approval. Send a rate change request from Consultation rates.'
+                : 'Your profile is approved. To change these details, please contact support@astromate.online.')
               : 'Your profile is under review and cannot be changed right now.',
           }, { status: 403 });
         }

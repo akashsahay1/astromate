@@ -115,6 +115,15 @@ class CSRFProtection {
   }
 }
 
+const STAFF = ['administrator', 'admin', 'manager'];
+async function isStaff(request: NextRequest): Promise<boolean> {
+  try {
+    return STAFF.includes(String((await SecurityMiddleware.authenticateRequest(request)).user_type));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Main security middleware wrapper
  */
@@ -129,8 +138,8 @@ export function withSecurity(
                  request.headers.get('x-real-ip') || 
                  'unknown';
       
-      // 1. Rate Limiting
-      if (securityOptions.rateLimit) {
+      // 1. Rate Limiting (not for signed-in admins/managers: the panel makes many calls per page)
+      if (securityOptions.rateLimit && !(await isStaff(request))) {
         const rateLimitKey = `${request.nextUrl.pathname}:${ip}`;
         const rateLimitResult = await SecurityMiddleware.checkRateLimit(
           request,
