@@ -99,7 +99,11 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     ok('admin assigns pandit', as1.s === 200, as1);
     const pl = await call('GET', '/pandit/bookings', tP);
     ok('pandit sees the assigned booking', pl.s === 200 && JSON.stringify(pl.j).includes(B), pl);
+    const phoneOf = j => j.data.bookings.find(x => x.booking_id === B)?.customer_phone;
+    ok('customer phone hidden until the pandit accepts', !phoneOf(pl.j), phoneOf(pl.j));
     ok('pandit accepts', (await call('PATCH', `/pandit/bookings/${B}`, tP, { action: 'accept' })).s === 200);
+    const custPhone = (await users.findOne({ user_id: CUST }))?.phone_number;
+    ok('customer phone shown after accepting', !custPhone || phoneOf((await call('GET', '/pandit/bookings', tP)).j) === String(custPhone));
     await bookings.updateOne({ booking_id: B }, { $set: { scheduled_at: new Date(Date.now() - 3600000) } }); // pretend the puja time has passed
     ok('pandit marks completed', (await call('PATCH', `/pandit/bookings/${B}`, tP, { action: 'complete' })).s === 200);
     const mine = await call('GET', '/bookings', tC);

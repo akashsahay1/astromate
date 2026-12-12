@@ -262,7 +262,8 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
               b.address!,
               action: _iconAction(Icons.map_outlined, 'Open address in maps', () => _open(Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(b.address!)}'))),
             ),
-          if (b.customerPhone.isNotEmpty && b.status != 'completed')
+          if (b.status == 'assigned') _line(Icons.phone_outlined, 'Phone number shown after you accept'),
+          if (b.customerPhone.isNotEmpty && b.status == 'confirmed')
             _line(
               Icons.phone_outlined,
               b.customerPhone,

@@ -11,6 +11,9 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const fail = (status: number, error: string, message: string) => NextResponse.json({ success: false, error, message }, { status });
 const FIELDS = { _id: 0, status_history: 0 };
+/** The customer's phone number is shared only once the pandit/astrologer has accepted (status confirmed). */
+const forExpert = <T extends Record<string, unknown>>(b: T): T =>
+  b.status === 'confirmed' ? b : { ...b, customer_phone: '' };
 const unauthorized = (role: ExpertRole) => fail(401, 'UNAUTHORIZED', `Approved ${role} authentication required`);
 
 /** Caller must be an active, verified (admin-approved) user of this role. */
@@ -38,7 +41,7 @@ export const listAssignedBookings = (role: ExpertRole) => async (request: NextRe
     col.find(q, { projection: FIELDS }).sort({ scheduled_at: statuses.includes('completed') ? -1 : 1 }).skip((page - 1) * limit).limit(limit).toArray(),
     col.countDocuments(q),
   ]);
-  return NextResponse.json({ success: true, data: { bookings, pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } } });
+  return NextResponse.json({ success: true, data: { bookings: bookings.map(b => forExpert(b)), pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } } });
 };
 
 /** PATCH { action: 'accept' | 'complete' | 'decline', reason? } on a booking assigned to the caller. */
@@ -52,7 +55,7 @@ export const updateAssignedBooking = (role: ExpertRole) => async (request: NextR
   if (action === 'accept' || action === 'complete') bookingAlert(action === 'accept' ? 'confirmed' : 'completed', r.booking);
   if (action === 'decline') bookingAlert('declined', r.booking, { reason: String(body?.reason || ''), by: String(me.full_name || role) });
   const { _id, status_history, ...pub } = r.booking; // eslint-disable-line @typescript-eslint/no-unused-vars
-  return NextResponse.json({ success: true, data: pub });
+  return NextResponse.json({ success: true, data: forExpert(pub) });
 };
 
 // GET → { counts: { pending?, assigned, confirmed, completed, cancelled }, upcoming, total, earnings }.
