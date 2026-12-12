@@ -29,7 +29,6 @@ const ROLE = {
   administrator: { title: 'Administrators', one: 'administrator', icon: '🛡', sub: 'Full-access admin accounts. Keep this list short.' },
 } as const;
 
-const monthStart = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; };
 const place = (u: User) => [u.city, u.state, u.country].filter(Boolean).join(', ');
 
 export default function UserListPage({ type, initialSearch = '' }: { type: Role; initialSearch?: string }) {
@@ -50,7 +49,7 @@ export default function UserListPage({ type, initialSearch = '' }: { type: Role;
   const [bulkStatus, setBulkStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<User | null>(null);
-  const [counts, setCounts] = useState({ total: 0, active: 0, inactive: 0, banned: 0, online: 0, month: 0, verified: 0 });
+  const [counts, setCounts] = useState({ total: 0, active: 0, inactive: 0, banned: 0 });
 
   const params = useCallback((p: number, l: number) => qs({
     type, page: p, limit: l, search: search.trim(), online: online === 'all' ? '' : online, ...filters, ...QUICK[quick],
@@ -74,13 +73,11 @@ export default function UserListPage({ type, initialSearch = '' }: { type: Role;
     const count = async (extra: Record<string, string>) =>
       (await api<ListRes>(`/api/users?${qs({ type, limit: 1, ...extra })}`)).data.pagination.totalCount;
     try {
-      const [total, active, inactive, banned, onlineNow, month, verified] = await Promise.all([
+      const [total, active, inactive, banned] = await Promise.all([
         count({}), count({ accountStatus: 'active' }), count({ accountStatus: 'inactive' }), count({ accountStatus: 'banned' }),
-        count({ online: 'true', accountStatus: 'active' }), count({ fromDate: monthStart() }),
-        type === 'customer' ? count({ verificationStatus: 'verified' }) : Promise.resolve(0),
       ]);
-      setCounts({ total, active, inactive, banned, online: onlineNow, month, verified });
-    } catch { /* hero shows zeros */ }
+      setCounts({ total, active, inactive, banned });
+    } catch { /* cards show zeros */ }
   }, [type]);
 
   useEffect(() => { loadCounts(); }, [loadCounts]);
@@ -132,29 +129,17 @@ export default function UserListPage({ type, initialSearch = '' }: { type: Role;
     { key: 'phone', header: 'Phone', render: u => <span className="ds-mono">{u.phone_number || '—'}</span> },
     { key: 'loc', header: 'Location', render: u => [u.city, u.state].filter(Boolean).join(', ') || '—' },
     ...(type === 'customer' ? [{ key: 'wallet', header: 'Wallet', align: 'right' as const, render: (u: User) => <span className="ds-mono">{inr(u.wallet_balance)}</span> }] : []),
-    { key: 'ver', header: 'Verified', render: u => <StatusTag status={u.verification_status || 'pending'} /> },
+    // Approval ("verified") only means something for customers here; admins/managers are created by an admin
+    ...(type === 'customer' ? [{ key: 'ver', header: 'Verified', render: (u: User) => <StatusTag status={u.verification_status || 'pending'} /> }] : []),
     { key: 'status', header: 'Status', render: u => <StatusTag status={u.account_status} /> },
     { key: 'joined', header: 'Joined', render: u => fmtDate(u.created_at) },
   ];
 
-  const heroStats = type === 'customer'
-    ? [
-      { label: 'Total customers', value: counts.total.toLocaleString('en-IN'), icon: '👥' },
-      { label: 'Online now', value: counts.online, icon: '🟢' },
-      { label: 'New this month', value: counts.month, icon: '✨' },
-      { label: 'Verified', value: counts.verified.toLocaleString('en-IN'), icon: '✅' },
-    ]
-    : [
-      { label: `Total ${R.title.toLowerCase()}`, value: counts.total, icon: R.icon },
-      { label: 'Active', value: counts.active, icon: '✅' },
-      { label: 'Online now', value: counts.online, icon: '🟢' },
-      { label: 'Suspended', value: counts.inactive + counts.banned, icon: '⏸', note: counts.banned ? `${counts.banned} banned` : undefined, warn: !!counts.banned },
-    ];
 
   return (
     <AdminLayout pageTitle={R.title}>
       <div className="ds-stack">
-        <Hero title={R.title} subtitle={R.sub} stats={heroStats} />
+        <Hero title={R.title} subtitle={R.sub} />
 
         <SectionHeader icon={R.icon} title={`${R.title} Management`} subtitle={`${meta.totalCount} shown with the current filters`}
           actions={<>
@@ -210,7 +195,7 @@ export default function UserListPage({ type, initialSearch = '' }: { type: Role;
                   <h3 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: 'var(--am-indigo)' }}>{view.full_name || 'No name'}</h3>
                   <div className="ds-muted" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{view.email_address}</div>
                   <div className="ds-row" style={{ marginTop: 8 }}>
-                    <StatusTag status={view.verification_status || 'pending'} />
+                    {type === 'customer' && <StatusTag status={view.verification_status || 'pending'} />}
                     <Tag tone={view.is_online ? 'success' : 'neutral'} dot>{view.is_online ? 'Online' : 'Offline'}</Tag>
                   </div>
                 </div>
@@ -245,11 +230,13 @@ export default function UserListPage({ type, initialSearch = '' }: { type: Role;
                 <option value="">Any</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="banned">Banned</option>
               </Select>
             </Field>
-            <Field label="Verification" htmlFor="f-ver">
-              <Select id="f-ver" value={draft.verificationStatus} onChange={e => setDraft({ ...draft, verificationStatus: e.target.value })}>
-                <option value="">Any</option><option value="verified">Verified</option><option value="pending">Pending</option><option value="rejected">Rejected</option>
-              </Select>
-            </Field>
+            {type === 'customer' && (
+              <Field label="Verification" htmlFor="f-ver">
+                <Select id="f-ver" value={draft.verificationStatus} onChange={e => setDraft({ ...draft, verificationStatus: e.target.value })}>
+                  <option value="">Any</option><option value="verified">Verified</option><option value="pending">Pending</option><option value="rejected">Rejected</option>
+                </Select>
+              </Field>
+            )}
             <Field label="City" htmlFor="f-city"><Input id="f-city" value={draft.city} onChange={e => setDraft({ ...draft, city: e.target.value })} placeholder="e.g. Ranchi" /></Field>
             <Field label="State" htmlFor="f-state"><Input id="f-state" value={draft.state} onChange={e => setDraft({ ...draft, state: e.target.value })} placeholder="e.g. Jharkhand" /></Field>
             <Field label="Country" htmlFor="f-country" full><Input id="f-country" value={draft.country} onChange={e => setDraft({ ...draft, country: e.target.value })} placeholder="e.g. India" /></Field>

@@ -108,9 +108,6 @@ export default function SellersPage() {
       <div className="ds-stack">
         <Hero title="Sellers" kicker="Shop" subtitle="Merchants who sell through the Astromate shop — approve their accounts, then review each product before it goes live."
           stats={[
-            { label: 'Total sellers', value: counts.total, icon: '🏪' },
-            { label: 'Awaiting approval', value: counts.review, icon: '⏳', note: counts.review ? 'Needs review' : undefined, warn: !!counts.review },
-            { label: 'Active', value: counts.active, icon: '✅' },
             { label: 'Products to review', value: counts.pendingProducts, icon: '🛍', note: counts.pendingProducts ? 'Open Merchandise → Pending approval' : undefined, warn: !!counts.pendingProducts },
           ]} />
 

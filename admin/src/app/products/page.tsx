@@ -122,8 +122,6 @@ export default function ProductsPage() {
       <div className="ds-stack">
         <Hero title="Merchandise" subtitle="Bracelets, yantras, remedy kits and more — sold in the Astromate app and website." kicker="Shop"
           stats={[
-            { label: 'Total products', value: counts.total, icon: '🛍' },
-            { label: 'Active', value: counts.active, icon: '✅' },
             { label: 'Awaiting approval', value: counts.pending, icon: '⏳', note: counts.pending ? 'Seller products to review' : undefined, warn: !!counts.pending },
             { label: 'Categories', value: categories.length, icon: '🏷' },
           ]} />

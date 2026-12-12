@@ -85,7 +85,7 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
     } catch (e) { toast.err((e as Error).message); }
     setDeciding(false);
   };
-  const [counts, setCounts] = useState({ total: 0, active: 0, review: 0, rejected: 0, online: 0 });
+  const [counts, setCounts] = useState({ total: 0, active: 0, review: 0, rejected: 0 });
   const [skills, setSkills] = useState<string[]>([]);
 
   const params = useCallback((p: number, l: number) => qs({
@@ -110,11 +110,11 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
     const count = async (extra: Record<string, string>) =>
       (await api<ListRes>(`/api/users?${qs({ type: role, limit: 1, ...extra })}`)).data.pagination.totalCount;
     try {
-      const [total, active, review, rejected, onlineNow] = await Promise.all([
-        count({}), count({ accountStatus: 'active' }), count({ verificationStatus: 'review' }), count({ verificationStatus: 'rejected' }), count({ online: 'true', accountStatus: 'active' }),
+      const [total, active, review, rejected] = await Promise.all([
+        count({}), count({ accountStatus: 'active' }), count({ verificationStatus: 'review' }), count({ verificationStatus: 'rejected' }),
       ]);
-      setCounts({ total, active, review, rejected, online: onlineNow });
-    } catch { /* hero shows zeros */ }
+      setCounts({ total, active, review, rejected });
+    } catch { /* cards show zeros */ }
   }, [role]);
 
   useEffect(() => {
@@ -189,18 +189,13 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
     { key: 'joined', header: 'Joined', render: a => fmtDate(a.created_at) },
   ];
 
-  const total = { label: `Total ${R.many}`, value: counts.total, icon: R.icon };
-  const onlineStat = { label: 'Online now', value: counts.online, icon: '🟢' };
-  const reviewStat = { label: 'Awaiting approval', value: counts.review, icon: '⏳', note: counts.review ? 'Needs review' : undefined, warn: !!counts.review };
-  const activeStat = { label: 'Active', value: counts.active, icon: '✅' };
   const rates = view && (!isPandit || !!(view.chat_rate || view.call_rate || view.video_rate)) // pandit rates are optional
     ? [['Chat rate', `₹${view.chat_rate ?? 0}/min`], ['Call rate', `₹${view.call_rate ?? 0}/min`], ['Video rate', `₹${view.video_rate ?? 0}/min`]] as [string, string][] : [];
 
   return (
     <AdminLayout pageTitle={Many}>
       <div className="ds-stack">
-        <Hero title={Many} subtitle={R.subtitle}
-          stats={isPandit ? [total, reviewStat, activeStat, onlineStat] : [total, onlineStat, reviewStat, activeStat]} />
+        <Hero title={Many} subtitle={R.subtitle} />
 
         <SectionHeader icon={R.icon} title={`${Many} Management`} subtitle={`${meta.totalCount} shown with the current filters`}
           actions={<>

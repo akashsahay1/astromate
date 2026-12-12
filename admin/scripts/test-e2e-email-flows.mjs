@@ -87,7 +87,7 @@ async function waitMail(box, to, subject) {
       const m = await mongo.db(process.env.DB_NAME || 'astromateDB').collection('media').findOne({ media_id: u.pan_card_id });
       if (m) { await mongo.db(process.env.DB_NAME || 'astromateDB').collection('media').deleteOne({ _id: m._id }); fs.rmSync(path.join(process.cwd(), 'public', m.file_path), { force: true }); }
     }
-    return users.deleteMany({ $or: [{ email_address: { $in: [CUST.email, ASTRO.email] } }, { user_id: { $in: [ADMIN, MANAGER] } }] });
+    return users.deleteMany({ $or: [{ email_address: { $in: [CUST.email, ASTRO.email] } }, { user_id: /^test_e2e_(admin|manager)_/ }] }); // also earlier runs that were cut off
   };
   await users.insertMany([
     { user_id: ADMIN, user_type: 'administrator', full_name: 'E2E Admin', account_status: 'active', created_at: new Date() },

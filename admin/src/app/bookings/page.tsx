@@ -114,12 +114,7 @@ export default function BookingsPage() {
     <AdminLayout pageTitle="Bookings">
       <div className="ds-stack">
         <Hero title="Bookings" subtitle="Puja, mantra jaap and consultation bookings from the app — assign a pandit or astrologer and track each one to completion."
-          stats={[
-            { label: 'Total bookings', value: counts.all, icon: '📋' },
-            { label: 'Pending', value: counts.pending, icon: '⏳', note: counts.pending ? 'Needs assignment' : undefined, warn: !!counts.pending },
-            { label: 'Assigned / confirmed', value: counts.assigned + counts.confirmed, icon: '🧘' },
-            { label: 'Completed', value: counts.completed, icon: '✅' },
-          ]} />
+        />
 
         <SectionHeader icon="📋" title="Booking Management" subtitle={`${meta.total} shown with the current filters`} />
 

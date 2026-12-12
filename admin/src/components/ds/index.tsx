@@ -13,7 +13,7 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 /* ---------------- Hero ---------------- */
 export type HeroStat = { label: string; value: React.ReactNode; icon?: string; note?: string; warn?: boolean };
 export function Hero({ title, subtitle, kicker, stats, periods, period, onPeriod }: {
-  title?: string; subtitle?: string; kicker?: string; stats: HeroStat[];
+  title?: string; subtitle?: string; kicker?: string; stats?: HeroStat[];
   periods?: string[]; period?: string; onPeriod?: (p: string) => void;
 }) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -33,15 +33,17 @@ export function Hero({ title, subtitle, kicker, stats, periods, period, onPeriod
           </div>
         )}
       </div>
-      <div className="ds-hero-stats">
-        {stats.map(s => (
-          <div key={s.label} className="ds-hero-stat">
-            <div className="ds-hero-stat-top"><span>{s.label}</span>{s.icon && <span aria-hidden>{s.icon}</span>}</div>
-            <strong>{s.value}</strong>
-            {s.note && <small className={cx(s.warn && 'is-warn')}>{s.note}</small>}
-          </div>
-        ))}
-      </div>
+      {!!stats?.length && (
+        <div className="ds-hero-stats">
+          {stats.map(s => (
+            <div key={s.label} className="ds-hero-stat">
+              <div className="ds-hero-stat-top"><span>{s.label}</span>{s.icon && <span aria-hidden>{s.icon}</span>}</div>
+              <strong>{s.value}</strong>
+              {s.note && <small className={cx(s.warn && 'is-warn')}>{s.note}</small>}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

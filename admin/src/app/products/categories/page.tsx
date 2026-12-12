@@ -60,8 +60,6 @@ export default function CategoriesPage() {
       <div className="ds-stack">
         <Hero title="Product categories" subtitle="Group merchandise so customers can browse the shop by type." kicker="Shop"
           stats={[
-            { label: 'Categories', value: all.length, icon: '🏷' },
-            { label: 'Active', value: active, icon: '✅' },
             { label: 'Products categorised', value: products, icon: '🛍' },
           ]} />
 
