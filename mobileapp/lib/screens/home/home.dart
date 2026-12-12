@@ -672,48 +672,48 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       if (mounted) await _loadUserData();
     }
 
-    final contact = _currentUser?.email?.isNotEmpty == true ? _currentUser!.email! : (_currentUser?.phone ?? '');
+    final active = _currentUser?.isActive == true;
+    final top = MediaQuery.paddingOf(context).top;
     return Scaffold(
       backgroundColor: B.bg,
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          children: [
-            const Text('Profile', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: B.ink)),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: B.card(B.rCard),
-              child: Row(
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
-                    child: ClipOval(child: _buildProfileImage()),
+      body: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          // Photo fills the top; its bottom edge curves up in the middle into the page
+          SizedBox(
+            height: 280 + top,
+            child: ClipPath(
+              clipper: _ArchBottomClipper(),
+              child: Stack(fit: StackFit.expand, children: [
+                _buildProfileImage(width: MediaQuery.sizeOf(context).width, height: 280 + top, initialSize: 72),
+                // keeps the status bar readable over a light photo
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: top + 48,
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x59000000), Color(0x00000000)])),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(_currentUser?.name ?? 'User',
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                        if (contact.isNotEmpty)
-                          Text(contact, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: B.mute)),
-                        if (_currentUser?.createdAt != null) ...[
-                          const SizedBox(height: 6),
-                          AmBadge('Member for ${DateTime.now().difference(_currentUser!.createdAt).inDays} days', tone: AmTone.warn),
-                        ],
-                      ],
-                    ),
-                  ),
-                  IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.edit_outlined, color: B.ink), onPressed: editProfile),
-                ],
-              ),
+                ),
+              ]),
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Flexible(
+                  child: Text(_currentUser?.name ?? 'User',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.ink)),
+                ),
+                const SizedBox(width: 8),
+                AmBadge(active ? 'Active' : 'Inactive', tone: active ? AmTone.success : AmTone.danger),
+              ]),
+              if (_currentUser?.createdAt != null) ...[
+                const SizedBox(height: 8),
+                Center(child: AmBadge('Member for ${DateTime.now().difference(_currentUser!.createdAt).inDays} days', tone: AmTone.warn)),
+              ],
             const SizedBox(height: 18),
             AmGroup(children: [
               AmRow(icon: Icons.person_outline, title: 'Edit profile', subtitle: 'Update your personal information', onTap: editProfile),
@@ -745,8 +745,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                 onTap: () => confirmAndDeleteAccount(context),
               ),
             ]),
-          ],
-        ),
+            ]),
+          ),
+        ],
       ),
     );
   }
@@ -1137,20 +1138,20 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   /// Own photo (profilePicture is already a full URL), or the initial on pale yellow.
-  Widget _buildProfileImage() {
+  Widget _buildProfileImage({double width = 70, double height = 70, double initialSize = 24}) {
     final url = _currentUser?.profilePicture;
     final name = _currentUser?.name ?? '';
     final fallback = Container(
       color: B.yellow50,
       alignment: Alignment.center,
       child: Text(name.isNotEmpty ? name[0].toUpperCase() : 'U',
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.warnInk)),
+          style: TextStyle(fontSize: initialSize, fontWeight: FontWeight.w700, color: B.warnInk)),
     );
     if (url == null || url.isEmpty) return fallback;
     return netImage(
       url,
-      width: 70,
-      height: 70,
+      width: width,
+      height: height,
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => fallback,
     );
@@ -1229,59 +1230,39 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   // Astrologer Dashboard Components
-  Widget _buildWelcomeSection() {
-    final h = DateTime.now().hour;
-    final greeting = h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
-    final online = _currentUser?.isOnline == true;
-    return Row(
-      children: [
-        Builder(
+  /// Logo with "Astrologer account"; Help and the bell on the right. Tapping the logo opens the menu.
+  Widget _buildWelcomeSection() => Row(
+    children: [
+      Expanded(
+        child: Builder(
           builder: (ctx) => Semantics(
             button: true,
-            label: 'Menu',
+            label: 'Astromate menu',
             child: GestureDetector(
               onTap: () => Scaffold.of(ctx).openDrawer(),
-              child: Stack(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(color: B.yellow, shape: BoxShape.circle),
-                    child: ClipOval(child: _buildProfileImage()),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Image.asset('assets/images/logo_mark.png', height: 34),
+                    const SizedBox(width: 6),
+                    Flexible(child: Image.asset('assets/images/logo_wordmark.png', height: 26, excludeFromSemantics: true)),
+                  ]),
+                  const Padding(
+                    padding: EdgeInsets.only(left: 44),
+                    child: Text('Astrologer account', style: TextStyle(fontSize: 11, color: B.mute, height: 1.1)),
                   ),
-                  if (online)
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        width: 12,
-                        height: 12,
-                        decoration: BoxDecoration(color: B.success, shape: BoxShape.circle, border: Border.all(color: B.bg, width: 2)),
-                      ),
-                    ),
                 ],
               ),
             ),
           ),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(greeting, style: const TextStyle(fontSize: 12, color: B.mute)),
-              Text(_currentUser?.name ?? 'Astrologer',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.ink)),
-            ],
-          ),
-        ),
-        _roundIcon(Icons.help_outline, 'Help', _openHelp),
-        const SizedBox(width: 8),
-        NotificationBell(button: (tap) => _roundIcon(Icons.notifications_outlined, 'Notifications', tap)),
-      ],
-    );
-  }
+      ),
+      _roundIcon(Icons.help_outline, 'Help', _openHelp),
+      const SizedBox(width: 8),
+      NotificationBell(button: (tap) => _roundIcon(Icons.notifications_outlined, 'Notifications', tap)),
+    ],
+  );
 
   Widget _roundIcon(IconData icon, String label, VoidCallback onTap) => Semantics(
     button: true,
@@ -1308,9 +1289,13 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   Widget _buildOnlineStatusSection() {
     final online = _currentUser?.isOnline == true;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(color: B.yellow, borderRadius: BorderRadius.circular(B.rCard), boxShadow: B.sh1),
-      child: Row(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(_currentUser?.name ?? 'Astrologer',
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: B.ink)),
+        const SizedBox(height: 6),
+        Row(
         children: [
           Container(
             width: 12,
@@ -1346,6 +1331,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
                 ),
         ],
       ),
+      ]),
     );
   }
 
@@ -1507,4 +1493,18 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         break;
     }
   }
+}
+
+
+/// Bottom edge rises in the middle (photo header on the astrologer Profile tab).
+class _ArchBottomClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size s) => Path()
+    ..lineTo(0, s.height)
+    ..quadraticBezierTo(s.width / 2, s.height - 56, s.width, s.height)
+    ..lineTo(s.width, 0)
+    ..close();
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> old) => false;
 }

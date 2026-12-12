@@ -306,16 +306,13 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                _glass(
-                  shape: BoxShape.circle,
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Image.asset('assets/images/logo_mark_white.png', semanticLabel: 'Astromate'),
-                    ),
-                  ),
+                // colour logo on a solid white circle
+                Container(
+                  width: 40,
+                  height: 40,
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: B.sh1),
+                  child: Image.asset('assets/images/logo_mark.png', semanticLabel: 'Astromate'),
                 ),
               ],
             ),

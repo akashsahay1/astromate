@@ -338,7 +338,7 @@ class AstromateApp extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-            child: OfflineBanner(child: child!), // "No internet" pop-up on every screen
+            child: OfflineBanner(child: child!), // full "No internet" screen over every screen
           ),
         );
       },
