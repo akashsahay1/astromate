@@ -6,6 +6,7 @@ import '../../models/chat.dart';
 import '../../services/api/chat_api_service.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
+import 'chat.dart' show ChatPhoto;
 
 /// Read-only copy of a finished chat, opened from History. The server keeps every message,
 /// so a customer can re-read what the astrologer said any time later.
@@ -102,10 +103,7 @@ class _ChatTranscriptScreenState extends State<ChatTranscriptScreen> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
           if (m.type == MessageType.image && m.hasImage)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(width: 200, height: 200, child: netImage(absoluteUrl(m.imageUrl!), fit: BoxFit.cover)),
-            )
+            ChatPhoto(absoluteUrl(m.imageUrl!))
           else
             Align(
               alignment: Alignment.centerLeft,

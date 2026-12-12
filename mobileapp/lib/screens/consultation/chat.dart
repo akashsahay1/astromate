@@ -409,11 +409,15 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       return _buildEmptyState();
     }
 
+    // reverse: the list grows from the bottom, so the newest message stays in view even when it
+    // arrives mid-layout or a photo above it finishes loading
     return ListView.builder(
       controller: _scrollController,
+      reverse: true,
       padding: const EdgeInsets.all(16),
       itemCount: _messages.length,
-      itemBuilder: (context, index) {
+      itemBuilder: (context, i) {
+        final index = _messages.length - 1 - i;
         final message = _messages[index];
         // Check if message is from current user by comparing senderId
         // This works correctly for both customers and astrologers
@@ -498,7 +502,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               child: message.type == MessageType.system
                   ? _buildSystemMessage(message)
                   : message.type == MessageType.image && message.hasImage
-                      ? _buildImageMessage(message, isFromUser)
+                      ? ChatPhoto(_getFullImageUrl(message.imageUrl))
                       : _buildTextMessage(message, isFromUser),
             ),
             const SizedBox(height: 2),
@@ -516,101 +520,6 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     return Text(
       message.content,
       style: TextStyle(fontSize: 14, color: isFromUser ? Colors.white : B.ink, height: 1.4),
-    );
-  }
-
-  Widget _buildImageMessage(ChatMessage message, bool isFromUser) {
-    final fullImageUrl = _getFullImageUrl(message.imageUrl);
-    return GestureDetector(
-      onTap: () => _showFullScreenImage(fullImageUrl),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: 200,
-            maxHeight: 200,
-          ),
-          child: netImage(
-            fullImageUrl,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return Container(
-                width: 150,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: B.fill,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.broken_image,
-                      color: B.faint,
-                      size: 32,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Image not available',
-                      style: TextStyle(fontSize: 12, color: B.faint),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showFullScreenImage(String imageUrl) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => Scaffold(
-          backgroundColor: B.night,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            leading: IconButton(tooltip: 'Close', 
-              icon: const Icon(Icons.close, color: Colors.white),
-              onPressed: () => Navigator.pop(context),
-            ),
-          ),
-          body: Center(
-            child: InteractiveViewer(
-              panEnabled: true,
-              minScale: 0.5,
-              maxScale: 4,
-              child: netImage(
-                imageUrl,
-                fit: BoxFit.contain,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return const Center(
-                    child: CircularProgressIndicator(color: Colors.white),
-                  );
-                },
-                errorBuilder: (context, error, stackTrace) {
-                  return const Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.broken_image, color: Colors.white, size: 48),
-                        SizedBox(height: 8),
-                        Text(
-                          'Failed to load image',
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -891,7 +800,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   void _scrollToBottom() {
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
+        0, // reversed list: 0 is the newest message
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
       );
@@ -1020,5 +929,108 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       if (!mounted) return;
       showAmToast(context, 'Could not send the report. Check your connection and try again.', tone: AmTone.danger);
     }
+  }
+}
+
+/// A chat photo: shown whole (not cropped) up to 200×200; tap opens it full screen with pinch-zoom.
+/// Used by the live chat and the read-only chat history.
+class ChatPhoto extends StatelessWidget {
+  const ChatPhoto(this.url, {super.key});
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final fullImageUrl = url;
+    return GestureDetector(
+      onTap: () => _showFullScreenImage(context, fullImageUrl),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: 200,
+            maxHeight: 200,
+          ),
+          child: netImage(
+            fullImageUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) {
+              return Container(
+                width: 150,
+                height: 100,
+                decoration: BoxDecoration(
+                  color: B.fill,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.broken_image,
+                      color: B.faint,
+                      size: 32,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Image not available',
+                      style: TextStyle(fontSize: 12, color: B.faint),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  static void _showFullScreenImage(BuildContext context, String imageUrl) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          backgroundColor: B.night,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(tooltip: 'Close', 
+              icon: const Icon(Icons.close, color: Colors.white),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ),
+          body: Center(
+            child: InteractiveViewer(
+              panEnabled: true,
+              minScale: 0.5,
+              maxScale: 4,
+              child: netImage(
+                imageUrl,
+                fit: BoxFit.contain,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  return const Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.broken_image, color: Colors.white, size: 48),
+                        SizedBox(height: 8),
+                        Text(
+                          'Failed to load image',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
