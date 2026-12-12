@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'dart:io';
 import '../api/error_reporting_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -221,6 +222,14 @@ class NotificationService {
         }
       },
     );
+
+    // Channels the server pushes to must exist, or Android files the push under a silent fallback.
+    // A channel's importance is fixed once created, hence the new 'alerts' id (old 'general' was quiet).
+    final android = _localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    await android?.createNotificationChannel(const AndroidNotificationChannel('alerts', 'Alerts',
+        description: 'Bookings, orders, reviews, payments and account updates', importance: Importance.high));
+    await android?.createNotificationChannel(const AndroidNotificationChannel('chat_requests', 'Chat requests',
+        description: 'New chat requests from customers', importance: Importance.max));
   }
 
   /// Initialize Firebase Messaging
@@ -264,6 +273,16 @@ class NotificationService {
   }
 
   /// Setup message handlers for different app states
+  /// Unread in-app notifications, shown on the bell badge.
+  static final unread = ValueNotifier<int>(0);
+
+  static Future<void> refreshUnread() async {
+    try {
+      final body = (await getIt<Dio>().get('/notifications', queryParameters: {'unread_only': true, 'limit': 1})).data;
+      if (body['success'] == true) unread.value = (body['data']?['unread_count'] as num?)?.toInt() ?? 0;
+    } catch (_) {} // badge is a hint; the list itself still loads on tap
+  }
+
   void _setupMessageHandlers() {
     _firebaseMessaging.onTokenRefresh.listen((token) {
       _fcmToken = token;
@@ -273,6 +292,7 @@ class NotificationService {
     // Handle messages when app is in foreground
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       handleMessage(message, isBackground: false);
+      refreshUnread(); // server stores the notification before pushing, so the count is already right
     });
 
     // Handle messages when app is in background but not terminated
@@ -463,11 +483,11 @@ class NotificationService {
     Map<String, dynamic>? payload,
   }) async {
     const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      'general',
-      'General Notifications',
-      channelDescription: 'General app notifications',
-      importance: Importance.defaultImportance,
-      priority: Priority.defaultPriority,
+      'alerts',
+      'Alerts',
+      channelDescription: 'Bookings, orders, reviews, payments and account updates',
+      importance: Importance.high,
+      priority: Priority.high,
     );
 
     const DarwinNotificationDetails iosDetails = DarwinNotificationDetails();

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../notifications/notifications.dart' show lightNotificationBell;
 import '../../common/design/am_widgets.dart';
 import '../../common/design/astro_design.dart';
 import '../../common/design/brand.dart';
@@ -164,7 +165,7 @@ class _DashboardState extends State<_Dashboard> {
       color: B.red,
       onRefresh: _refresh,
       child: ListView(padding: EdgeInsets.zero, physics: const AlwaysScrollableScrollPhysics(), children: [
-        RoleHeader(name: _shopName(widget.user), overline: _overline(widget.user), photo: widget.user.profilePicture),
+        RoleHeader(name: _shopName(widget.user), overline: _overline(widget.user), photo: widget.user.profilePicture, trailing: lightNotificationBell()),
         FutureBuilder<Map<String, dynamic>>(
           future: _future,
           builder: (context, snap) {

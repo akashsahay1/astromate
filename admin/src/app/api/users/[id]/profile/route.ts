@@ -68,6 +68,7 @@ export async function GET(
       userResponse.skills = user.skills;
       userResponse.languages = user.languages;
       userResponse.qualifications = user.qualifications;
+      userResponse.certificates = (user.certificates || []).map((c: { name: string; url: string }) => ({ name: c.name, url: c.url }));
       userResponse.experience_years = user.experience_years;
       userResponse.call_rate = user.call_rate;
       userResponse.chat_rate = user.chat_rate;

@@ -67,6 +67,7 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       _loadAstrologerData();
     } else if (_astrologer != null) {
       _loadReviews();
+      _refreshAstrologer(); // the list's copy can be stale (rating, skills, languages)
     }
   }
 
@@ -98,6 +99,14 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
     } catch (_) {
       if (mounted) setState(() => _isLoading = false); // build shows "Couldn't load" + Try again
     }
+  }
+
+  /// Fresh profile (rating, review count, skills…) without the loading screen.
+  Future<void> _refreshAstrologer() async {
+    try {
+      final fresh = await getIt<UserApiService>().getAstrologerById(_astrologer!.id);
+      if (mounted) setState(() => _astrologer = fresh);
+    } catch (_) {/* keep what we have */}
   }
 
   Future<void> _loadReviews() async {
@@ -242,7 +251,6 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
                 _ => const AmBadge('Offline', tone: AmTone.neutral),
               }),
           AmBadge('${a.experienceYears} yrs', tone: AmTone.dark),
-          if (a.languages.isNotEmpty) AmBadge(a.languages.take(3).join(', ')),
         ]),
         const SizedBox(height: 16),
         Row(children: [
@@ -252,6 +260,66 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           const SizedBox(width: 8),
           stat('${a.experienceYears}+', 'years'),
         ]),
+        if (a.skills.isNotEmpty || a.languages.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: B.card(),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (a.skills.isNotEmpty) ...[
+                const Text('EXPERTISE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [for (final s in a.skills) AmBadge(s)]),
+              ],
+              if (a.skills.isNotEmpty && a.languages.isNotEmpty) const SizedBox(height: 14),
+              if (a.languages.isNotEmpty) ...[
+                const Text('LANGUAGES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [for (final l in a.languages) AmBadge(l, tone: AmTone.neutral)]),
+              ],
+            ]),
+          ),
+        ],
+        if (a.certificates.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: B.card(),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('CERTIFICATES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 128,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: a.certificates.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (context, i) {
+                    final c = a.certificates[i];
+                    final url = absoluteUrl(c.url);
+                    return Semantics(
+                      button: true,
+                      label: 'Open certificate ${c.name}',
+                      child: GestureDetector(
+                        onTap: () => ChatPhoto.openFull(context, url),
+                        child: SizedBox(
+                          width: 120,
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            ClipRRect(borderRadius: BorderRadius.circular(10), child: netImage(url, width: 120, height: 88, fit: BoxFit.cover)),
+                            const SizedBox(height: 6),
+                            Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: B.ink2, height: 1.25)),
+                          ]),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ]),
+          ),
+        ],
         if (about.isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(
@@ -593,8 +661,8 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           });
         }
 
-        // Reload reviews
-        await _loadReviews();
+        // Reload reviews and the rating / review count at the top
+        await Future.wait([_loadReviews(), _refreshAstrologer()]);
       } else if (mounted) {
         showAmToast(context, result['error'] as String, tone: AmTone.danger); // the server's reason
       }

@@ -84,6 +84,10 @@ const call = async (method, path, t, body) => { const r = await fetch(BASE + pat
 
     r = await call('PUT', '/api/users/profile', t, { bio: base.bio + ' Now approved.' });
     ok('approved: can change bio', r.s === 200, r);
+    r = await call('PUT', '/api/users/profile', t, { languages: ['Hindi', 'Tamil'] });
+    ok('approved: languages locked', r.s === 403 && r.j.error === 'PROFILE_LOCKED', r);
+    r = await call('PUT', '/api/astrologers/dashboard', t, { skills: ['Numerology'] });
+    ok('approved: skills locked on the dashboard route too', r.s === 403 && r.j.error === 'PROFILE_LOCKED', r);
 
     // Rates are locked after approval; changes go through a rate change request the team decides on
     const rr = db.collection('rate_change_requests');

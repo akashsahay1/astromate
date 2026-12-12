@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../services/service_locator.dart';
+import '../../services/notifications/notification_service.dart';
 
 /// In-app notification list (GET /notifications). Opening it marks everything read.
 class NotificationsScreen extends StatefulWidget {
@@ -36,6 +37,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (!mounted) return;
       setState(() => _items = ((body['data']?['notifications'] as List?) ?? []).cast<Map<String, dynamic>>());
       if (_items.any((n) => n['is_read'] != true)) dio.put('/notifications', data: {'mark_all_read': true}).ignore();
+      NotificationService.unread.value = 0;
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     } finally {
@@ -124,3 +126,81 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 }
+
+/// Bell with the unread count. Re-reads the count when shown and when the app comes back to the front;
+/// foreground pushes update it through [NotificationService.refreshUnread].
+class NotificationBell extends StatefulWidget {
+  /// Draws the round button; the badge is placed over it.
+  final Widget Function(VoidCallback onTap) button;
+  const NotificationBell({super.key, required this.button});
+  @override
+  State<NotificationBell> createState() => _NotificationBellState();
+}
+
+class _NotificationBellState extends State<NotificationBell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.refreshUnread();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) NotificationService.refreshUnread();
+  }
+
+  void _open() => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: NotificationService.unread,
+    builder: (_, n, _) => Semantics(
+      button: true,
+      label: n > 0 ? 'Notifications, $n unread' : 'Notifications',
+      excludeSemantics: true,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          widget.button(_open),
+          if (n > 0)
+            Positioned(
+              right: -3,
+              top: -3,
+              child: IgnorePointer(
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 18),
+                  height: 18,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(color: B.red, borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white, width: 1.5)),
+                  alignment: Alignment.center,
+                  child: Text(n > 99 ? '99+' : '$n', style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w800, height: 1)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// White round bell for light headers (seller home, assigned bookings).
+Widget lightNotificationBell() => NotificationBell(
+  button: (tap) => Material(
+    color: B.surface,
+    shape: const CircleBorder(),
+    shadowColor: Colors.black26,
+    elevation: 1,
+    child: InkWell(
+      customBorder: const CircleBorder(),
+      onTap: tap,
+      child: const SizedBox(width: 40, height: 40, child: Icon(Icons.notifications_outlined, size: 20, color: B.ink)),
+    ),
+  ),
+);

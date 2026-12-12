@@ -9,8 +9,9 @@ import {
 import { api, qs } from '@/lib/admin-api';
 import type { Booking as BookingDoc, BookingStatus, BookingType } from '@/lib/bookings';
 
-type Booking = Omit<BookingDoc, '_id' | 'scheduled_at' | 'assigned_at' | 'created_at' | 'updated_at' | 'status_history'> & {
-  _id: string; scheduled_at: string; assigned_at?: string; created_at: string; updated_at: string;
+type Booking = Omit<BookingDoc, '_id' | 'scheduled_at' | 'assigned_at' | 'created_at' | 'updated_at' | 'status_history' | 'issue' | 'started_at' | 'late_at'> & {
+  _id: string; scheduled_at: string; assigned_at?: string; created_at: string; updated_at: string; started_at?: string; late_at?: string;
+  issue?: { reason: 'late' | 'no_show' | 'other'; message: string; at: string; status: 'open' | 'refunded' | 'dismissed'; resolved_by?: string };
   status_history?: { status: BookingStatus; at: string; by: string; by_name?: string; note?: string }[];
 };
 type Counts = Record<'all' | BookingStatus, number>;
@@ -98,6 +99,16 @@ export default function BookingsPage() {
     if (await act({ action: 'cancel', reason: cancel.trim() }, 'Booking cancelled')) setCancel(null);
   };
 
+  const REPORT = { late: 'Running late', no_show: "Didn't come / didn't start", other: 'Other problem' } as const;
+  const doNoShow = async () => {
+    if (!view || !await confirm({ title: `Confirm the no-show on ${view.booking_id}?`, text: view.payment_status === 'paid' ? `The booking is cancelled and ${rupees(view.amount)} goes back to the customer's wallet.` : 'The booking is cancelled.', confirmLabel: 'Cancel & refund', danger: true })) return;
+    act({ action: 'cancel', reason: `No-show confirmed after customer report (${REPORT[view.issue!.reason]})` }, 'Cancelled and refunded');
+  };
+  const doDismiss = async () => {
+    if (!view || !await confirm({ title: 'Dismiss this report?', text: 'The booking stays as it is and the customer is told the team reviewed it.', confirmLabel: 'Dismiss' })) return;
+    act({ action: 'dismiss_issue' }, 'Report dismissed');
+  };
+
   const filtered = status !== 'all' || type !== 'all' || !!search || !!from || !!to;
   const columns: Column<Booking>[] = [
     { key: 'id', header: 'Booking', render: b => <span className="ds-mono">{b.booking_id}</span> },
@@ -107,7 +118,7 @@ export default function BookingsPage() {
     { key: 'when', header: 'Scheduled', render: b => fmtDate(b.scheduled_at, true) },
     { key: 'amount', header: 'Amount', align: 'right', render: b => <span>{rupees(b.amount)}<br /><small className="ds-muted">{b.payment_status}</small></span> },
     { key: 'assigned', header: 'Assigned to', render: b => b.assigned_name || <span className="ds-muted">Unassigned</span> },
-    { key: 'status', header: 'Status', render: b => <StatusTag status={b.status} /> },
+    { key: 'status', header: 'Status', render: b => <span><StatusTag status={b.status} />{b.issue?.status === 'open' ? <><br /><Tag tone="danger">Reported</Tag></> : b.late_at && !b.started_at && b.status === 'confirmed' ? <><br /><Tag tone="warning">Late</Tag></> : null}</span> },
   ];
 
   return (
@@ -163,6 +174,18 @@ export default function BookingsPage() {
             {NEXT[view.status] && <Button loading={busy} onClick={() => doStatus(NEXT[view.status]!.to, NEXT[view.status]!.label)}>{NEXT[view.status]!.label}</Button>}
           </> : undefined}>
           <div className="ds-stack">
+            {view.issue && (
+              <Card title={view.issue.status === 'open' ? '⚠️ Customer report' : 'Customer report'}>
+                <KV rows={[['Problem', REPORT[view.issue.reason]], ['Message', view.issue.message || '—'], ['Reported', fmtDate(view.issue.at, true)],
+                  ['Status', view.issue.status === 'open' ? 'Open' : view.issue.status === 'refunded' ? `No-show confirmed, refunded${view.issue.resolved_by ? ` by ${view.issue.resolved_by}` : ''}` : `Dismissed${view.issue.resolved_by ? ` by ${view.issue.resolved_by}` : ''}`]]} />
+                {view.issue.status === 'open' && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                    <Button variant="danger" disabled={busy} onClick={doNoShow}>Confirm no-show · cancel &amp; refund</Button>
+                    <Button variant="soft" disabled={busy} onClick={doDismiss}>Dismiss</Button>
+                  </div>
+                )}
+              </Card>
+            )}
             <Card title="Booking">
               <KV rows={[
                 ['Type', `${TYPE[view.booking_type]?.icon ?? ''} ${TYPE[view.booking_type]?.label ?? view.booking_type}`],
@@ -171,6 +194,7 @@ export default function BookingsPage() {
                 ['Amount', rupees(view.amount)],
                 ['Payment', <StatusTag key="p" status={view.payment_status} />],
                 ['Booked on', fmtDate(view.created_at, true)],
+                ...(view.started_at ? [['Started', fmtDate(view.started_at, true)] as [string, string]] : view.late_at ? [['Started', 'Not started (late)'] as [string, string]] : []),
                 ...(view.cancel_reason ? [['Cancellation reason', view.cancel_reason] as [string, string]] : []),
               ]} />
             </Card>

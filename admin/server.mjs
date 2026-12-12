@@ -130,7 +130,7 @@ app.prepare().then(() => {
 
   // Best-effort push for when the other person's app is in the background or closed. The OS shows
   // title/body; the app reads data.type (call_missed also stops a ringing call screen, see main.dart).
-  const push = async (userId, title, body, data, channelId = 'general') => {
+  const push = async (userId, title, body, data, channelId = 'alerts') => {
     try {
       if (!admin.apps.length) return;
       const u = await (await getDb()).collection('users').findOne({ user_id: userId }, { projection: { fcm_token: 1 } });
@@ -262,6 +262,10 @@ app.prepare().then(() => {
     }
   };
   setInterval(() => remindBookings().catch((e) => console.error('❌ [REMINDER] error:', e)), 5 * 60 * 1000);
+  // 5-minute accept/start reminders and 15-minute escalation live in the Next app (src/lib/booking-sweep.ts)
+  setInterval(() => fetch(`http://127.0.0.1:${port}/api/internal/booking-sweep`, {
+    method: 'POST', headers: { authorization: `Bearer ${jwt.sign({ purpose: 'booking-sweep' }, process.env.JWT_SECRET, { expiresIn: 60 })}` },
+  }).catch((e) => console.error('❌ [SWEEP] failed:', e.message)), 60 * 1000);
 
   // End a call that is still ringing: stored as missed, the receiver's phone stops ringing, the caller is told
   const stopRinging = async (session, callerId) => {

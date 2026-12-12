@@ -101,9 +101,28 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     ok('pandit sees the assigned booking', pl.s === 200 && JSON.stringify(pl.j).includes(B), pl);
     const phoneOf = j => j.data.bookings.find(x => x.booking_id === B)?.customer_phone;
     ok('customer phone hidden until the pandit accepts', !phoneOf(pl.j), phoneOf(pl.j));
+    await bookings.updateOne({ booking_id: B }, { $set: { assigned_at: new Date(Date.now() - 16 * 60000) } }); // unanswered for 16 min
+    await fetch(API + '/internal/booking-sweep', { method: 'POST', headers: { authorization: `Bearer ${jwt.sign({ purpose: 'booking-sweep' }, process.env.JWT_SECRET, { expiresIn: 60 })}` } });
+    ok('unanswered booking: reminders sent and team escalated (3 nudges)', (await bookings.findOne({ booking_id: B })).accept_nudges === 3);
     ok('pandit accepts', (await call('PATCH', `/pandit/bookings/${B}`, tP, { action: 'accept' })).s === 200);
     const custPhone = (await users.findOne({ user_id: CUST }))?.phone_number;
     ok('customer phone shown after accepting', !custPhone || phoneOf((await call('GET', '/pandit/bookings', tP)).j) === String(custPhone));
+    // ---- late: 16 min past the time and not started → the sweep flags it; customer can call + report
+    const sweep = () => fetch(API + '/internal/booking-sweep', { method: 'POST', headers: { authorization: `Bearer ${jwt.sign({ purpose: 'booking-sweep' }, process.env.JWT_SECRET, { expiresIn: 60 })}` } }).then(r => r.status);
+    const custView = async (id) => (await call('GET', '/bookings', tC)).j.data.bookings.find(b => b.booking_id === id);
+    ok('customer cannot report before it is late', (await call('POST', `/bookings/${B}/report`, tC, { reason: 'late' })).s === 409);
+    await bookings.updateOne({ booking_id: B }, { $set: { scheduled_at: new Date(Date.now() - 16 * 60000) } });
+    ok('booking sweep runs', await sweep() === 200);
+    const late = await bookings.findOne({ booking_id: B });
+    ok('sweep flags the booking late after 15 min', !!late.late_at && late.start_nudges === 4, { late_at: late.late_at, n: late.start_nudges });
+    const lv = await custView(B);
+    ok('customer sees Report + the pandit\'s number once late', lv?.can_report === true && lv?.expert_phone === '9000000102', lv);
+    ok('customer reports a late pandit', (await call('POST', `/bookings/${B}/report`, tC, { reason: 'late', message: 'e2e: not here yet' })).s === 200);
+    ok('a second report is refused while one is open', (await call('POST', `/bookings/${B}/report`, tC, { reason: 'other' })).s === 409);
+    ok('pandit taps Start', (await call('PATCH', `/pandit/bookings/${B}`, tP, { action: 'start' })).s === 200);
+    ok('Start twice is refused', (await call('PATCH', `/pandit/bookings/${B}`, tP, { action: 'start' })).s === 409);
+    ok('started booking no longer offers Report', (await custView(B))?.can_report === false);
+    ok('admin dismisses the report', (await call('PATCH', `/admin/bookings/${B}`, tA, { action: 'dismiss_issue' })).s === 200 && (await bookings.findOne({ booking_id: B })).issue?.status === 'dismissed');
     await bookings.updateOne({ booking_id: B }, { $set: { scheduled_at: new Date(Date.now() - 3600000) } }); // pretend the puja time has passed
     ok('pandit marks completed', (await call('PATCH', `/pandit/bookings/${B}`, tP, { action: 'complete' })).s === 200);
     const mine = await call('GET', '/bookings', tC);
@@ -121,6 +140,14 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     const al = await call('GET', '/astrologer/bookings', tS);
     ok('astrologer sees the plan booking', al.s === 200 && JSON.stringify(al.j).includes(PB), al);
     ok('astrologer accepts', (await call('PATCH', `/astrologer/bookings/${PB}`, tS, { action: 'accept' })).s === 200);
+    // ---- no-show: astrologer never starts → customer reports → admin confirms → cancelled + refunded
+    await bookings.updateOne({ booking_id: PB }, { $set: { scheduled_at: new Date(Date.now() - 16 * 60000) } });
+    await sweep();
+    ok('customer reports the astrologer as a no-show', (await call('POST', `/bookings/${PB}/report`, tC, { reason: 'no_show' })).s === 200);
+    const b2 = await bal();
+    ok('admin confirms the no-show (cancel)', (await call('PATCH', `/admin/bookings/${PB}`, tA, { action: 'cancel', reason: 'No-show confirmed (e2e)' })).s === 200);
+    const pbAfter = await bookings.findOne({ booking_id: PB });
+    ok('no-show refunded to the wallet and report closed', pbAfter.payment_status === 'refunded' && pbAfter.issue?.status === 'refunded' && (await bal()) - b2 === Number(pbAfter.amount), { pay: pbAfter.payment_status, issue: pbAfter.issue?.status, diff: (await bal()) - b2 });
     // booking alerts land in each person's in-app Notifications list (push goes out alongside)
     await new Promise(r => setTimeout(r, 2000));
     const alerts = async (uid, bid) => (await db.collection('notifications').find({ user_id: uid, type: 'booking_update', 'data.booking_id': bid }).toArray()).map(n => n.title);

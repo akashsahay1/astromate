@@ -475,14 +475,15 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildMessageBubble(ChatMessage message, bool isFromUser) {
-    final meta = isFromUser ? Colors.white.withValues(alpha: 0.75) : B.mute;
+    final photo = message.type == MessageType.image && message.hasImage; // no bubble frame around photos
+    final meta = isFromUser && !photo ? Colors.white.withValues(alpha: 0.75) : B.mute;
     return Align(
       alignment: isFromUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-        decoration: BoxDecoration(
+        padding: photo ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        decoration: photo ? null : BoxDecoration(
           color: isFromUser ? B.red : B.surface,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(16),
@@ -710,15 +711,11 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final XFile? image = await _imagePicker.pickImage(
-        source: source,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 80,
-      );
-
-      if (image != null) {
-        await _uploadAndSendImage(File(image.path));
+      final images = source == ImageSource.gallery
+          ? await _imagePicker.pickMultiImage(maxWidth: 1024, maxHeight: 1024, imageQuality: 80, limit: 10)
+          : [?await _imagePicker.pickImage(source: source, maxWidth: 1024, maxHeight: 1024, imageQuality: 80)];
+      for (final image in images) {
+        if (!mounted || !await _uploadAndSendImage(File(image.path))) break;
       }
     } catch (e) {
       debugPrint('Error picking image: $e');
@@ -728,7 +725,8 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _uploadAndSendImage(File imageFile) async {
+  /// false when it failed (the caller stops sending the rest).
+  Future<bool> _uploadAndSendImage(File imageFile) async {
     setState(() => _isUploadingAttachment = true);
 
     try {
@@ -743,10 +741,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         final imageUrl = result['image_url'] as String;
         // Send the image message via socket to notify other party
         await _chatService.sendImageMessage(widget.chatSession.id, imageUrl);
-
-        if (mounted) {
-          showAmToast(context, 'Image sent', tone: AmTone.success, duration: const Duration(seconds: 2));
-        }
+        return true;
       } else {
         throw Exception(result['error'] ?? 'Failed to upload image');
       }
@@ -755,6 +750,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       if (mounted) {
         showAmToast(context, 'Could not send the photo. Check your connection and try again.', tone: AmTone.danger);
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() => _isUploadingAttachment = false);
@@ -942,7 +938,7 @@ class ChatPhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final fullImageUrl = url;
     return GestureDetector(
-      onTap: () => _showFullScreenImage(context, fullImageUrl),
+      onTap: () => openFull(context, fullImageUrl),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: ConstrainedBox(
@@ -984,7 +980,7 @@ class ChatPhoto extends StatelessWidget {
     );
   }
 
-  static void _showFullScreenImage(BuildContext context, String imageUrl) {
+  static void openFull(BuildContext context, String imageUrl) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => Scaffold(

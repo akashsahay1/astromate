@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../common/design/call_pattern.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
@@ -711,6 +712,7 @@ class _CallGradient extends StatelessWidget {
           ),
         ),
       ),
+      const Positioned.fill(child: CallPattern()), // faint astrology doodle, like WhatsApp's call wallpaper
     ]);
   }
 }

@@ -379,7 +379,7 @@ export async function PUT(request: NextRequest) {
       const underReview = !approved && !!existingUser.profile_submitted_at && existingUser.verification_status !== 'rejected';
       if (approved || underReview) {
         // Rates are not here: after approval they change only through a rate change request (admin approves)
-        const allowed = new Set(approved ? ['bio', 'languages', 'profile_image'] : []);
+        const allowed = new Set(approved ? ['bio', 'profile_image'] : []); // languages locked too (support changes them)
         const bank = (existingUser.bank_details || {}) as Record<string, unknown>;
         const same = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '') || String(a ?? '') === String(b ?? '');
         // Filling in a detail that was never given (e.g. bank/PAN after the profile counted as submitted) is fine;

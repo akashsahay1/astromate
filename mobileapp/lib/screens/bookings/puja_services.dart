@@ -532,7 +532,6 @@ class _BookingSheetState extends State<_BookingSheet> {
                 addressController: _address,
                 label: 'Address',
                 hint: 'House, street, area, city',
-                maxLines: 2,
                 onAddressSelected: () => setState(() {}),
               ),
             ],

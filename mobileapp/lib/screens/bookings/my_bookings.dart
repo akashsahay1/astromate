@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../models/booking.dart';
@@ -77,6 +78,42 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       final msg = await BookingsApi.cancel(b.bookingId);
       getIt<WalletService>().loadWalletBalance();
       _snack(msg, ok: true);
+      await _refresh();
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(b.bookingId));
+    }
+  }
+
+  /// Customer reports lateness / a no-show; the team calls them and can cancel + refund.
+  Future<void> _report(Booking b) async {
+    final c = TextEditingController();
+    var reason = 'late';
+    final send = await showAmSheet<bool>(
+      context,
+      title: 'Report a problem',
+      child: (_) => StatefulBuilder(
+        builder: (ctx, set) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Tell us what happened with ${b.serviceName}. If they didn\'t come, our team confirms it and refunds you to your wallet.',
+              style: const TextStyle(fontSize: 13.5, color: B.mute, height: 1.4)),
+          const SizedBox(height: 12),
+          AmSegmented<String>(options: const [('late', 'Running late'), ('no_show', "Didn't come"), ('other', 'Other')], value: reason, onChanged: (v) => set(() => reason = v)),
+          const SizedBox(height: 12),
+          AmField(label: 'Details (optional)', controller: c, maxLines: 3, maxLength: 500, hint: 'e.g. Phone switched off, not reachable'),
+          const SizedBox(height: 16),
+          AmButton('Send report', kind: AmButtonKind.danger, onPressed: () => Navigator.pop(ctx, true)),
+          const SizedBox(height: 6),
+          AmButton('Not now', kind: AmButtonKind.text, onPressed: () => Navigator.pop(ctx)),
+        ]),
+      ),
+    );
+    final message = c.text.trim();
+    Future.delayed(const Duration(seconds: 1), c.dispose); // after the sheet's exit animation
+    if (send != true || !mounted) return;
+    setState(() => _busy.add(b.bookingId));
+    try {
+      _snack(await BookingsApi.report(b.bookingId, reason, message), ok: true);
       await _refresh();
     } catch (e) {
       _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
@@ -192,6 +229,23 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           '${rupees(b.amount)} · ${switch (b.paymentStatus) { 'paid' => 'Paid from wallet', 'refunded' => 'Refunded to wallet', _ => 'Not paid yet' }}',
         ),
         if (b.status == 'cancelled' && b.cancelReason != null) _line(Icons.info_outline, b.cancelReason!),
+        if (b.startedAt != null && b.status == 'confirmed') _line(Icons.play_circle_outline, 'Started at ${DateFormat('h:mm a').format(b.startedAt!)}'),
+        if (b.issueStatus == 'open') ...[
+          const SizedBox(height: 10),
+          const AmNote('You reported a problem. Our team will contact you shortly.', icon: Icons.support_agent),
+        ] else if (b.isLate) ...[
+          const SizedBox(height: 10),
+          AmNote("${b.assignedName ?? (b.type == 'consultation' ? 'Your astrologer' : 'Your pandit')} hasn't started yet. You can call them, or tell us."),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: AmButton('Call', kind: AmButtonKind.outline, small: true, icon: const Icon(Icons.call),
+                onPressed: () => launchUrl(Uri(scheme: 'tel', path: b.expertPhone), mode: LaunchMode.externalApplication))),
+            if (b.canReport) ...[
+              const SizedBox(width: 10),
+              Expanded(child: AmButton('Report issue', kind: AmButtonKind.danger, small: true, icon: const Icon(Icons.flag_outlined), onPressed: busy ? null : () => _report(b))),
+            ],
+          ]),
+        ],
         if (b.canPay || b.customerCanCancel) ...[
           const SizedBox(height: 12),
           if (busy)

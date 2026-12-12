@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../notifications/notifications.dart' show lightNotificationBell;
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../models/booking.dart';
@@ -71,15 +72,17 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
     } else {
       final ok = await amConfirm(
         context,
-        title: action == 'accept' ? 'Accept ${b.bookingId}?' : 'Mark ${b.bookingId} completed?',
+        title: switch (action) { 'accept' => 'Accept ${b.bookingId}?', 'start' => 'Start ${b.serviceName} now?', _ => 'Mark ${b.bookingId} completed?' },
         message: action == 'accept'
             ? (_pandit
                   ? 'You confirm you will perform ${b.serviceName} on ${bookingDateFormat.format(b.scheduledAt)} at the customer\'s address.'
                   : 'You confirm you will hold the ${b.serviceName} consultation with ${b.customerName} on ${bookingDateFormat.format(b.scheduledAt)}.')
-            : 'Confirm that ${b.serviceName} for ${b.customerName} has been ${_pandit ? 'performed' : 'done'}.',
-        confirm: action == 'accept' ? 'Accept' : 'Mark completed',
+            : action == 'start'
+                ? 'This tells ${b.customerName} you have ${_pandit ? 'arrived and begun' : 'started'}. Reminders stop.'
+                : 'Confirm that ${b.serviceName} for ${b.customerName} has been ${_pandit ? 'performed' : 'done'}.',
+        confirm: switch (action) { 'accept' => 'Accept', 'start' => 'Start', _ => 'Mark completed' },
         cancel: 'Not yet',
-        icon: action == 'accept' ? Icons.event_available_outlined : Icons.task_alt_rounded,
+        icon: switch (action) { 'accept' => Icons.event_available_outlined, 'start' => Icons.play_circle_outline, _ => Icons.task_alt_rounded },
       );
       if (!ok || !mounted) return;
     }
@@ -87,6 +90,7 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
       await BookingsApi.assignedAction(widget.role, b.bookingId, action, reason: reason);
       _snack(switch (action) {
         'accept' => 'Booking accepted — it is now in Upcoming',
+        'start' => 'Started — the customer can see it',
         'complete' => 'Marked completed',
         _ => 'Booking declined',
       });
@@ -134,7 +138,7 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(
-            child: SafeArea(bottom: false, child: BookingsTopBar('Assigned to you', back: Navigator.canPop(context))),
+            child: SafeArea(bottom: false, child: BookingsTopBar('Assigned to you', back: Navigator.canPop(context), trailing: lightNotificationBell())),
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -307,6 +311,13 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
                     child: AmButton('Accept', small: true, icon: const Icon(Icons.check), onPressed: () => _act(b, 'accept')),
                   ),
                 ],
+              )
+            else if (b.startedAt == null)
+              AmButton(
+                b.canStart ? 'Start' : 'Start opens 30 min before',
+                small: true,
+                icon: const Icon(Icons.play_arrow_rounded),
+                onPressed: b.canStart ? () => _act(b, 'start') : null,
               )
             else
               AmButton(

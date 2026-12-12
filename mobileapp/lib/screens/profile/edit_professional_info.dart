@@ -5,6 +5,7 @@ import '../../common/design/brand.dart';
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
 import '../auth/auth_kit.dart';
+import 'certificates_editor.dart';
 
 class EditProfessionalInfoScreen extends StatefulWidget {
   const EditProfessionalInfoScreen({super.key});
@@ -130,11 +131,11 @@ class _EditProfessionalInfoScreenState
     });
 
     try {
-      // After approval the server only accepts bio and languages, so send just those.
+      // After approval the server only accepts the bio, so send just that.
       final updateData = <String, dynamic>{
         'bio': _bioController.text.trim(),
-        'languages': _selectedLanguages.join(', '),
         if (!_isProfileLocked) ...{
+          'languages': _selectedLanguages.join(', '),
           'experience_years': _selectedExperience ?? 0,
           'skills': _selectedSkills.join(', '),
           'qualifications': _qualificationsList.isEmpty ? null : _qualificationsList.join(', '),
@@ -234,7 +235,7 @@ class _EditProfessionalInfoScreenState
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                 children: [
                   if (locked) ...[
-                    const AmNote('Your profile is approved. You can update your bio and languages; for anything else, contact support to change it.',
+                    const AmNote('Your profile is approved. You can update your bio; for anything else, contact support to change it.',
                         icon: Icons.lock_outline, tone: AmTone.neutral),
                     const SizedBox(height: 16),
                   ] else if (_isAstrologer && !_isAdminVerified) ...[
@@ -283,9 +284,11 @@ class _EditProfessionalInfoScreenState
                   overline(isPandit ? 'Puja specialties · pick at least 2' : 'Skills · pick at least 2'),
                   _chips(_availableSkills, _selectedSkills, locked: locked),
                   overline('Languages · pick at least 1'),
-                  _chips(_availableLanguages, _selectedLanguages),
+                  _chips(_availableLanguages, _selectedLanguages, locked: locked),
                   const SizedBox(height: 20),
                   _qualifications(locked),
+                  const SizedBox(height: 20),
+                  const CertificatesEditor(),
                 ],
               ),
             ),

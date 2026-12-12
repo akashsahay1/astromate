@@ -77,6 +77,13 @@ class Booking {
   final String paymentStatus; // pending | paid | refunded
   final String? assignedName;
   final String? cancelReason;
+  /// Expert tapped Start (puja/consultation under way).
+  final DateTime? startedAt;
+  /// 15 min past the time and not started: the customer can call the expert and report it.
+  final bool canReport;
+  final String expertPhone;
+  /// open | refunded | dismissed: the customer's report, if any.
+  final String? issueStatus;
 
   const Booking({
     required this.bookingId,
@@ -93,6 +100,10 @@ class Booking {
     required this.paymentStatus,
     this.assignedName,
     this.cancelReason,
+    this.startedAt,
+    this.canReport = false,
+    this.expertPhone = '',
+    this.issueStatus,
   });
 
   factory Booking.fromJson(Map<String, dynamic> j) => Booking(
@@ -110,10 +121,17 @@ class Booking {
         paymentStatus: _str(j['payment_status']) ?? 'pending',
         assignedName: _str(j['assigned_username']) ?? _str(j['assigned_name']),
         cancelReason: _str(j['cancel_reason']),
+        startedAt: DateTime.tryParse('${j['started_at']}')?.toLocal(),
+        canReport: j['can_report'] == true,
+        expertPhone: _str(j['expert_phone']) ?? '',
+        issueStatus: j['issue'] is Map ? _str(j['issue']['status']) : null,
       );
 
   String get typeLabel => type == 'mantra' ? 'Mantra jaap' : (type == 'consultation' ? 'Consultation' : 'Puja');
   bool get customerCanCancel => status == 'pending' || status == 'assigned';
   bool get canPay => paymentStatus == 'pending' && (status == 'pending' || status == 'assigned');
+  /// Start opens 30 min before the time (server rule in lib/bookings.ts).
+  bool get canStart => status == 'confirmed' && startedAt == null && !scheduledAt.subtract(const Duration(minutes: 30)).isAfter(DateTime.now());
+  bool get isLate => status == 'confirmed' && startedAt == null && expertPhone.isNotEmpty;
   double get panditEarning => (amount - platformFee).clamp(0, double.infinity).toDouble();
 }

@@ -12,6 +12,7 @@ class Astrologer {
   final String? profileImage; // Resolved image URL from API
   final String? bio;
   final List<String> qualifications;
+  final List<({String name, String url})> certificates; // name + photo, shown on the public profile
   final List<String> languages;
   final List<String> skills;
   final int experienceYears;
@@ -39,6 +40,7 @@ class Astrologer {
     this.profileImage,
     this.bio,
     required this.qualifications,
+    this.certificates = const [],
     required this.languages,
     required this.skills,
     required this.experienceYears,
@@ -68,6 +70,10 @@ class Astrologer {
       profileImage: json['profile_image']?.toString(),
       bio: json['bio']?.toString(),
       qualifications: _parseStringList(json['qualifications']),
+      certificates: [
+        for (final c in (json['certificates'] is List ? json['certificates'] as List : const []))
+          if (c is Map && c['url'] != null) (name: (c['name'] ?? '').toString(), url: c['url'].toString()),
+      ],
       languages: _parseStringList(json['languages']),
       skills: _parseStringList(json['skills']),
       experienceYears: _parseInt(json['experience_years']),
@@ -101,6 +107,7 @@ class Astrologer {
     return {
       'id': id,
       'full_name': fullName,
+      'certificates': [for (final c in certificates) {'name': c.name, 'url': c.url}],
       'username': username,
       'display_id': displayId,
       'email_address': emailAddress,

@@ -457,6 +457,14 @@ export async function PUT(request: NextRequest) {
       }
     }
 
+    // Skills and languages are locked after approval, like in /api/users/profile (support changes them)
+    if ((skills !== undefined && skills !== null) || (languages !== undefined && languages !== null)) {
+      const me = await usersCollection.findOne({ user_id: astrologerId }, { projection: { verification_status: 1 } });
+      if (me?.verification_status === 'verified') {
+        return NextResponse.json({ success: false, error: 'PROFILE_LOCKED', message: 'Your profile is approved. To change your skills or languages, please contact support@astromate.online.' }, { status: 403 });
+      }
+    }
+
     // Validate and update skills
     if (skills !== undefined && Array.isArray(skills)) {
       const validSkills = skills
@@ -467,9 +475,11 @@ export async function PUT(request: NextRequest) {
 
     // Validate and update languages
     if (languages !== undefined && languages !== null) {
-      const sanitizedLanguages = InputSanitizer.sanitizeString(languages as string);
-      if (sanitizedLanguages.length <= 200) {
-        updateData.languages = sanitizedLanguages;
+      // always a list (a plain string here once broke the website's astrologer cards)
+      const list = (Array.isArray(languages) ? languages : String(languages).split(','))
+        .map(l => InputSanitizer.sanitizeString(String(l)).trim()).filter(Boolean);
+      if (list.join(', ').length <= 200) {
+        updateData.languages = list;
       } else {
         return NextResponse.json({
           success: false,

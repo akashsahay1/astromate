@@ -38,6 +38,15 @@ export type Booking = {
   assigned_type?: 'pandit' | 'astrologer';
   assigned_at?: Date;
   cancel_reason?: string;
+  /** Expert tapped Start at the booking time (needed before the customer can no longer report a no-show). */
+  started_at?: Date;
+  /** Reminders sent so far (booking-sweep.ts): to accept an assigned booking / to start a due one. */
+  accept_nudges?: number;
+  start_nudges?: number;
+  /** Set when the expert still hadn't started 15 min after the time: customer may call them and report. */
+  late_at?: Date;
+  /** Customer's report of lateness / a no-show; the admin confirms (cancel + refund) or dismisses it. */
+  issue?: { reason: 'late' | 'no_show' | 'other'; message: string; at: Date; status: 'open' | 'refunded' | 'dismissed'; resolved_at?: Date; resolved_by?: string };
   status_history: StatusEvent[];
   created_at: Date;
   updated_at: Date;
@@ -187,7 +196,8 @@ export async function customerCancelBooking(bookingId: string, customer: { user_
 
 // ---- Assignee side (pandit for puja / mantra, astrologer for consultation) ---------------------
 
-export type ExpertAction = 'accept' | 'complete' | 'decline';
+export type ExpertAction = 'accept' | 'start' | 'complete' | 'decline';
+export const START_EARLY_MS = 30 * 60 * 1000; // Start opens 30 min before the booking time
 
 export async function expertUpdateBooking(bookingId: string, pandit: { user_id: string; full_name?: string }, action: ExpertAction, reason?: string, role = 'pandit'):
   Promise<{ ok: true; booking: Booking } | { ok: false; status: number; message: string }> {
@@ -202,6 +212,10 @@ export async function expertUpdateBooking(bookingId: string, pandit: { user_id: 
       filter = { ...mine, status: 'assigned' };
       update = { $set: { status: 'confirmed', updated_at: now }, $push: { status_history: ev('confirmed', `Accepted by ${role}`) } };
       break;
+    case 'start':
+      filter = { ...mine, status: 'confirmed', started_at: { $exists: false }, scheduled_at: { $lte: new Date(now.getTime() + START_EARLY_MS) } };
+      update = { $set: { started_at: now, updated_at: now }, $push: { status_history: ev('confirmed', `Started by ${role}`) } };
+      break;
     case 'complete':
       filter = { ...mine, status: 'confirmed', scheduled_at: { $lte: now } };
       update = { $set: { status: 'completed', completed_at: now, updated_at: now }, $push: { status_history: ev('completed', `Marked completed by ${role}`) } };
@@ -210,17 +224,19 @@ export async function expertUpdateBooking(bookingId: string, pandit: { user_id: 
       const why = reason?.trim().slice(0, 500);
       if (!why) return { ok: false, status: 400, message: 'A reason is required to decline' };
       filter = { ...mine, status: 'assigned' };
-      update = { $set: { status: 'pending', updated_at: now }, $unset: { assigned_to: '', assigned_name: '', assigned_username: '', assigned_type: '', assigned_at: '' },
+      update = { $set: { status: 'pending', updated_at: now }, $unset: { assigned_to: '', assigned_name: '', assigned_username: '', assigned_type: '', assigned_at: '', accept_nudges: '' },
         $push: { status_history: ev('pending', `Declined by ${pandit.full_name || role}: ${why}`) } };
       break;
     }
     default:
-      return { ok: false, status: 400, message: 'action must be accept, complete or decline' };
+      return { ok: false, status: 400, message: 'action must be accept, start, complete or decline' };
   }
   const b = await col.findOneAndUpdate(filter, update, { returnDocument: 'after' });
   if (b) return { ok: true, booking: b };
-  const cur = await col.findOne(mine, { projection: { status: 1, scheduled_at: 1 } });
+  const cur = await col.findOne(mine, { projection: { status: 1, scheduled_at: 1, started_at: 1 } });
   if (!cur) return { ok: false, status: 404, message: 'Booking not found' };
+  if (action === 'start' && cur.started_at) return { ok: false, status: 409, message: 'Already started' };
+  if (action === 'start' && cur.status === 'confirmed') return { ok: false, status: 400, message: 'You can start up to 30 minutes before the booking time' };
   if (action === 'complete' && cur.status === 'confirmed') return { ok: false, status: 400, message: 'You can mark it completed only after the scheduled time' };
   return { ok: false, status: 409, message: `Cannot ${action} a ${cur.status} booking` };
 }

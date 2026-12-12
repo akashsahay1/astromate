@@ -14,6 +14,7 @@ import '../../models/site_content.dart';
 import '../../services/service_locator.dart';
 import '../bookings/puja_services.dart' show PujaDetailScreen;
 import 'articles.dart';
+import '../notifications/notifications.dart' show NotificationBell;
 import '../../common/utils/format.dart';
 
 /// Customer home (approved design 2026-11-28): one admin banner image with glass chips on top,
@@ -294,6 +295,16 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                 Expanded(child: Align(alignment: Alignment.centerLeft, child: _userChip())),
                 // cart only once something is in it, just left of the logo
                 if (w.cartCount > 0) ...[const SizedBox(width: 10), _cartChip()],
+                const SizedBox(width: 10),
+                NotificationBell(
+                  button: (tap) => GestureDetector(
+                    onTap: tap,
+                    child: _glass(
+                      shape: BoxShape.circle,
+                      child: const SizedBox(width: 40, height: 40, child: Icon(Icons.notifications_outlined, color: Colors.white, size: 20)),
+                    ),
+                  ),
+                ),
                 const SizedBox(width: 10),
                 _glass(
                   shape: BoxShape.circle,

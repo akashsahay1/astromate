@@ -24,7 +24,16 @@ export async function GET(request: NextRequest) {
     col.find(q, { projection: PUBLIC_FIELDS }).sort({ created_at: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
     col.countDocuments(q),
   ]);
-  return NextResponse.json({ success: true, data: { bookings, pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } } });
+  // Late (15 min past its time, not started): the customer may call the expert and report it
+  const isLate = (b: Record<string, unknown>) => b.status === 'confirmed' && !!b.late_at && !b.started_at && !!b.assigned_to;
+  const late = bookings.filter(isLate);
+  const phones = late.length ? new Map((await (await DatabaseService.getCollection('users'))
+    .find({ user_id: { $in: late.map(b => b.assigned_to) } }, { projection: { user_id: 1, phone_number: 1 } }).toArray()).map(u => [u.user_id, String(u.phone_number || '')])) : null;
+  const out = bookings.map(({ accept_nudges: _a, start_nudges: _s, ...b }) => {
+    const l = isLate(b);
+    return { ...b, can_report: l && b.issue?.status !== 'open', ...(l && { expert_phone: phones?.get(b.assigned_to) || '' }) };
+  });
+  return NextResponse.json({ success: true, data: { bookings: out, pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } } });
 }
 
 export async function POST(request: NextRequest) {

@@ -229,7 +229,8 @@ export class NotificationService {
         },
         apns: {
           headers: {
-            'apns-priority': isCallNotification ? '10' : '5', // 10 = immediate, 5 = normal
+            // 10 = immediate (with sound); 5 = whenever convenient for the battery
+            'apns-priority': isCallNotification || notification.priority === NotificationPriority.HIGH || notification.priority === NotificationPriority.URGENT ? '10' : '5',
             // Always 'alert': FCM can't deliver 'voip' pushes (those need a PushKit token sent straight to APNs)
             'apns-push-type': 'alert'
           },
@@ -480,36 +481,12 @@ export class NotificationService {
   /**
    * Get notification channel ID for Android
    */
-  static getNotificationChannelId(type: NotificationType): string {
-    switch (type) {
-      case NotificationType.CHAT_MESSAGE:
-      case NotificationType.SESSION_STARTED:
-      case NotificationType.SESSION_ENDED:
-        return 'chat_channel';
-      
-      case NotificationType.CALL_REQUEST:
-      case NotificationType.CALL_ACCEPTED:
-      case NotificationType.CALL_REJECTED:
-        return 'calls_channel';
-      
-      case NotificationType.PAYMENT_SUCCESS:
-      case NotificationType.PAYMENT_FAILED:
-      case NotificationType.WALLET_RECHARGED:
-      case NotificationType.WITHDRAWAL_PROCESSED:
-        return 'payments_channel';
-      
-      case NotificationType.ORDER_PLACED:
-      case NotificationType.ORDER_SHIPPED:
-      case NotificationType.ORDER_DELIVERED:
-        return 'orders_channel';
-      
-      case NotificationType.PROMOTIONAL:
-        return 'promotional_channel';
-      
-      default:
-        return 'default_channel';
-    }
+  /** Android channel for non-call pushes. The app creates 'alerts' (high importance: sound + pop-up);
+   *  the old per-type ids were never created by the app, so Android filed them as silent. */
+  static getNotificationChannelId(_type: NotificationType): string {
+    return 'alerts';
   }
+
 
   /** Email version of a notification (designs in email-templates.ts). */
   static getEmailTemplate(type: NotificationType, data: Record<string, unknown> = {}): Mail {

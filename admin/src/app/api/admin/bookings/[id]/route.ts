@@ -6,6 +6,8 @@ import { bookingAssignedCustomerEmail, bookingAssignedExpertEmail } from '@/lib/
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import { assigneeType, CAN_ASSIGN, CAN_CANCEL, NEXT_STATUS, refundBooking, type BookingStatus, type StatusEvent } from '@/lib/bookings';
 import { bookingAlert } from '@/lib/booking-alerts';
+import { alertUser } from '@/lib/alerts';
+import { NotificationType } from '@/lib/notifications';
 
 type Ctx = { params: Promise<{ id: string }> };
 const fail = (status: number, message: string) => NextResponse.json({ success: false, message }, { status });
@@ -59,7 +61,7 @@ async function handlePATCH(req: AuthenticatedNextRequest, ctx: Ctx) {
       if (u.user_type !== want) return fail(400, `${booking.booking_type} bookings must be assigned to a ${want}`);
       if (u.account_status !== 'active' || u.verification_status !== 'verified') return fail(400, `${u.full_name} is not an active, verified ${want}`);
       ev = event('assigned', `Assigned to ${u.full_name}${u.username ? ` (@${u.username})` : ''}`);
-      set = { status: 'assigned', assigned_to: u.user_id, assigned_name: u.full_name, assigned_username: u.username || null, assigned_type: want, assigned_at: now };
+      set = { status: 'assigned', assigned_to: u.user_id, assigned_name: u.full_name, assigned_username: u.username || null, assigned_type: want, assigned_at: now, accept_nudges: 0 };
       allowedFrom = CAN_ASSIGN;
       break;
     }
@@ -76,8 +78,16 @@ async function handlePATCH(req: AuthenticatedNextRequest, ctx: Ctx) {
       const reason = String(body.reason || '').trim().slice(0, 500);
       if (!reason) return fail(400, 'A cancellation reason is required');
       ev = event('cancelled', reason);
-      set = { status: 'cancelled', cancel_reason: reason };
+      set = { status: 'cancelled', cancel_reason: reason,
+        ...(booking.issue?.status === 'open' && { 'issue.status': 'refunded', 'issue.resolved_at': now, 'issue.resolved_by': byName }) };
       allowedFrom = CAN_CANCEL;
+      break;
+    }
+    case 'dismiss_issue': {
+      if (booking.issue?.status !== 'open') return fail(400, 'There is no open report on this booking');
+      ev = event(current, `Customer report dismissed${body.note ? `: ${String(body.note).slice(0, 300)}` : ''}`);
+      set = { 'issue.status': 'dismissed', 'issue.resolved_at': now, 'issue.resolved_by': byName };
+      allowedFrom = [current];
       break;
     }
     default:
@@ -95,6 +105,8 @@ async function handlePATCH(req: AuthenticatedNextRequest, ctx: Ctx) {
     emailAssigned(updated).catch(e => console.error('booking assigned emails failed:', e));
     bookingAlert('assigned', updated as never, { previousExpert: booking.assigned_to });
   }
+  if (body.action === 'dismiss_issue') alertUser(String(updated.customer_id), 'We looked into your report',
+    `Our team reviewed your report on ${updated.service_name}. Contact Astromate support if you still need help.`, { booking_id: String(updated.booking_id), for: 'customer' }, NotificationType.BOOKING_UPDATE);
   if (body.action === 'status' && (updated.status === 'confirmed' || updated.status === 'completed')) bookingAlert(updated.status, updated as never);
   if (body.action === 'cancel') {
     const refunded = updated.payment_status === 'paid' ? await refundBooking(updated._id) : 0; // wallet-paid → money back

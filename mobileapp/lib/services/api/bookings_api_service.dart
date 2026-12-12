@@ -79,6 +79,10 @@ class BookingsApi {
   static Future<String> cancel(String bookingId) =>
       _run(() async => '${(await _dio.post('/bookings/$bookingId/cancel', data: {})).data['message'] ?? 'Booking cancelled'}');
 
+  /// reason: late | no_show | other. Allowed once the booking is 15 min late and not started.
+  static Future<String> report(String bookingId, String reason, String message) =>
+      _run(() async => '${(await _dio.post('/bookings/$bookingId/report', data: {'reason': reason, 'message': message})).data['message'] ?? 'Reported'}');
+
   // ---- assignee: role 'pandit' (puja / mantra) or 'astrologer' (consultation plans) ----
   static Future<List<Booking>> assignedBookings(String role, List<String> statuses) =>
       _run(() async => _list(await _dio.get('/$role/bookings', queryParameters: {'status': statuses.join(','), 'limit': 50})));
@@ -86,7 +90,7 @@ class BookingsApi {
   static Future<Map<String, dynamic>> assignedSummary(String role) =>
       _run(() async => Map<String, dynamic>.from((await _dio.get('/$role/summary')).data['data'] ?? {}));
 
-  /// action: accept | complete | decline (decline needs a reason).
+  /// action: accept | start | complete | decline (decline needs a reason).
   static Future<void> assignedAction(String role, String bookingId, String action, {String? reason}) =>
       _run(() => _dio.patch('/$role/bookings/$bookingId', data: {'action': action, 'reason': ?reason}));
 }

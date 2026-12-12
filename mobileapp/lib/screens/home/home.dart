@@ -1275,7 +1275,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         ),
         _roundIcon(Icons.help_outline, 'Help', _openHelp),
         const SizedBox(width: 8),
-        _roundIcon(Icons.notifications_outlined, 'Notifications', _openNotifications),
+        NotificationBell(button: (tap) => _roundIcon(Icons.notifications_outlined, 'Notifications', tap)),
       ],
     );
   }

@@ -148,6 +148,21 @@ class UserApiService {
         },
       );
 
+  // ---- Expert certificates (name + photo, public) ----
+
+  Future<({List<Map<String, dynamic>> items, bool locked})> getCertificates() => _req(() => _dio.get('/users/certificates'), (d) {
+        final data = _data(d);
+        return (items: [for (final c in (data['certificates'] as List? ?? const [])) Map<String, dynamic>.from(c as Map)], locked: data['locked'] == true);
+      });
+
+  Future<void> addCertificate(String name, String imagePath) async {
+    final form = FormData.fromMap({'name': name, 'file': await _file(imagePath)});
+    await _req(() => _dio.post('/users/certificates', data: form), (d) => _ok(d, 'Could not add the certificate'));
+  }
+
+  Future<void> deleteCertificate(String id) =>
+      _req(() => _dio.delete('/users/certificates', queryParameters: {'id': id}), (d) => _ok(d, 'Could not remove the certificate'));
+
   Future<User> getCurrentUser() => _req(() => _dio.get('/users/profile'), (d) => User.fromJson(d['user'] ?? d['data'] ?? d));
 
   /// JSON, or multipart when an image is attached.
