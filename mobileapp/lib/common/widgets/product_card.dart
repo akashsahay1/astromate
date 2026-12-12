@@ -76,20 +76,10 @@ class _ProductCardState extends State<ProductCard> {
 
   Widget _buildProductImage() {
     if (widget.product.fixedImageUrl?.isNotEmpty == true) {
-      return Image.network(
+      return netImage(
         widget.product.fixedImageUrl!,
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) => _buildPlaceholderImage(),
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return Center(
-            child: CircularProgressIndicator(
-              value: loadingProgress.expectedTotalBytes != null ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes! : null,
-              strokeWidth: 2,
-              color: B.red,
-            ),
-          );
-        },
       );
     }
 

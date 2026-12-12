@@ -181,15 +181,18 @@ class CallkitNotificationManager(
     }
 
     @SuppressLint("MissingPermission")
-    fun getIncomingNotification(data: Bundle): CallkitNotification? {
+    fun getIncomingNotification(data: Bundle, quiet: Boolean = false): CallkitNotification? {
         data.putLong(EXTRA_TIME_START_CALL, System.currentTimeMillis())
+        // Astromate: quiet = the full ring screen is already open, so post on the low-importance channel
+        // (no pop-up banner on top of it); the notification still lets them get back to the call
+        val channelId = if (quiet) NOTIFICATION_CHANNEL_ID_ONGOING else NOTIFICATION_CHANNEL_ID_INCOMING
 
         val notificationId =
             data.getString(CallkitConstants.EXTRA_CALLKIT_ID, "callkit_incoming").hashCode()
         createNotificationChanel(data)
 
-        notificationBuilder = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID_INCOMING)
-        notificationBuilder?.setChannelId(NOTIFICATION_CHANNEL_ID_INCOMING)
+        notificationBuilder = NotificationCompat.Builder(context, channelId)
+        notificationBuilder?.setChannelId(channelId)
         notificationBuilder?.setDefaults(NotificationCompat.DEFAULT_VIBRATE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             notificationBuilder?.setCategory(NotificationCompat.CATEGORY_CALL)
@@ -222,8 +225,8 @@ class CallkitNotificationManager(
             notificationBuilder?.color = Color.parseColor(actionColor)
         } catch (_: Exception) {
         }
-        notificationBuilder?.setChannelId(NOTIFICATION_CHANNEL_ID_INCOMING)
-        notificationBuilder?.priority = NotificationCompat.PRIORITY_MAX
+        notificationBuilder?.setChannelId(channelId)
+        notificationBuilder?.priority = if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MAX
         val isCustomNotification =
             data.getBoolean(CallkitConstants.EXTRA_CALLKIT_IS_CUSTOM_NOTIFICATION, false)
         val isCustomSmallExNotification =
@@ -1026,8 +1029,8 @@ class CallkitNotificationManager(
     // End Signify modification
 
     @SuppressLint("MissingPermission")
-    fun showIncomingNotification(data: Bundle) {
-        val callkitNotification = getIncomingNotification(data)
+    fun showIncomingNotification(data: Bundle, quiet: Boolean = false) {
+        val callkitNotification = getIncomingNotification(data, quiet)
         if (incomingChannelEnabled()) {
             callkitSoundPlayerManager?.play(data)
             // Start Signify modification

@@ -256,7 +256,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
     final loading = Container(
       color: B.fill,
       alignment: const Alignment(0, 0.2),
-      child: const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: B.faint)),
+      child: const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: B.red)),
     );
     // No admin banner → the fallback opens the horoscope
     final Map<String, dynamic> tapTarget =
@@ -275,7 +275,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
               onTap: w.onBannerTap == null ? null : () => w.onBannerTap!(tapTarget),
               child: url == null
                   ? (_bannerFetched ? placeholder : loading)
-                  : Image.network(
+                  : netImage(
                       url,
                       fit: BoxFit.cover,
                       alignment: Alignment.bottomCenter,
@@ -292,8 +292,20 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             child: Row(
               children: [
                 Expanded(child: Align(alignment: Alignment.centerLeft, child: _userChip())),
+                // cart only once something is in it, just left of the logo
+                if (w.cartCount > 0) ...[const SizedBox(width: 10), _cartChip()],
                 const SizedBox(width: 10),
-                _cartChip(),
+                _glass(
+                  shape: BoxShape.circle,
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Image.asset('assets/images/logo_mark_white.png', semanticLabel: 'Astromate'),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -334,7 +346,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                   // the user's own photo; the person icon only when there is none (or it fails to load)
                   child: (w.userImage ?? '').isEmpty
                       ? const Icon(Icons.person_outline, color: Colors.white, size: 18)
-                      : Image.network(w.userImage!, fit: BoxFit.cover,
+                      : netImage(w.userImage!, fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => const Icon(Icons.person_outline, color: Colors.white, size: 18)),
                 ),
               ),
@@ -397,7 +409,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
 
   Widget _cartChip() => Semantics(
     button: true,
-    label: w.cartCount > 0 ? 'Cart, ${w.cartCount} items' : 'Cart',
+    label: 'Cart, ${w.cartCount} items',
     excludeSemantics: true,
     child: GestureDetector(
       onTap: w.onCart,
@@ -408,8 +420,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             shape: BoxShape.circle,
             child: const SizedBox(width: 40, height: 40, child: Icon(Icons.shopping_bag_outlined, color: Colors.white, size: 20)),
           ),
-          if (w.cartCount > 0)
-            Positioned(
+          Positioned(
               right: -2,
               top: -2,
               child: Container(
@@ -485,8 +496,13 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Stack(children: [
-              _photo(a, height: 152),
+            // The card matches the right column's height: the photo takes any spare height (at least
+            // 152), so the details below stay tight and Call sits right under the price.
+            Expanded(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 152),
+                child: Stack(children: [
+              Positioned.fill(child: _photo(a, height: 152)),
               // Green "Online" / amber "Busy" label, none when offline
               if (statusDot(st) != null)
                 Positioned(
@@ -503,10 +519,12 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                   ),
                 ),
             ]),
-            Expanded(
-              child: Padding(
+              ),
+            ),
+            Padding(
                 padding: const EdgeInsets.all(10),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
@@ -514,8 +532,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       children: [
                         Expanded(child: _nameTick(a, 16)),
                         const SizedBox(width: 4),
-                        // rating and experience, right of the username
-                        _ratingExp(a, 13),
+                        _rating(a, 13),
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -529,13 +546,16 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       style: const TextStyle(fontSize: 13, color: B.ink2),
                     ),
                     const SizedBox(height: 4),
-                    _rate(a.callRate, 18),
-                    const Spacer(),
+                    // experience on the price line, so the name sits right above the languages
+                    Row(children: [
+                      _rate(a.callRate, 18),
+                      const Spacer(),
+                      AmBadge('${a.experienceYears}+ yrs', tone: AmTone.warn),
+                    ]),
                     const SizedBox(height: 10),
                     _callOrBusy(a, st),
                   ],
                 ),
-              ),
             ),
           ],
         ),
@@ -650,19 +670,20 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
         child: Text('No astrologers available', style: TextStyle(color: B.mute)),
       );
     }
-    return GridView.builder(
-      shrinkWrap: true,
-      padding: EdgeInsets.zero,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: list.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        mainAxisExtent: 248 * _scale(context),
-      ),
-      itemBuilder: (_, i) => _astrologerCard(list[i]),
-    );
+    // Rows of two, each row as tall as its taller card: the card fits its content (same padding on
+    // every side, no empty band above Call) and both Call buttons in a row still line up.
+    return Column(children: [
+      for (var r = 0; r < list.length; r += 2) ...[
+        if (r > 0) const SizedBox(height: 10),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: _astrologerCard(list[r])),
+            const SizedBox(width: 10),
+            Expanded(child: r + 1 < list.length ? _astrologerCard(list[r + 1]) : const SizedBox()),
+          ]),
+        ),
+      ],
+    ]);
   }
 
   Widget _astrologerCard(Astrologer a) {
@@ -698,12 +719,14 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       ),
                     ),
                 ]),
-                const Spacer(),
-                _ratingExp(a, 16),
+                const SizedBox(width: 6),
+                // shrinks a little on narrow cards instead of overflowing
+                Expanded(child: Align(alignment: Alignment.topRight, child: FittedBox(fit: BoxFit.scaleDown, child: _ratingExp(a, 16)))),
               ],
             ),
             const SizedBox(height: 8),
-            _nameTick(a, 15),
+            // fixed line height: a long name is shrunk to fit, but the card height stays the same
+            SizedBox(height: 18, child: Align(alignment: Alignment.centerLeft, child: _nameTick(a, 15))),
             const SizedBox(height: 2),
             _langRow(a),
             const SizedBox(height: 4),
@@ -715,9 +738,9 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
             ),
             const SizedBox(height: 4),
             _rate(a.callRate, 16),
-            // spare height goes above the button, so Call buttons still line up across the row
+            // only used when the other card in the row is taller: keeps the Call buttons level
             const Spacer(),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             _callOrBusy(a, st),
           ],
         ),
@@ -726,14 +749,16 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
   }
 
   /// Star rating (or "New") over an "N+ yrs" badge, right-aligned; [star] is the icon size.
-  Widget _ratingExp(Astrologer a, double star) => Column(
-    crossAxisAlignment: CrossAxisAlignment.end,
-    children: [
-      Row(mainAxisSize: MainAxisSize.min, children: [
+  Widget _rating(Astrologer a, double star) => Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.star_rounded, size: star, color: B.yellow600),
         Text(a.rating > 0 ? a.rating.toStringAsFixed(1) : 'New',
             style: TextStyle(fontSize: star * 0.8, fontWeight: FontWeight.w700, color: B.ink)),
-      ]),
+      ]);
+
+  Widget _ratingExp(Astrologer a, double star) => Column(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      _rating(a, star),
       const SizedBox(height: 4),
       AmBadge('${a.experienceYears}+ yrs', tone: AmTone.warn),
     ],
@@ -791,7 +816,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
       ),
     );
     if (url == null || url.isEmpty) return fallback;
-    return Image.network(
+    return netImage(
       url,
       height: height,
       width: width ?? double.infinity,
@@ -1046,7 +1071,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                     color: B.fill,
                     child: img == null
                         ? const Icon(Icons.shopping_bag_outlined, color: B.mute)
-                        : Image.network(
+                        : netImage(
                             img,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported_outlined, color: B.mute),

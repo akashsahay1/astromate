@@ -104,7 +104,7 @@ class ConsultationDetailsScreen extends StatelessWidget {
       child: consultation.clientImage.isEmpty
           ? fallback
           : ClipOval(
-              child: Image.network(consultation.clientImage, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback),
+              child: netImage(consultation.clientImage, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback),
             ),
     );
   }

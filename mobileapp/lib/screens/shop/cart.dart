@@ -225,12 +225,10 @@ Widget cartItemImage(CartItem item, {BoxFit fit = BoxFit.cover, double iconSize 
   final placeholder = Center(child: Icon(Icons.shopping_bag_outlined, size: iconSize, color: B.warnInk));
   final url = item.productImage;
   if (url == null || url.isEmpty) return placeholder;
-  return Image.network(
+  return netImage(
     url,
     fit: fit,
     errorBuilder: (context, error, stackTrace) => placeholder,
-    loadingBuilder: (context, child, progress) =>
-        progress == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2, color: B.red)),
   );
 }
 

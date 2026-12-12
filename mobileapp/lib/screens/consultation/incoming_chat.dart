@@ -125,7 +125,7 @@ class _IncomingChatScreenState extends State<IncomingChatScreen> {
       height: 72,
       child: ClipOval(
         child: avatar.isNotEmpty
-            ? Image.network(
+            ? netImage(
                 avatar,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) => _buildDefaultAvatar(name),

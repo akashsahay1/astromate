@@ -291,13 +291,10 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
       child: Text(initials, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: B.warnInk)),
     );
     if (url.isEmpty) return fallback;
-    return Image.network(
+    return netImage(
       url,
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => fallback,
-      loadingBuilder: (context, child, progress) => progress == null
-          ? child
-          : Container(color: B.line, alignment: Alignment.center, child: const CircularProgressIndicator(strokeWidth: 2, color: B.red)),
     );
   }
 
@@ -433,21 +430,12 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
         width: 50,
         height: 50,
         child: imageUrl != null
-            ? Image.network(
+            ? netImage(
                 imageUrl,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   // Fallback to letter avatar on error
                   return _buildLetterAvatar(userName);
-                },
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return Container(
-                    color: B.fill,
-                    child: const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2, color: B.red),
-                    ),
-                  );
                 },
               )
             : _buildLetterAvatar(userName),

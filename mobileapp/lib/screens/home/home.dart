@@ -52,8 +52,9 @@ import '../../services/webrtc/webrtc_service.dart' show WebRTCService, CallState
 import '../../services/wallet/wallet_service.dart';
 import '../../services/notifications/notification_service.dart';
 import '../../services/call/call_service.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import '../../models/call.dart';
-import '../consultation/incoming_call.dart';
+import '../../services/api/error_reporting_service.dart';
 import '../consultation/incoming_chat.dart';
 import '../consultation/active_call.dart';
 import '../../common/utils/format.dart' show rupees;
@@ -95,8 +96,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   bool _isLoadingAstrologers = true;
   int _selectedBottomNavIndex = 0;
 
-  // Track if IncomingCallScreen is showing (to prevent CallKit race condition)
-  bool _isIncomingCallScreenShowing = false;
 
   // Track session ID being handled by Flutter UI (to prevent CallKit from rejecting it)
   // Calls/chat requests already shown ('call:<id>' / 'chat:<id>'): the socket and the push both announce each one
@@ -206,12 +205,8 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       'rate_per_minute': data['rate_per_minute'] ?? 0,
     };
 
-    // Navigate to the active call screen. If the in-app ringing screen is open (answered from the
-    // notification instead), replace it, or it reappears after the call and a tap there rejects.
     if (mounted) {
-      final nav = Navigator.of(context);
-      final open = _isIncomingCallScreenShowing ? nav.pushReplacement : nav.push;
-      open(
+      Navigator.of(context).push(
         MaterialPageRoute(
           builder: (context) => ActiveCallScreen(
             callData: normalizedData,
@@ -236,11 +231,9 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // If this is the same session we're tracking (regardless of how it was set), don't reject
     if (sessionId != null && _activeIncomingSessionId != null && sessionId == _activeIncomingSessionId) return;
 
-    // Also check the screen flag as backup
-    if (_isIncomingCallScreenShowing) return;
-
     // Only send reject if this session is NOT being handled by Flutter UI
     // This happens when app is in background/killed and user ACTUALLY declines from CallKit
+    ErrorReportingService.callTrace('decline -> reject_call', 'session=$sessionId');
     if (sessionId != null && sessionId.isNotEmpty) {
       await _socketService.rejectCallSession(sessionId, reason: 'declined');
     }
@@ -474,33 +467,22 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Show incoming call screen
-  void _showIncomingCallDialog(Map<String, dynamic> callData) {
-    if (!mounted) return;
+  /// Incoming call reported by the socket (or the push while the app is open): ring it on the same
+  /// native call screen the push uses, so every case looks and sounds the same.
+  Future<void> _showIncomingCallDialog(Map<String, dynamic> callData) async {
     final sid = callData['session_id']?.toString();
-    // Socket event and push notification both arrive for the same call — show one screen.
-    // Also never ring over a call that's already in progress.
-    // Socket event and push both arrive for the same call: show it once, and never again after it's handled
-    if (_isIncomingCallScreenShowing || sid == null || !_seenIncomingIds.add('call:$sid')) return;
-    // One ring screen per call: iPhone always rings through the system call screen (Apple requires it),
-    // and on Android this in-app screen is only for when the app is open; closed/background uses the system one.
-    if (Platform.isIOS || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    // iPhone rings through its VoIP push / CallKit; never ring over a call already in progress
+    if (Platform.isIOS || sid == null || !_seenIncomingIds.add('call:$sid')) return;
     if (!const {CallState.idle, CallState.ended, CallState.rejected, CallState.failed}.contains(getIt<WebRTCService>().callState)) return;
-
-    // Set flags to prevent CallKit from rejecting
-    _isIncomingCallScreenShowing = true;
-    _activeIncomingSessionId = callData['session_id']?.toString();
-
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => IncomingCallScreen(callData: callData),
-        fullscreenDialog: true,
-      ),
-    ).then((_) {
-      // Clear flags when IncomingCallScreen is closed
-      _isIncomingCallScreenShowing = false;
-      _activeIncomingSessionId = null;
-    });
+    final ringing = await FlutterCallkitIncoming.activeCalls();
+    if (ringing.any((c) => c.id.toLowerCase() == callUuid(sid).toLowerCase())) return; // push already rang it
+    await _notificationService.showCallNotification(
+      callerId: callData['caller_id']?.toString() ?? '',
+      callerName: callData['caller_name']?.toString() ?? 'Incoming Call',
+      callType: callData['call_type']?.toString() ?? 'voice',
+      sessionId: sid,
+      extraData: callData,
+    );
   }
 
   Future<void> _loadAstrologerDashboard() async {
@@ -1162,19 +1144,12 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
           style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: B.warnInk)),
     );
     if (url == null || url.isEmpty) return fallback;
-    return Image.network(
+    return netImage(
       url,
       width: 70,
       height: 70,
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => fallback,
-      loadingBuilder: (_, child, progress) => progress == null
-          ? child
-          : Container(
-              color: B.yellow50,
-              alignment: Alignment.center,
-              child: const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: B.warnInk)),
-            ),
     );
   }
 

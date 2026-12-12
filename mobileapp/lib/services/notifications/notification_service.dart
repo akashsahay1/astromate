@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import '../api/error_reporting_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -113,6 +114,7 @@ class NotificationService {
       // Listen for CallKit events
       FlutterCallkitIncoming.onEvent.listen((CallEvent? event) {
         if (event == null) return;
+        ErrorReportingService.callTrace('callkit_event ${event.runtimeType}', WidgetsBinding.instance.lifecycleState.toString());
         switch (event) {
           case CallEventActionCallAccept(:final callKitParams):
             _handleCallKitAccept(callKitParams.toJson());
@@ -152,15 +154,23 @@ class NotificationService {
   }
 
   /// Android 14+ only lets an app wake the screen with a full-screen call if the user allows it.
-  /// Astrologers receive calls, so send them to that setting once; otherwise calls are just a banner.
+  /// Astrologers receive calls, so send them to that setting (once a day while it's off); otherwise
+  /// calls are just a banner.
   Future<void> _askFullScreenCallPermission() async {
     if (!Platform.isAndroid || getIt<AuthService>().currentUser?.isAstrologer != true) return;
     try {
+      // Full-screen calls: without it a locked phone never wakes for a call.
+      // Display over other apps: without it, a call while using another app is only a small banner.
+      final fullScreen = await FlutterCallkitIncoming.canUseFullScreenIntent();
+      final overlay = await Permission.systemAlertWindow.isGranted;
+      if (fullScreen && overlay) return;
+      // Ask again (once a day) until both are allowed
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('asked_full_screen_calls') == true) return;
-      if (await FlutterCallkitIncoming.canUseFullScreenIntent()) return;
-      await prefs.setBool('asked_full_screen_calls', true);
-      await FlutterCallkitIncoming.requestFullIntentPermission();
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      if (prefs.getString('asked_call_permissions_day') == today) return;
+      await prefs.setString('asked_call_permissions_day', today);
+      if (!fullScreen) await FlutterCallkitIncoming.requestFullIntentPermission();
+      if (!overlay) await Permission.systemAlertWindow.request();
     } catch (e) {
       debugPrint('Full-screen call permission check failed: $e');
     }
@@ -308,9 +318,10 @@ class NotificationService {
     // Tapped an incoming-call push: main.dart's background handler already rang it when it arrived.
     // Ringing again could raise the call screen for a call that is long over.
     if (isBackground) return;
-    // One ring screen per call. App open on Android: the in-app ring screen shows it (via _onCallNotification
-    // below), so don't also raise the system ring screen. iPhone always rings through the system call screen.
-    if (!Platform.isAndroid) {
+    // One ring screen and one ringtone for every case: always the native call screen (same id as the
+    // push/socket, so a call reported twice still rings once)
+    ErrorReportingService.callTrace('push incoming_call', 'background=$isBackground session=${data['session_id']}');
+    {
       await showCallNotification(
         callerId: data['caller_id'] ?? '',
         callerName: data['caller_name'] ?? 'Incoming Call',
@@ -328,6 +339,7 @@ class NotificationService {
   /// Handle missed call notifications
   void _handleMissedCallNotification(Map<String, dynamic> data) async {
     // Caller hung up / nobody answered: stop the ringing CallKit screen too
+    ErrorReportingService.callTrace('missed push -> endAllCalls', 'session=${data['session_id']}');
     await FlutterCallkitIncoming.endAllCalls();
     await showGeneralNotification(
       title: 'Missed Call',
@@ -364,7 +376,7 @@ class NotificationService {
       nameCaller: callerName,
       appName: 'Astromate',
       avatar: null, // Can set avatar URL here
-      handle: callerId,
+      handle: callType.toLowerCase() == 'video' ? 'Incoming video call' : 'Incoming voice call', // banner text (was the internal user id)
       type: callType.toLowerCase() == 'video' ? 1 : 0, // 0 = audio, 1 = video
       missedCallNotification: const NotificationParams(
         showNotification: true,
@@ -376,10 +388,10 @@ class NotificationService {
       extra: extra,
       headers: <String, dynamic>{},
       android: AndroidParams(
-        textAccept: 'Accept',
+        textAccept: 'Answer',
         textDecline: 'Decline',
         isCustomNotification: false,
-        isShowLogo: true,
+        isShowLogo: false, // the ring screen shows an 'Astromate · Voice call' line instead
         ringtonePath: 'system_ringtone_default',
         backgroundColor: _hex(B.night), // same as the in-app call screen
         backgroundUrl: null,
@@ -417,6 +429,7 @@ class NotificationService {
   /// End the native call screen (call ends or is rejected). With [sessionId] only that call (its id is
   /// [callUuid], also for calls rung by a VoIP push), so a next call already ringing survives; else all.
   Future<void> endCallKit({String? sessionId}) async {
+    ErrorReportingService.callTrace('endCallKit', 'session=$sessionId');
     _connectedCallUuid = null; // we are ending it ourselves: not a hang-up from the native UI
     if (sessionId != null && sessionId.isNotEmpty) {
       await FlutterCallkitIncoming.endCall(callUuid(sessionId));

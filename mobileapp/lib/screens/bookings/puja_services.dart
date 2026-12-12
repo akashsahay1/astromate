@@ -35,7 +35,7 @@ class ServiceImage extends StatelessWidget {
     );
     final url = s.imageUrl;
     if (url == null) return fallback;
-    return Image.network(url, height: height, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback);
+    return netImage(url, height: height, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback);
   }
 }
 

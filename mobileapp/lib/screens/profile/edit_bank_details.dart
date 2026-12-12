@@ -100,7 +100,7 @@ class _EditBankDetailsScreenState extends State<EditBankDetailsScreen> {
     if (!hasImage) return GestureDetector(onTap: _isProfileLocked ? null : _pickPanCardImage, child: _buildPanCardPlaceholder());
     final img = _selectedPanCardImage != null
         ? Image.file(_selectedPanCardImage!, width: double.infinity, height: 150, fit: BoxFit.cover)
-        : Image.network(absoluteUrl(_currentPanCardUrl!), width: double.infinity, height: 150, fit: BoxFit.cover,
+        : netImage(absoluteUrl(_currentPanCardUrl!), width: double.infinity, height: 150, fit: BoxFit.cover,
             errorBuilder: (context, error, stackTrace) => Container(height: 150, color: B.fill, child: const Icon(Icons.credit_card, color: B.mute, size: 36)));
     return Semantics(
       button: !_isProfileLocked,

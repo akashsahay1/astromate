@@ -134,7 +134,7 @@ Widget _netImage(
   );
   return url == null
       ? fb
-      : Image.network(
+      : netImage(
           url,
           width: width,
           height: height,

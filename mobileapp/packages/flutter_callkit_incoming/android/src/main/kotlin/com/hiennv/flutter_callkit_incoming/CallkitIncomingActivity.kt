@@ -60,10 +60,8 @@ class CallkitIncomingActivity : Activity() {
             val intent = Intent("${context.packageName}.${ACTION_ENDED_CALL_INCOMING}")
             intent.putExtra("ACCEPTED", isAccepted)
             intent.setPackage(context.packageName)
-            intent.setClassName(
-                context.packageName,
-                "com.hiennv.flutter_callkit_incoming.CallkitIncomingActivity"
-            )
+            // No setClassName: a broadcast addressed to an Activity class is never delivered to the
+            // receiver this Activity registers, so the ring screen stayed up ~25s after the caller hung up
             return intent
         }
     }
@@ -209,12 +207,18 @@ class CallkitIncomingActivity : Activity() {
         val textColor = data?.getString(CallkitConstants.EXTRA_CALLKIT_TEXT_COLOR, "#ffffff")
         val isShowCallID = data?.getBoolean(CallkitConstants.EXTRA_CALLKIT_IS_SHOW_CALL_ID, false)
         tvNameCaller.text = data?.getString(CallkitConstants.EXTRA_CALLKIT_NAME_CALLER, "")
-        tvNumber.text = data?.getString(CallkitConstants.EXTRA_CALLKIT_HANDLE, "")
-        tvNumber.visibility = if (isShowCallID == true) View.VISIBLE else View.INVISIBLE
+        // Astromate: match the in-app ring screen (top label, initials, "Incoming voice call…")
+        val isVideoCall = (data?.getInt(CallkitConstants.EXTRA_CALLKIT_TYPE, 0) ?: 0) > 0
+        val name = data?.getString(CallkitConstants.EXTRA_CALLKIT_NAME_CALLER, "") ?: ""
+        findViewById<TextView>(R.id.tvTopLabel).text = if (isVideoCall) "Astromate · Video call" else "Astromate · Voice call"
+        findViewById<TextView>(R.id.tvInitials).text =
+            name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "?" }
+        tvNumber.text = if (isVideoCall) "Incoming video call…" else "Incoming voice call…"
+        tvNumber.visibility = View.VISIBLE
 
         try {
             tvNameCaller.setTextColor(Color.parseColor(textColor))
-            tvNumber.setTextColor(Color.parseColor(textColor))
+            tvNumber.setTextColor(Color.parseColor("#B3FFFFFF"))
         } catch (error: Exception) {
         }
 
@@ -265,7 +269,7 @@ class CallkitIncomingActivity : Activity() {
         }
 
         val declineCallColor =
-            data?.getString(CallkitConstants.EXTRA_CALLKIT_DECLINE_COLOR, "#F44336")
+            data?.getString(CallkitConstants.EXTRA_CALLKIT_DECLINE_COLOR, "#DB0007")
         try {
             ivDeclineCall.setBackground(AppUtils.createCircleDrawable(Color.parseColor(declineCallColor)))
         } catch (error: Exception) {
@@ -280,7 +284,7 @@ class CallkitIncomingActivity : Activity() {
         val backgroundColor =
             data?.getString(CallkitConstants.EXTRA_CALLKIT_BACKGROUND_COLOR, "#0955fa")
         try {
-            ivBackground.setBackgroundColor(Color.parseColor(backgroundColor))
+            ivBackground.setBackgroundResource(R.drawable.bg_call_astromate) // Astromate brand glow
         } catch (error: Exception) {
         }
         var backgroundUrl = data?.getString(CallkitConstants.EXTRA_CALLKIT_BACKGROUND_URL, "")

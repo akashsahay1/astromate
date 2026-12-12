@@ -379,7 +379,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       height: 38,
       child: ClipOval(
         child: hasImage
-            ? Image.network(
+            ? netImage(
                 fullImageUrl,
                 width: 38,
                 height: 38,
@@ -530,26 +530,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
             maxWidth: 200,
             maxHeight: 200,
           ),
-          child: Image.network(
+          child: netImage(
             fullImageUrl,
             fit: BoxFit.cover,
-            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return Container(
-                width: 150,
-                height: 150,
-                color: B.fill,
-                child: Center(
-                  child: CircularProgressIndicator(
-                    value: loadingProgress.expectedTotalBytes != null
-                        ? loadingProgress.cumulativeBytesLoaded /
-                            loadingProgress.expectedTotalBytes!
-                        : null,
-                    strokeWidth: 2,
-                  ),
-                ),
-              );
-            },
             errorBuilder: (context, error, stackTrace) {
               return Container(
                 width: 150,
@@ -599,7 +582,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               panEnabled: true,
               minScale: 0.5,
               maxScale: 4,
-              child: Image.network(
+              child: netImage(
                 imageUrl,
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, loadingProgress) {
@@ -708,6 +691,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     OutlineInputBorder border(Color c, [double w = 1]) =>
         OutlineInputBorder(borderRadius: BorderRadius.circular(B.rField), borderSide: BorderSide(color: c, width: w));
     return Container(
+      // Keyed: the "typing…" bubble above it is also a Container, and without a key Flutter reused this
+      // box for the bubble and rebuilt the text field, so the other side typing closed your keyboard
+      key: const ValueKey('chat-message-input'),
       padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
       decoration: const BoxDecoration(
         color: B.surface,

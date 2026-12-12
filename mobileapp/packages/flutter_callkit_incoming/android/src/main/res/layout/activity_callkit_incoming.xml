@@ -44,6 +44,17 @@
                 tools:ignore="ContentDescription" />
 
 
+            <TextView
+                android:id="@+id/tvInitials"
+                android:layout_width="@dimen/size_avatar"
+                android:layout_height="@dimen/size_avatar"
+                android:layout_centerInParent="true"
+                android:background="@drawable/bg_initials_astromate"
+                android:gravity="center"
+                android:textColor="#171412"
+                android:textSize="38sp"
+                android:textStyle="bold" />
+
             <de.hdodenhof.circleimageview.CircleImageView
                 android:id="@+id/ivAvatar"
                 android:layout_width="@dimen/size_avatar"
@@ -76,6 +87,7 @@
                     android:maxLines="1"
                     android:textColor="@android:color/white"
                     android:textSize="@dimen/size_text_name"
+                    android:textStyle="bold"
                     app:autoSizeMaxTextSize="@dimen/size_text_name"
                     app:autoSizeMinTextSize="12sp"
                     app:autoSizeStepGranularity="2sp"
@@ -202,5 +214,15 @@
         </LinearLayout>
 
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvTopLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginTop="56dp"
+        android:textColor="#B3FFFFFF"
+        android:textSize="12sp" />
 
 </RelativeLayout>

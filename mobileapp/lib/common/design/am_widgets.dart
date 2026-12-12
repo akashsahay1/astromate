@@ -245,6 +245,8 @@ class AmButton extends StatelessWidget {
         foregroundColor: fg,
         disabledForegroundColor: kind == AmButtonKind.text ? B.faint : (loading ? fg : B.faint),
         minimumSize: Size(expand ? double.infinity : 0, small ? 38 : 50),
+        // small buttons sit inside cards: no invisible extra tap margin, so card padding looks even
+        tapTargetSize: small ? MaterialTapTargetSize.shrinkWrap : null,
         padding: EdgeInsets.symmetric(horizontal: small ? 14 : 18),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(small ? 11 : 14), side: side ?? BorderSide.none),
         textStyle: TextStyle(fontFamily: B.font, fontWeight: FontWeight.w600, fontSize: small ? 13 : 15),
@@ -898,4 +900,43 @@ abstract final class AmTopic {
   static const chat = (Icons.chat_bubble_outline, AmTone.danger);
   static const orders = (Icons.shopping_bag_outlined, AmTone.neutral);
   static const bookings = (Icons.event_note_outlined, AmTone.danger);
+}
+
+/// Every network image in the app goes through this, so they all show the same loading placeholder
+/// (grey box + spinner, like the home banner) instead of popping in from blank.
+Widget netImage(
+  String url, {
+  double? width,
+  double? height,
+  BoxFit? fit,
+  AlignmentGeometry alignment = Alignment.center,
+  bool gaplessPlayback = false,
+  ImageErrorWidgetBuilder? errorBuilder,
+  ImageLoadingBuilder? loadingBuilder,
+}) =>
+    Image.network(
+      url,
+      width: width,
+      height: height,
+      fit: fit,
+      alignment: alignment,
+      gaplessPlayback: gaplessPlayback,
+      errorBuilder: errorBuilder,
+      loadingBuilder: loadingBuilder ?? (_, child, progress) => progress == null ? child : const ImageLoading(),
+    );
+
+/// The image loading placeholder: grey box with a spinner sized to the image (small for avatars).
+class ImageLoading extends StatelessWidget {
+  const ImageLoading({super.key});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (_, c) {
+        final side = c.biggest.shortestSide;
+        final size = side.isFinite ? (side / 3).clamp(12.0, 30.0) : 24.0;
+        return Container(
+          color: B.fill,
+          alignment: Alignment.center,
+          child: SizedBox(width: size, height: size, child: CircularProgressIndicator(strokeWidth: size > 20 ? 3 : 2, color: B.red)),
+        );
+      });
 }

@@ -7,6 +7,7 @@ import '../../services/auth/auth_service.dart';
 import '../../services/api/user_api_service.dart';
 import '../../services/service_locator.dart';
 import '../astrologer/astrologer_details.dart';
+import 'chat_transcript.dart';
 import 'details.dart' show receiptRow;
 
 enum _Sort { newest, oldest, highest, lowest }
@@ -285,8 +286,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
           const SizedBox(height: 8),
           Text(consultation.review!, textAlign: TextAlign.center, style: const TextStyle(color: B.mute, fontSize: 13)),
         ],
-        if (!isAstrologer) ...[
+        if (consultation.type == ConsultationType.chat) ...[
           const SizedBox(height: 16),
+          AmButton(
+            'View chat',
+            kind: AmButtonKind.outline,
+            icon: const Icon(Icons.chat_bubble_outline),
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => ChatTranscriptScreen(sessionId: consultation.id, title: consultation.astrologerName),
+              ));
+            },
+          ),
+        ],
+        if (!isAstrologer) ...[
+          const SizedBox(height: 10),
           AmButton(
             'Consult again',
             icon: Icon(_getConsultationIcon(consultation.type)),

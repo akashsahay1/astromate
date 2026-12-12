@@ -121,32 +121,35 @@ const Astrologers = () => {
               {/* Content */}
               <div className="p-4 space-y-3">
                 <div>
-                  <h3 className="font-semibold text-lg">{astrologer.name}</h3>
-                  <p className="text-sm text-muted-foreground">{astrologer.specialty}</p>
+                  <h3 className="font-semibold text-lg truncate">{astrologer.name}</h3>
+                  <p className="text-sm text-muted-foreground truncate" title={astrologer.specialty}>{astrologer.specialty}</p>
                 </div>
 
-                <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                  <span className="flex items-center gap-1">
+                <div className="flex items-center gap-3 text-sm text-muted-foreground whitespace-nowrap overflow-hidden">
+                  <span className="flex items-center gap-1 shrink-0">
                     <Clock className="h-4 w-4" />
-                    {astrologer.experienceYears} {t("yrs experience", "वर्ष का अनुभव")}
+                    {astrologer.experienceYears} {t("yrs exp.", "वर्ष अनुभव")}
                   </span>
-                  {astrologer.consultations > 0 && <span className="flex items-center gap-1">
-                    <MessageSquare className="h-4 w-4" />
+                  {astrologer.consultations > 0 && <span className="flex items-center gap-1 min-w-0 truncate">
+                    <MessageSquare className="h-4 w-4 shrink-0" />
                     {astrologer.consultations} {t("consultations", "परामर्श")}
                   </span>}
                 </div>
 
                 {/* Languages */}
-                <div className="flex flex-wrap gap-1">
-                  {astrologer.languages.map((lang) => (
-                    <Badge key={lang} variant="secondary" className="text-xs">
+                <div className="flex gap-1 overflow-hidden" title={astrologer.languages.join(", ")}>
+                  {astrologer.languages.slice(0, 2).map((lang) => (
+                    <Badge key={lang} variant="secondary" className="text-xs shrink-0">
                       {lang}
                     </Badge>
                   ))}
+                  {astrologer.languages.length > 2 && (
+                    <Badge variant="secondary" className="text-xs shrink-0">+{astrologer.languages.length - 2}</Badge>
+                  )}
                 </div>
 
                 {/* Rates */}
-                <div className="flex items-center justify-between rounded-lg bg-secondary/60 px-3 py-2 text-xs">
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3 py-2 text-xs whitespace-nowrap">
                   <span className="flex items-center gap-1 text-muted-foreground">
                     <MessageSquare className="h-3.5 w-3.5" />
                     {t("Chat", "चैट")} <span className="font-semibold text-foreground">₹{astrologer.chatPrice}/{t("min", "मिनट")}</span>

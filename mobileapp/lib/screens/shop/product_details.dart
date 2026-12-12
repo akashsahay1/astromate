@@ -143,22 +143,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   Widget _buildProductImage() {
     if (widget.product.fixedImageUrl?.isNotEmpty == true) {
-      return Image.network(
+      return netImage(
         widget.product.fixedImageUrl!,
         fit: BoxFit.contain,
         width: double.infinity,
         errorBuilder: (context, error, stackTrace) => _buildPlaceholderImage(),
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return Center(
-            child: CircularProgressIndicator(
-              color: B.red,
-              value: loadingProgress.expectedTotalBytes != null
-                  ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
-                  : null,
-            ),
-          );
-        },
       );
     }
     return _buildPlaceholderImage();

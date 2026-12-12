@@ -55,7 +55,7 @@ class CustomerProfileView extends StatelessWidget {
                   backgroundColor: B.yellow100,
                   child: ClipOval(
                     child: photo != null && photo.isNotEmpty
-                        ? Image.network(photo, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, _, _) => DesignImage(female ? 'female' : 'male', width: 64, height: 64))
+                        ? netImage(photo, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, _, _) => DesignImage(female ? 'female' : 'male', width: 64, height: 64))
                         : DesignImage(female ? 'female' : 'male', width: 64, height: 64),
                   ),
                 ),

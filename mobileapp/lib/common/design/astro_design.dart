@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'brand.dart';
+import 'package:astromate/common/design/am_widgets.dart';
 
 /// Design image with a soft placeholder if the file is missing (images are generated placeholders for now).
 class DesignImage extends StatelessWidget {
@@ -116,7 +117,7 @@ class AstroTileCard extends StatelessWidget {
                     color: B.fill,
                     child: imageUrl == null
                         ? Padding(padding: const EdgeInsets.all(8), child: fallback)
-                        : Image.network(imageUrl!, fit: BoxFit.cover,
+                        : netImage(imageUrl!, fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Padding(padding: const EdgeInsets.all(8), child: fallback)),
                   ),
                   Positioned(

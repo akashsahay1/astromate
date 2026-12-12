@@ -125,38 +125,41 @@ const AstrologersPage = () => {
                 {/* Content */}
                 <div className="p-4 space-y-3">
                   <div>
-                    <h3 className="font-semibold text-lg text-foreground">{a.name}</h3>
-                    <p className="text-sm text-muted-foreground">{a.specialty}</p>
+                    <h3 className="font-semibold text-lg text-foreground truncate">{a.name}</h3>
+                    <p className="text-sm text-muted-foreground truncate" title={a.specialty}>{a.specialty}</p>
                   </div>
 
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                    <span className="flex items-center gap-1">
+                  <div className="flex items-center gap-3 text-sm text-muted-foreground whitespace-nowrap overflow-hidden">
+                    <span className="flex items-center gap-1 shrink-0">
                       <Clock className="h-4 w-4" />
                       {a.experienceYears} {t("yrs", "वर्ष")}
                     </span>
-                    {a.consultations > 0 && <span className="flex items-center gap-1">
-                      <MessageSquare className="h-4 w-4" />
+                    {a.consultations > 0 && <span className="flex items-center gap-1 min-w-0 truncate">
+                      <MessageSquare className="h-4 w-4 shrink-0" />
                       {a.consultations} {t("consultations", "परामर्श")}
                     </span>}
                   </div>
 
                   {/* Languages */}
-                  <div className="flex flex-wrap gap-1">
-                    {a.languages.map((lang) => (
-                      <Badge key={lang} variant="secondary" className="text-xs">
-                        {lang}
-                      </Badge>
-                    ))}
+                  <div className="flex gap-1 overflow-hidden" title={a.languages.join(", ")}>
+                    {a.languages.slice(0, 2).map((lang) => (
+                    <Badge key={lang} variant="secondary" className="text-xs shrink-0">
+                      {lang}
+                    </Badge>
+                  ))}
+                  {a.languages.length > 2 && (
+                    <Badge variant="secondary" className="text-xs shrink-0">+{a.languages.length - 2}</Badge>
+                  )}
                   </div>
 
                   {/* Pricing */}
                   <div className="flex items-center justify-between text-sm pt-1">
                     <span className="text-muted-foreground">{t("Chat:", "चैट:")}</span>
-                    <span className="font-semibold text-foreground">₹{a.chatPrice}/min</span>
+                    <span className="font-semibold text-foreground whitespace-nowrap">₹{a.chatPrice}/min</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">{t("Call:", "कॉल:")}</span>
-                    <span className="font-semibold text-foreground">₹{a.callPrice}/min</span>
+                    <span className="font-semibold text-foreground whitespace-nowrap">₹{a.callPrice}/min</span>
                   </div>
 
                   {/* Actions */}

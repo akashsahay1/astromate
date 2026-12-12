@@ -167,7 +167,7 @@ class _SellerProductsTabState extends State<SellerProductsTab> {
                   height: 56,
                   child: img == null
                       ? Container(color: B.fill, child: const Icon(Icons.image_outlined, color: B.faint))
-                      : Image.network(img, fit: BoxFit.cover,
+                      : netImage(img, fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Container(color: B.fill, child: const Icon(Icons.broken_image_outlined, color: B.faint))),
                 ),
               ),
@@ -513,7 +513,7 @@ class _SellerProductFormState extends State<SellerProductForm> {
   Widget _thumb(int i) => Stack(children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(B.rField),
-          child: Image.network(_images[i].$2, width: 80, height: 80, fit: BoxFit.cover,
+          child: netImage(_images[i].$2, width: 80, height: 80, fit: BoxFit.cover,
               errorBuilder: (_, _, _) => Container(width: 80, height: 80, color: B.fill, child: const Icon(Icons.broken_image_outlined, color: B.faint))),
         ),
         if (i == 0)

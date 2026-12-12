@@ -1,6 +1,7 @@
 import 'services/billing/billing_service.dart';
 import 'services/call/call_service.dart' show callUuid;
 import 'dart:convert';
+import 'dart:io';
 import 'widgets/offline_banner.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -51,12 +52,24 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   final data = message.data;
   final notificationType = data['type'];
 
+  await _bgTrace('bg push $notificationType', 'session=${data['session_id']}');
   if (notificationType == 'incoming_call') {
     await _showCallKitIncoming(data);
   } else if (notificationType == 'call_missed') {
     // Caller cancelled or nobody answered: stop ringing (the OS shows the "Missed call" notification)
     await FlutterCallkitIncoming.endAllCalls();
   }
+}
+
+// ponytail: temporary call trace from the background isolate (no getIt/Dio here); remove with callTrace
+Future<void> _bgTrace(String step, String detail) async {
+  try {
+    final req = await HttpClient().postUrl(Uri.parse('${Config.baseUrlSync}/reports/errors'));
+    req.headers.contentType = ContentType.json;
+    req.headers.set('x-platform', Platform.isAndroid ? 'android' : 'ios');
+    req.write(jsonEncode({'error_type': 'call_trace', 'error_message': step, 'context': detail, 'severity': 'low'}));
+    await (await req.close()).drain<void>();
+  } catch (_) {}
 }
 
 /// Show native CallKit incoming call UI
@@ -95,7 +108,7 @@ Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
       nameCaller: callerName,
       appName: 'Astromate',
       avatar: null,
-      handle: callerId,
+      handle: callType == 'video' ? 'Incoming video call' : 'Incoming voice call', // shown in the call banner (was the internal user id)
       type: callType == 'video' ? 1 : 0, // 0 = audio, 1 = video
       missedCallNotification: const NotificationParams(
         showNotification: true,
@@ -107,10 +120,10 @@ Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
       extra: extra,
       headers: <String, dynamic>{},
       android: const AndroidParams(
-        textAccept: 'Accept',
+        textAccept: 'Answer',
         textDecline: 'Decline',
         isCustomNotification: false,
-        isShowLogo: true,
+        isShowLogo: false, // the ring screen shows an 'Astromate · Voice call' line instead
         ringtonePath: 'system_ringtone_default',
         backgroundColor: '#120E0C',
         backgroundUrl: null,
@@ -140,9 +153,9 @@ Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
     );
 
     await FlutterCallkitIncoming.showCallkitIncoming(params);
-    debugPrint('📞 CallKit incoming call shown from background handler');
+    await _bgTrace('bg callkit shown', 'session=$sessionId');
   } catch (e) {
-    debugPrint('❌ Failed to show CallKit from background: $e');
+    await _bgTrace('bg callkit FAILED', '$e');
   }
 }
 

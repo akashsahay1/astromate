@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'brand.dart';
 import '../../models/astrologer.dart';
 import '../../services/socket/socket_service.dart';
+import 'package:astromate/common/design/am_widgets.dart';
 
 /// Rebuilds [builder] with the astrologer's live status ('online' | 'busy' | 'offline') whenever the
 /// server pushes a change, so a card flips to Busy in place while the customer is scrolling.
@@ -55,7 +56,7 @@ class ExpertCard extends StatelessWidget {
                   child: ClipOval(
                     child: img == null || img.isEmpty
                         ? Container(color: B.fill, alignment: Alignment.center, child: Text(a.displayName.isNotEmpty ? a.displayName[0] : '?', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: B.ink)))
-                        : Image.network(img, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.person, color: B.mute)),
+                        : netImage(img, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.person, color: B.mute)),
                   ),
                 ),
                 if (statusDot(st) != null)

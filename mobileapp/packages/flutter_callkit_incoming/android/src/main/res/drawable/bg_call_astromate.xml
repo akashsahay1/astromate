@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same as the in-app ring screen: deep-red glow at the top fading into night -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:type="radial"
+        android:centerX="0.5"
+        android:centerY="-0.05"
+        android:gradientRadius="560dp"
+        android:startColor="#4A0A06"
+        android:centerColor="#120E0C"
+        android:endColor="#120E0C" />
+</shape>

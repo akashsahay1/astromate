@@ -124,13 +124,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final profilePicture = _currentUser?.profilePicture;
     if (profilePicture != null && profilePicture.isNotEmpty) {
-      return Image.network(
+      return netImage(
         absoluteUrl(profilePicture),
         width: _av,
         height: _av,
         fit: BoxFit.cover,
-        loadingBuilder: (context, child, loadingProgress) =>
-            loadingProgress == null ? child : Container(width: _av, height: _av, color: B.fill),
         errorBuilder: (context, error, stackTrace) => _buildFallbackAvatar(),
       );
     }

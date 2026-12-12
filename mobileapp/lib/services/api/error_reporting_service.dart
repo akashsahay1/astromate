@@ -58,6 +58,15 @@ class ErrorReportingService {
     }
   }
 
+  // ponytail: temporary call trace (Arvind's phone declines calls by itself); remove once found
+  static void callTrace(String step, [String? detail]) => reportError(
+        errorType: 'call_trace',
+        errorMessage: step,
+        context: detail,
+        technicalDetails: StackTrace.current.toString().split('\n').take(8).join('\n'),
+        severity: 'low',
+      );
+
   /// Get user information for error reporting
   static Map<String, String?> _getUserInfo() {
     final user = _authService.currentUser;

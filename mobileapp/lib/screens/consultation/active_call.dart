@@ -392,7 +392,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
           ),
           child: ClipOval(
             child: _getProfileImage() != null
-                ? Image.network(_getProfileImage()!, fit: BoxFit.cover, errorBuilder: (_, _, _) => _buildDefaultAvatar())
+                ? netImage(_getProfileImage()!, fit: BoxFit.cover, errorBuilder: (_, _, _) => _buildDefaultAvatar())
                 : _buildDefaultAvatar(),
           ),
         ),

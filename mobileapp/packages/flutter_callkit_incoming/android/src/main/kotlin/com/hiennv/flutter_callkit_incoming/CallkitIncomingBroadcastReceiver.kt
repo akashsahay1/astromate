@@ -4,6 +4,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.provider.Settings
+import android.app.ActivityManager
+import android.os.PowerManager
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -12,6 +16,9 @@ import android.os.Bundle
 import android.telecom.TelecomManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+
+// Astromate: when the call started ringing (ms)
+private const val EXTRA_RING_STARTED_AT = "EXTRA_ASTROMATE_RING_STARTED_AT"
 
 class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
 
@@ -232,14 +239,28 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
                 try {
                     registerTelecomIncomingCall(context, data)
                     val incomingData = Data.fromBundle(data)
-                    if (incomingData.isFullScreen) {
-                        val intent = CallkitIncomingActivity.getIntent(context, data)
-                        context.startActivity(intent)
-                    } else {
-                        getCallkitNotificationManager()?.showIncomingNotification(data)
-                        sendEventFlutter(CallkitConstants.ACTION_CALL_INCOMING, data)
-                        addCall(context, incomingData)
+                    // Astromate: remember when it started ringing, so a swipe-away can be told from the timeout
+                    data.putLong(EXTRA_RING_STARTED_AT, System.currentTimeMillis())
+                    // Astromate: one ring screen for every case. Locked/screen off: the notification's
+                    // full-screen intent opens it. Unlocked and in use, Android would only show a banner, so
+                    // open the ring screen directly when allowed (app open, or "Display over other apps"
+                    // granted) and keep the notification quiet so no banner sits on top of it.
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                    val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                    val me = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
+                    val canOpen = pm.isInteractive && !km.isKeyguardLocked &&
+                        (Settings.canDrawOverlays(context) ||
+                            me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
+                    if (canOpen) {
+                        try {
+                            context.startActivity(CallkitIncomingActivity.getIntent(context, data))
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Ring screen could not open: ${e.message}")
+                        }
                     }
+                    getCallkitNotificationManager()?.showIncomingNotification(data, quiet = canOpen)
+                    sendEventFlutter(CallkitConstants.ACTION_CALL_INCOMING, data)
+                    addCall(context, incomingData)
                 } catch (error: Exception) {
                     Log.e(TAG, null, error)
                 }
@@ -307,6 +328,15 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
             }
 
             "${context.packageName}.${CallkitConstants.ACTION_CALL_TIMEOUT}" -> {
+                // Astromate: the ring notification was swiped away while the caller is still waiting
+                // (its delete intent is this timeout). Put it back instead of losing the call.
+                val startedAt = data.getLong(EXTRA_RING_STARTED_AT, 0L)
+                val duration = data.getLong(CallkitConstants.EXTRA_CALLKIT_DURATION, 0L)
+                val stillRinging = getDataActiveCalls(context).any { it.id == Data.fromBundle(data).id && !it.isAccepted }
+                if (startedAt > 0 && duration > 0 && System.currentTimeMillis() - startedAt < duration - 2000 && stillRinging) {
+                    getCallkitNotificationManager()?.showIncomingNotification(data)
+                    return
+                }
                 try {
                     driveTelecomConnection(context, data, CallkitConstants.ACTION_CALL_TIMEOUT)
                     // clear notification and show miss notification
