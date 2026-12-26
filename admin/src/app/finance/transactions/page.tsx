@@ -1,18 +1,19 @@
 'use client';
 
+import { gstLines, gstShort } from '@/lib/gst-text';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
   Hero, SectionHeader, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, StatusTag, Person, Drawer, Modal,
-  Field, Select, Input, KV, Spinner, confirm, toast, inr, fmtDate, downloadCsv, type Column, type Tone,
+  Field, Select, Input, KV, Spinner, confirm, askReason, toast, inr, fmtDate, downloadCsv, type Column, type Tone,
 } from '@/components/ds';
 import { api, qs } from '@/lib/admin-api';
 
 type Txn = {
   _id: string; user_id: string; user_type?: string | null; user_name: string; user_email?: string | null; user_phone?: string | null;
-  transaction_type: string; amount: number; status: string; payment_method?: string; reference_id?: string; description?: string;
-  gateway_transaction_id?: string; notes?: string; created_at: string;
+  transaction_type: string; amount: number; gst_rate?: number; gst_amount?: number; gst_mode?: string; base_amount?: number; total_amount?: number; status: string; payment_method?: string; reference_id?: string; description?: string;
+  gateway_transaction_id?: string; notes?: string; created_at: string; on_hold?: boolean;
   bank_details?: { account_number: string; ifsc_code: string; bank_name?: string };
   account_details?: { upi_id?: string; account_holder_name?: string; account_number?: string; bank_name?: string; ifsc_code?: string };
 };
@@ -78,17 +79,24 @@ function TransactionsContent() {
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
   const decide = async (t: Txn, action: 'approve' | 'reject') => {
-    const ok = await confirm({
-      title: action === 'approve' ? 'Approve this transaction?' : 'Reject this transaction?',
-      text: `${typeOf(t.transaction_type).label} of ₹${Number(t.amount).toLocaleString('en-IN')} for ${t.user_name}. This cannot be undone.`,
-      confirmLabel: action === 'approve' ? 'Approve' : 'Reject', danger: action === 'reject',
+    let note = `Transaction ${action}d by admin`;
+    if (action === 'reject' && isPayout(t)) {
+      const why = await askReason({ title: 'Reject this payout?', reasonLabel: 'Reason (they will see it)', confirmLabel: 'Reject', danger: true,
+        text: `₹${Number(t.amount).toLocaleString('en-IN')} goes back to ${t.user_name}'s balance.` });
+      if (!why) return;
+      note = why;
+    }
+    const ok = (action === 'reject' && isPayout(t)) || await confirm({
+      title: action === 'reject' ? 'Reject this transaction?' : isPayout(t) ? 'Approve this payout?' : 'Check this payment with Razorpay?',
+      text: `${typeOf(t.transaction_type).label} of ₹${Number(t.amount).toLocaleString('en-IN')} for ${t.user_name}. ${action === 'approve' && !isPayout(t) ? 'It is completed only if Razorpay confirms the money was received.' : 'This cannot be undone.'}`,
+      confirmLabel: action === 'reject' ? 'Reject' : isPayout(t) ? 'Approve' : 'Check payment', danger: action === 'reject',
     });
     if (!ok) return;
     setBusy(true);
     try {
       await api(`/api/finance/transactions/${t._id}`, {
         method: 'PATCH',
-        body: { status: action === 'approve' ? 'completed' : 'failed', admin_action: action, admin_notes: `Transaction ${action}d by admin` },
+        body: { status: action === 'approve' ? 'completed' : 'failed', admin_action: action, admin_notes: note },
       });
       toast.ok(`Transaction ${action}d`);
       setView(null); load();
@@ -99,8 +107,8 @@ function TransactionsContent() {
     try {
       const r = await api<ListRes>(`/api/finance/transactions?${params(1, 1000)}`);
       downloadCsv(`transactions-${new Date().toISOString().slice(0, 10)}.csv`,
-        ['Reference', 'User', 'Email', 'User type', 'Type', 'Amount', 'Status', 'Method', 'Description', 'Date'],
-        r.data.transactions.map(t => [t.reference_id, t.user_name, t.user_email, t.user_type, t.transaction_type, t.amount, t.status, t.payment_method, t.description, fmtDate(t.created_at, true)]));
+        ['Reference', 'User', 'Email', 'User type', 'Type', 'Amount', 'GST', 'GST %', 'GST type', 'Total paid', 'Status', 'Method', 'Description', 'Date'],
+        r.data.transactions.map(t => [t.reference_id, t.user_name, t.user_email, t.user_type, t.transaction_type, t.amount, t.gst_amount ?? '', t.gst_rate ?? '', t.gst_mode === 'exclusive' ? 'Added on top' : t.gst_mode === 'wallet' ? 'Paid at recharge' : t.gst_amount ? 'Included' : '', t.total_amount ?? t.amount, t.status, t.payment_method, t.description, fmtDate(t.created_at, true)]));
     } catch (e) { toast.err((e as Error).message); }
   };
 
@@ -108,7 +116,7 @@ function TransactionsContent() {
     { key: 'ref', header: 'Reference', render: t => <span className="ds-mono" style={{ color: 'var(--am-indigo)' }}>{t.reference_id || '—'}</span> },
     { key: 'user', header: 'User', render: t => <Person name={t.user_name} sub={<>{t.user_email || t.user_phone || '—'}{t.user_type && <> · {t.user_type}</>}</>} /> },
     { key: 'type', header: 'Type', render: t => <Tag tone={typeOf(t.transaction_type).tone}>{typeOf(t.transaction_type).label}</Tag> },
-    { key: 'amount', header: 'Amount', align: 'right', render: signed },
+    { key: 'amount', header: 'Amount', align: 'right', render: t => <>{signed(t)}{!!gstShort(t) && <><br /><small className="ds-muted" style={{ whiteSpace: 'nowrap' }}>{gstShort(t)}</small></>}</> },
     { key: 'status', header: 'Status', render: t => <StatusTag status={t.status} /> },
     {
       key: 'method', header: 'Method', render: t => (
@@ -120,9 +128,9 @@ function TransactionsContent() {
     { key: 'desc', header: 'Description', render: t => <span className="ds-muted" style={{ display: 'inline-block', maxWidth: 260 }}>{t.description || '—'}</span> },
     { key: 'date', header: 'Date', render: t => fmtDate(t.created_at, true) },
     {
-      key: 'actions', header: '', render: t => t.status === 'pending' ? (
+      key: 'actions', header: '', render: t => t.status === 'pending' && isPayout(t) && t.on_hold ? <Tag tone="neutral" dot>On hold</Tag> : t.status === 'pending' ? (
         <span className="ds-row" style={{ gap: 6, flexWrap: 'nowrap' }} onClick={e => e.stopPropagation()}>
-          <Button variant="success" size="sm" disabled={busy} onClick={() => decide(t, 'approve')}>Approve</Button>
+          <Button variant="success" size="sm" disabled={busy} onClick={() => decide(t, 'approve')}>{isPayout(t) ? 'Approve' : 'Check payment'}</Button>
           <Button variant="danger" size="sm" disabled={busy} onClick={() => decide(t, 'reject')}>Reject</Button>
         </span>
       ) : null,
@@ -134,7 +142,7 @@ function TransactionsContent() {
       <div className="ds-stack">
         <Hero
           title="Transactions"
-          subtitle="Every wallet recharge, session payment, refund and astrologer payout."
+          subtitle="Every wallet recharge, payment, earning, refund and payout. Payout requests are easier to handle in Money → Payouts."
           kicker={userId ? 'Filtered to one user' : undefined}
           stats={[
             { label: 'Total amount', value: inr(summary.totalAmount), icon: '💰' },
@@ -173,7 +181,7 @@ function TransactionsContent() {
           footer={view.status === 'pending' ? <>
             <Button variant="danger" loading={busy} onClick={() => decide(view, 'reject')}>Reject</Button>
             <span className="ds-spacer" />
-            <Button variant="success" loading={busy} onClick={() => decide(view, 'approve')}>Approve</Button>
+            <Button variant="success" loading={busy} onClick={() => decide(view, 'approve')}>{isPayout(view) ? 'Approve' : 'Check payment'}</Button>
           </> : undefined}>
           <div className="ds-stack">
             <Card>
@@ -188,6 +196,7 @@ function TransactionsContent() {
                 ['Reference ID', view.reference_id || '—'],
                 ['Type', <Tag key="t" tone={typeOf(view.transaction_type).tone}>{typeOf(view.transaction_type).label}</Tag>],
                 ['Amount', `₹${Number(view.amount || 0).toLocaleString('en-IN')}`],
+                ...gstLines(view),
                 ['Payment method', METHODS[view.payment_method || ''] || view.payment_method || '—'],
                 ['Gateway reference', view.gateway_transaction_id || '—'],
                 ['User type', view.user_type || '—'],
@@ -236,6 +245,8 @@ function TransactionsContent() {
     </AdminLayout>
   );
 }
+
+const isPayout = (t: { transaction_type: string }) => t.transaction_type === 'withdrawal';
 
 export default function TransactionsPage() {
   return (

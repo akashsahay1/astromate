@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { recordLogin } from '@/lib/login-history';
 // import rateLimit from 'express-rate-limit';
 import DatabaseService from '../../../../lib/database';
 import {
@@ -302,6 +303,7 @@ async function handleLogin(request: NextRequest): Promise<NextResponse> {
         const isPasswordValid = await PasswordSecurity.verifyPassword(password as string, user.password as string);
 
         if (!isPasswordValid) {
+          await recordLogin(request, user.user_id, String(detectedAuthType), false);
 
           // Log failed login attempt
           await usersCollection.updateOne(
@@ -374,6 +376,7 @@ async function handleLogin(request: NextRequest): Promise<NextResponse> {
     };
 
     const accessToken = JWTSecurity.generateAccessToken(tokenPayload);
+    await recordLogin(request, user.user_id, String(detectedAuthType));
     const refreshToken = JWTSecurity.generateRefreshToken({ 
       userId: user.user_id,
       session_id: tokenPayload.session_id 

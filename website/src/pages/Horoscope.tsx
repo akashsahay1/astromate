@@ -113,12 +113,12 @@ const Horoscope = () => {
               <button
                 key={r.id}
                 onClick={() => setSelected(r)}
-                className="group text-left rounded-xl border border-border bg-card p-5 transition-all hover:-translate-y-1 hover:shadow-lg hover:border-primary/40"
+                className="group min-w-0 text-left rounded-xl border border-border bg-card p-4 sm:p-5 transition-all hover:-translate-y-1 hover:shadow-lg hover:border-primary/40"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
                   <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-primary/10 flex items-center justify-center text-2xl text-primary">{zodiacImage(r.name_en) ? <img src={zodiacImage(r.name_en)} alt="" loading="lazy" className="h-full w-full object-cover" /> : r.symbol}</div>
-                  <div>
-                    <h3 className="font-bold text-foreground">{pick(r, "name")}</h3>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-foreground break-words">{pick(r, "name")}</h3>
                     <p className="text-xs text-muted-foreground">{lang === "hi" ? r.name_en : VEDIC[r.name_en] ?? r.name_en}</p>
                   </div>
                 </div>

@@ -1,5 +1,3 @@
-import 'email_auth.dart';
-import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:material_ui/material_ui.dart';
 import 'phone_code.dart';
 import 'package:flutter/services.dart';
@@ -27,6 +25,8 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
+  String _channel = 'phone'; // Mobile / Email switch
   final _usernameController = TextEditingController();
   final _usernameKey = GlobalKey<UsernameFieldState>();
 
@@ -45,6 +45,7 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
+    _emailController.dispose();
     _usernameController.dispose();
     super.dispose();
   }
@@ -102,40 +103,24 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final phone = '+91${_phoneController.text.trim()}';
-      int? resendToken;
-      final verificationId =
-          await _authService.startFirebasePhone(phone, onResendToken: (t) => resendToken = t, onAutoVerified: _onAutoVerified);
+      // Our API sends the code (email, or 000000 for phones for now); the code screen creates the account
+      final value = _channel == 'email' ? _emailController.text.trim().toLowerCase() : '+91${_phoneController.text.trim()}';
+      final fixed = await _authService.sendLoginCode(_channel, value);
       if (!mounted) return;
       Navigator.push(context, MaterialPageRoute(
-        builder: (_) => PhoneCodeScreen(
-          phone: phone,
-          verificationId: verificationId,
-          resendToken: resendToken,
+        builder: (_) => LoginCodeScreen(
+          channel: _channel,
+          value: value,
+          fixedCode: fixed,
           userType: widget.role,
           fullName: _nameController.text.trim(),
           username: _username,
         ),
       ));
     } catch (e) {
-      // after an instant verification the send itself times out; that error is not news
-      if (mounted && !_autoVerified) _toast(errorText(e), isError: true);
+      if (mounted) _toast(errorText(e), isError: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  bool _autoVerified = false;
-
-  /// Android read the SMS itself (often before any code screen): log in straight away.
-  Future<void> _onAutoVerified(fb.PhoneAuthCredential credential) async {
-    _autoVerified = true;
-    try {
-      await phoneLogin(context, credential: credential, userType: widget.role, fullName: _nameController.text.trim(), username: _username);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      _toast(errorText(e), isError: true);
     }
   }
 
@@ -203,6 +188,23 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
                     UsernameField(key: _usernameKey, controller: _usernameController, nameController: _nameController, enabled: !_isLoading),
                   ],
                   const SizedBox(height: 12),
+                  AmSegmented<String>(
+                    options: const [('phone', 'Mobile'), ('email', 'Email')],
+                    value: _channel,
+                    onChanged: (v) => setState(() => _channel = v),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_channel == 'email')
+                    AmField(
+                      label: 'Email address',
+                      controller: _emailController,
+                      enabled: !_isLoading,
+                      hint: 'you@example.com',
+                      keyboardType: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.email],
+                      validator: (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch((v ?? '').trim()) ? null : 'Please enter a valid email address',
+                    )
+                  else
                   AmField(
                     label: 'Mobile number',
                     controller: _phoneController,
@@ -220,15 +222,6 @@ class _AstrologerSignupScreenState extends State<AstrologerSignupScreen> {
                   const OrDivider(),
                   const SizedBox(height: 14),
                   AmSocialButtons(busy: _isLoading, onGoogle: _continueWithGoogle, onApple: _continueWithApple),
-                  const SizedBox(height: 10),
-                  AmButton(
-                    'Continue with email',
-                    kind: AmButtonKind.outline,
-                    icon: const Icon(Icons.mail_outline),
-                    onPressed: _isLoading
-                        ? null
-                        : () => Navigator.push(context, MaterialPageRoute(builder: (_) => EmailAuthScreen(userType: widget.role, signUp: true))),
-                  ),
                 ],
               ),
             ),

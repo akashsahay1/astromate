@@ -18,7 +18,7 @@ class HelpScreen extends StatefulWidget {
 
 class _HelpScreenState extends State<HelpScreen> {
   static const _email = 'support@astromate.online';
-  static const _phone = '+91 9507000066';
+  static const _phone = '+91 9507319173';
 
   // Each role gets its own answers: customers pay for help, experts and sellers earn and get reviewed.
   static const _customerCommon = [
@@ -96,7 +96,7 @@ class _HelpScreenState extends State<HelpScreen> {
     ('What if I miss a call or chat request?',
         'The customer is not charged and the request ends after 2 minutes. Go Offline when you are away so customers are not kept waiting.'),
     ('How do customers find me?',
-        'Customers see approved astrologers in the Call and Chat lists, with online ones first. A complete profile with a clear photo, a good bio and certificates helps.'),
+        'Customers see approved astrologers in the Call and Chat lists, with online ones first. A complete profile with a clear photo and a good bio helps.'),
     ('Where do I see my reviews?',
         'Customers can rate you after a session. You get a notification for each new review, and your rating shows on your profile.'),
     ('Can I take bookings for consultations?',

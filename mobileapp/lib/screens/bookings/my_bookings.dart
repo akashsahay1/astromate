@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../models/booking.dart';
@@ -8,6 +7,7 @@ import '../../services/api/bookings_api_service.dart';
 import '../../services/service_locator.dart';
 import '../../services/wallet/wallet_service.dart';
 import '../wallet/wallet.dart';
+import 'booking_call.dart';
 import 'puja_services.dart';
 import '../../common/utils/format.dart';
 
@@ -238,12 +238,18 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           AmNote("${b.assignedName ?? (b.type == 'consultation' ? 'Your astrologer' : 'Your pandit')} hasn't started yet. You can call them, or tell us."),
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: AmButton('Call', kind: AmButtonKind.outline, small: true, icon: const Icon(Icons.call),
-                onPressed: () => launchUrl(Uri(scheme: 'tel', path: b.expertPhone), mode: LaunchMode.externalApplication))),
+            Expanded(child: AmButton('Call in app', kind: AmButtonKind.outline, small: true, icon: const Icon(Icons.call),
+                onPressed: () => startBookingCall(context, b, b.assignedName ?? (b.type == 'consultation' ? 'your astrologer' : 'your pandit')))),
             if (b.canReport) ...[
               const SizedBox(width: 10),
               Expanded(child: AmButton('Report issue', kind: AmButtonKind.danger, small: true, icon: const Icon(Icons.flag_outlined), onPressed: busy ? null : () => _report(b))),
             ],
+          ]),
+          const SizedBox(height: 8),
+          const Row(children: [
+            Icon(Icons.lock_outline, size: 13, color: B.mute),
+            SizedBox(width: 6),
+            Expanded(child: Text('Free call through Astromate. Your number stays private.', style: TextStyle(fontSize: 11.5, color: B.mute))),
           ]),
         ],
         if (b.canPay || b.customerCanCancel) ...[

@@ -8,7 +8,9 @@ import '../../models/enums.dart';
 import '../../models/user.dart' as app_user;
 import '../../services/auth/auth_service.dart';
 import '../../services/service_locator.dart';
+import '../../services/socket/socket_service.dart';
 import '../bookings/assigned_bookings.dart';
+import '../consultation/incoming_calls.dart';
 import '../profile/profile.dart';
 import '../profile/profile_completion_wizard.dart';
 import '../support/help.dart';
@@ -23,7 +25,7 @@ class PanditHomeScreen extends StatefulWidget {
   State<PanditHomeScreen> createState() => _PanditHomeScreenState();
 }
 
-class _PanditHomeScreenState extends State<PanditHomeScreen> {
+class _PanditHomeScreenState extends State<PanditHomeScreen> with IncomingCalls {
   final _auth = getIt<AuthService>();
   late app_user.User? _user = _auth.currentUser;
   int _tab = 0;
@@ -32,6 +34,25 @@ class _PanditHomeScreenState extends State<PanditHomeScreen> {
   void initState() {
     super.initState();
     _refreshUser();
+    _listenForCalls();
+  }
+
+  /// Free in-app calls with booking customers (no phone numbers): ring and answer like Home does.
+  Future<void> _listenForCalls() async {
+    await initCallNotifications();
+    try {
+      await getIt<SocketService>().connect();
+      if (mounted) listenForCalls();
+    } catch (e) {
+      debugPrint('❌ Pandit socket connect failed: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    cancelCallListeners();
+    getIt<SocketService>().disconnect();
+    super.dispose();
   }
 
   /// Picks up admin approval / rejection without a re-login.

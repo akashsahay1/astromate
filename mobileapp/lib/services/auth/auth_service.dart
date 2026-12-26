@@ -3,7 +3,6 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -193,37 +192,6 @@ class AuthService {
     }
   }
 
-  /// Email sign-up for any app role, then logs in (experts and sellers land on their "complete profile" dashboard).
-  Future<app_user.User> signUpWithEmail({required String name, required String email, required String password, required String userType, String? username}) async {
-    try {
-      await _userApiService.registerUser(name: name, email: email, password: password, phone: '', role: UserRoleExtension.fromString(userType), username: username);
-    } catch (e) {
-      final appError = ErrorHandler.handleError(e, context: 'registration');
-      throw Exception(appError.userMessage.isNotEmpty ? appError.userMessage : 'Sign up failed. Please try again.');
-    }
-    return signInWithEmailPassword(email: email, password: password);
-  }
-
-  Future<app_user.User> signInWithEmailPassword({required String email, required String password}) async {
-    try {
-      final result = await _userApiService.loginUser(email: email, password: password);
-
-      final user = result['user'] as app_user.User;
-      final token = result['token'] as String;
-      final refreshToken = result['refresh_token'] as String? ?? '';
-
-      // Pending/rejected experts may log in: their dashboard shows the status and lets them finish or fix the profile.
-      await _saveAuthData(user, token, refreshToken);
-      return user;
-    } catch (e) {
-      // Handle login errors gracefully
-      final appError = ErrorHandler.handleError(e, context: 'login');
-      throw Exception(appError.userMessage.isNotEmpty 
-          ? appError.userMessage 
-          : 'Login failed. Please check your credentials and try again.');
-    }
-  }
-
   static Future<void>? _googleInit; // google_sign_in 7: initialize() must run exactly once
 
   Future<app_user.User> signInWithGoogle() async {
@@ -268,75 +236,41 @@ class AuthService {
     }
   }
 
-  // ---- Firebase phone login (Firebase sends/checks the SMS; our API verifies the Firebase ID token) ----
+  // ---- Phone / Email code login: our API sends and checks the code (phones get 000000 until SMS exists) ----
 
-  /// Sends the SMS code. Returns the verificationId to pass to [confirmFirebasePhone].
-  /// [onAutoVerified] fires on Android when the code is read automatically (no typing needed).
-  Future<String> startFirebasePhone(String e164,
-      {int? resendToken, void Function(int? token)? onResendToken, void Function(fb.PhoneAuthCredential)? onAutoVerified}) {
-    final done = Completer<String>();
-    fb.FirebaseAuth.instance.verifyPhoneNumber(
-      phoneNumber: e164,
-      forceResendingToken: resendToken,
-      timeout: const Duration(seconds: 60),
-      verificationCompleted: (cred) => onAutoVerified?.call(cred),
-      verificationFailed: (e) {
-        if (!done.isCompleted) done.completeError(Exception(_phoneError(e)));
-      },
-      codeSent: (id, token) {
-        onResendToken?.call(token);
-        if (!done.isCompleted) done.complete(id);
-      },
-      codeAutoRetrievalTimeout: (_) {},
-    );
-    // Android can verify instantly (verificationCompleted, no codeSent): onAutoVerified finishes the job and
-    // this future then times out, so callers must not report that error once onAutoVerified has run.
-    return done.future.timeout(const Duration(seconds: 75),
-        onTimeout: () => throw Exception('Could not send the code. Please try again.'));
-  }
-
-  static String _phoneError(fb.FirebaseAuthException e) => switch (e.code) {
-        'invalid-phone-number' => 'That mobile number doesn\'t look right. Please check it.',
-        'too-many-requests' => 'Too many attempts. Please wait a few minutes and try again.',
-        'quota-exceeded' => 'We couldn\'t send the code right now. Please try again later.',
-        'operation-not-allowed' => 'Phone login isn\'t available right now. Please continue with Google or Apple.',
-        _ => 'Could not send the code. Please try again.', // never raw Firebase text
-      };
-
-  /// Checks the code (or an auto-retrieved credential) and logs in / signs up on our API.
-  /// Returns the user and whether the account was just created.
-  Future<({app_user.User user, bool isNew})> confirmFirebasePhone(
-      {String? verificationId, String? code, fb.PhoneAuthCredential? credential, String userType = 'customer', String? fullName}) async {
-    final cred = credential ?? fb.PhoneAuthProvider.credential(verificationId: verificationId!, smsCode: code!);
+  /// Sends a 6-digit code to [value] ([channel] 'phone' with E.164, or 'email'). True = the fixed test code.
+  Future<bool> sendLoginCode(String channel, String value) async {
     try {
-      final result = await fb.FirebaseAuth.instance.signInWithCredential(cred);
-      final idToken = await result.user!.getIdToken();
-      return await _externalLogin('/auth/firebase-phone', {'id_token': idToken, 'user_type': userType, 'full_name': ?fullName});
-    } on fb.FirebaseAuthException catch (e) {
-      throw Exception(e.code == 'invalid-verification-code' ? 'That code is incorrect. Please check the SMS and try again.'
-          : e.code == 'session-expired' ? 'The code has expired. Please request a new one.' : 'Could not verify the code. Please try again.');
-    } finally {
-      await fb.FirebaseAuth.instance.signOut(); // our own tokens are the session; no Firebase session kept
+      final r = await DioClient.instance.post('/auth/otp/send', data: {'channel': channel, 'value': value});
+      return r.data['data']?['fixed_code'] == true;
+    } on DioException catch (e) {
+      final msg = e.response?.data is Map ? (e.response!.data['message'] as String?) : null;
+      throw Exception(msg ?? 'Could not send the code. Please check your connection and try again.');
     }
   }
 
-  /// Change the logged-in user's mobile number: Firebase checks the SMS code for the NEW number, our
-  /// API takes the number from the Firebase token (so it can't be faked) and moves the account to it.
-  Future<void> changePhoneNumber({String? verificationId, String? code, fb.PhoneAuthCredential? credential}) async {
-    final cred = credential ?? fb.PhoneAuthProvider.credential(verificationId: verificationId!, smsCode: code!);
+  /// Checks the code and logs in, or creates the account (the app asks the name on its completion screen).
+  Future<({app_user.User user, bool isNew})> verifyLoginCode(String channel, String value, String code,
+          {String userType = 'customer', String? fullName}) =>
+      _externalLogin('/auth/otp/verify',
+          {'channel': channel, 'value': value, 'code': code, 'user_type': userType, 'full_name': ?fullName, 'create': true});
+
+  /// Profile "Add / Change" mobile or email: sends the code to the new one (true = the fixed test code).
+  Future<bool> sendContactCode(String channel, String value) => _contact({'action': 'send', 'channel': channel, 'value': value});
+
+  /// Checks the code, saves the new mobile or email on the account and refreshes [currentUser].
+  Future<void> verifyContactCode(String channel, String value, String code) async {
+    await _contact({'action': 'verify', 'channel': channel, 'value': value, 'code': code});
+    await refreshCurrentUser();
+  }
+
+  Future<bool> _contact(Map<String, dynamic> body) async {
     try {
-      final result = await fb.FirebaseAuth.instance.signInWithCredential(cred);
-      final idToken = await result.user!.getIdToken();
-      await DioClient.instance.post('/users/change-phone', data: {'id_token': idToken});
-      await refreshCurrentUser();
-    } on fb.FirebaseAuthException catch (e) {
-      throw Exception(e.code == 'invalid-verification-code' ? 'That code is incorrect. Please check the SMS and try again.'
-          : e.code == 'session-expired' ? 'The code has expired. Please request a new one.' : 'Could not verify the code. Please try again.');
+      final r = await DioClient.instance.post('/users/contact', data: body);
+      return r.data['data']?['fixed_code'] == true;
     } on DioException catch (e) {
       final msg = e.response?.data is Map ? (e.response!.data['message'] as String?) : null;
-      throw Exception(msg ?? 'Could not change your number. Please check your connection and try again.');
-    } finally {
-      await fb.FirebaseAuth.instance.signOut(); // our own tokens are the session; no Firebase session kept
+      throw Exception(msg ?? 'Could not save. Please check your connection and try again.');
     }
   }
 

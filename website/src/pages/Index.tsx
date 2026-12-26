@@ -13,7 +13,6 @@ import Products from "@/components/Products";
 import PoojaServices from "@/components/PoojaServices";
 import MantraJaapServices from "@/components/MantraJaapServices";
 import Blog from "@/components/Blog";
-import Contact from "@/components/Contact";
 import Footer from "@/components/Footer";
 import WhatIsAstrology from "@/components/WhatIsAstrology";
 import AstrologyAppBanner from "@/components/AstrologyAppBanner";
@@ -27,12 +26,12 @@ const Index = () => {
       <Astrologers />
       <ToolsSection />
       <ConsultationTopics />
-      <ZodiacSigns />
       <Services />
       <PoojaServices />
       <MantraJaapServices />
       <WhyChooseUs />
       <Products />
+      <ZodiacSigns />
       <ManoYaNaMano />
       <HowItWorks />
 
@@ -40,7 +39,6 @@ const Index = () => {
       <AstrologyAppBanner />
       <WhatIsAstrology />
       <Testimonials />
-      <Contact />
       <Footer />
     </div>
   );

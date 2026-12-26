@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../common/widgets/google_places_address_field.dart';
 import 'package:intl/intl.dart';
 
 import '../../common/design/am_widgets.dart';
@@ -54,6 +55,18 @@ class BirthDetails {
   String gender;
   DateTime? dob;
   TimeOfDay? tob;
+  // Coordinates of the place picked from the suggestions; only valid while the text still matches it
+  double? _lat, _lng;
+  String? _coordsFor;
+
+  void setLocation(double lat, double lng) {
+    _lat = lat;
+    _lng = lng;
+    _coordsFor = place.text;
+  }
+
+  /// Picked place's coordinates, or null if the place was typed without choosing a suggestion.
+  ({double lat, double lng})? get location => _lat != null && _coordsFor == place.text ? (lat: _lat!, lng: _lng!) : null;
 
   BirthDetails({this.gender = 'Male'});
 
@@ -148,14 +161,16 @@ class BirthFields extends StatelessWidget {
             child: Text('Time is optional; if unknown, 12:00 noon (IST) is used.', style: TextStyle(fontSize: 12, color: B.mute)),
           ),
           const SizedBox(height: 12),
-          // ponytail: optional and not used in the maths (IST assumed); add timezone lookup to use it
-          AmField(
-            label: 'Place of birth (optional)',
-            controller: d.place,
-            hint: 'City, State, Country',
-            prefix: const Icon(Icons.place_outlined, size: 18, color: B.faint),
-            textCapitalization: TextCapitalization.words,
-            onChanged: (_) => onChanged(),
+          // ponytail: India-only suggestions, since the maths takes the birth time as IST
+          GooglePlacesAddressField(
+            addressController: d.place,
+            label: 'Place of birth',
+            hint: 'Start typing your birth city',
+            citiesOnly: true,
+            onLocation: (lat, lng) {
+              d.setLocation(lat, lng);
+              onChanged();
+            },
           ),
         ]),
       );

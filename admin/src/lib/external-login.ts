@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { recordLogin } from './login-history';
 import { ensureUserIdentity } from './user-identity';
 import { ObjectId, type Document } from 'mongodb';
 import DatabaseService from './database';
@@ -7,14 +8,14 @@ import { generateUserId } from './custom-id';
 import { emailService } from './email-service';
 import { Media } from '@/models';
 
-// Shared by Sign in with Apple and Firebase phone login: the identity is already verified by the
+// Shared by Sign in with Apple, Firebase phone and Phone / Email code login: the identity is already verified by the
 // caller; here we find or create the Astromate user and return the same payload as /auth/login.
 
 export const APP_ROLES = ['customer', 'astrologer', 'pandit', 'merch'] as const;
 const STAFF = ['administrator', 'admin', 'manager'];
 
 type Identity = {
-  provider: 'apple' | 'phone';
+  provider: 'apple' | 'phone' | 'email';
   match: Document;            // how to find an existing user, e.g. { apple_id } or phone variants
   email?: string;
   phone?: string;
@@ -41,7 +42,7 @@ export async function loginOrRegister(request: NextRequest, id: Identity, reques
     const doc: Document = {
       _id: new ObjectId(),
       user_id: generateUserId(),
-      full_name: (id.name || '').trim() || (id.provider === 'phone' ? 'Astromate user' : 'Apple user'),
+      full_name: (id.name || '').trim() || (id.provider === 'apple' ? 'Apple user' : 'Astromate user'),
       email_address: id.email?.toLowerCase() || '',
       phone_number: id.phone || '',
       user_type: role,
@@ -73,6 +74,7 @@ export async function loginOrRegister(request: NextRequest, id: Identity, reques
 
   if (!user) throw new Error('user not resolved');
   const session_id = crypto.randomUUID();
+  await recordLogin(request, user.user_id, id.provider);
   const accessToken = JWTSecurity.generateAccessToken({
     userId: user.user_id, email: user.email_address, full_name: user.full_name,
     user_type: user.user_type, account_status: user.account_status, session_id,

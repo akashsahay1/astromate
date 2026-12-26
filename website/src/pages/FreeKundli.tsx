@@ -1,114 +1,68 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { CitySelect, DatePicker, GenderSelect, TimePicker } from "@/components/BirthInputs";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import KundliMilan from "@/components/KundliMilan";
+import KundliResult from "@/components/KundliResult";
 import { useT } from "@/hooks/useLang";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import type { BirthDetails } from "@/lib/birth";
+import { cityByLabel } from "@/lib/cities";
+import { fetchKundli, type Kundli } from "@/lib/panchang";
 
-const months = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-];
-
-const days = Array.from({ length: 31 }, (_, i) => i + 1);
-const years = Array.from({ length: 100 }, (_, i) => 2024 - i);
-const hours = Array.from({ length: 24 }, (_, i) => i);
-const minutes = Array.from({ length: 60 }, (_, i) => i);
-const seconds = Array.from({ length: 60 }, (_, i) => i);
-
-const popularPlaces = [
-  "Delhi, DL, India",
-  "Mumbai, MH, India",
-  "Kolkata, WB, India",
-  "Chennai, TN, India",
-  "Bangalore, KA, India",
-  "Hyderabad, TS, India",
-  "Pune, MH, India",
-  "Jaipur, RJ, India",
-  "Lucknow, UP, India",
-  "Ranchi, JH, India",
-  "Patna, BR, India",
-  "Bhopal, MP, India",
-];
+const EMPTY: BirthDetails = { name: "", gender: "", dob: "", tob: "", place: "" };
+const complete = (f: BirthDetails) => !!(f.name.trim() && f.gender && f.dob && f.tob !== "partial" && cityByLabel(f.place));
 
 const FreeKundli = () => {
   const tr = useT();
+  const fromHome = useLocation().state as { birth?: BirthDetails } | null;
   const [tab, setTab] = useState<"kundli" | "milan">("kundli");
-  const [name, setName] = useState("");
-  const [gender, setGender] = useState("Male");
-  const [day, setDay] = useState("1");
-  const [month, setMonth] = useState("Jan");
-  const [year, setYear] = useState("1990");
-  const [hour, setHour] = useState("0");
-  const [minute, setMinute] = useState("0");
-  const [second, setSecond] = useState("0");
-  const [birthPlace, setBirthPlace] = useState("");
-  const [filteredPlaces, setFilteredPlaces] = useState<string[]>([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [form, setForm] = useState<BirthDetails>(fromHome?.birth ?? EMPTY);
+  const set = (part: Partial<BirthDetails>) => setForm((f) => ({ ...f, ...part }));
+  const [error, setError] = useState<"" | "missing" | "failed">("");
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState<{ kundli: Kundli; birth: BirthDetails } | null>(null);
 
-  const handlePlaceChange = (value: string) => {
-    setBirthPlace(value);
-    if (value.length > 0) {
-      const filtered = popularPlaces.filter(place =>
-        place.toLowerCase().includes(value.toLowerCase())
-      );
-      setFilteredPlaces(filtered);
-      setShowSuggestions(true);
-    } else {
-      setShowSuggestions(false);
+  const make = useCallback(async (birth: BirthDetails) => {
+    if (!complete(birth)) return setError("missing");
+    setError("");
+    setLoading(true);
+    try {
+      setDone({ kundli: await fetchKundli(birth.dob, birth.tob, cityByLabel(birth.place)!), birth });
+    } catch {
+      setError("failed");
+    } finally {
+      setLoading(false);
     }
-  };
+  }, []);
 
-  const selectPlace = (place: string) => {
-    setBirthPlace(place);
-    setShowSuggestions(false);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    // Generate Kundli logic would go here
-    console.log({
-      name,
-      gender,
-      day,
-      month,
-      year,
-      hour,
-      minute,
-      second,
-      birthPlace
-    });
-  };
+  // Details already filled on the home page: make the kundli straight away
+  const given = fromHome?.birth;
+  useEffect(() => { if (given) void make(given); }, [given, make]);
 
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
       
       <div className="container mx-auto px-4 py-12">
-        <div className={tab === "milan" ? "max-w-4xl mx-auto" : "max-w-xl mx-auto"}>
+        <div className={tab === "milan" || done ? "max-w-4xl mx-auto" : "max-w-xl mx-auto"}>
           <h1 className="text-3xl font-bold text-center mb-6 text-foreground">
             {tr("Free Kundli", "फ्री कुंडली")}
           </h1>
 
           <div className="mx-auto mb-8 flex max-w-md gap-2 rounded-full border border-border bg-secondary/50 p-1">
             {[
-              { id: "kundli" as const, label: "Kundli / Birth Chart" },
-              { id: "milan" as const, label: "Match Kundli" },
+              { id: "kundli" as const, label: tr("Kundli / Birth Chart", "कुंडली / जन्म पत्रिका") },
+              { id: "milan" as const, label: tr("Match Kundli", "कुंडली मिलान") },
             ].map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+                className={`flex-auto whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold transition-colors sm:flex-1 sm:px-4 sm:text-sm ${
                   tab === t.id ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground hover:text-primary"
                 }`}
               >
@@ -119,204 +73,47 @@ const FreeKundli = () => {
 
           {tab === "milan" ? (
             <KundliMilan />
+          ) : done ? (
+            <KundliResult kundli={done.kundli} birth={done.birth} onNew={() => { setDone(null); setForm(EMPTY); }} />
           ) : (
           <div className="bg-card rounded-lg shadow-lg p-6 border border-border">
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Name */}
+            <form onSubmit={(e) => { e.preventDefault(); void make(form); }} className="space-y-5" noValidate>
               <div className="space-y-2">
-                <Label htmlFor="name" className="text-foreground font-medium">
-                  Name<span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  id="name"
-                  placeholder="Enter Name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  className="w-full"
-                />
+                <Label htmlFor="name">{tr("Name", "नाम")}<span className="text-red-500">*</span></Label>
+                <Input id="name" placeholder={tr("Full name", "पूरा नाम")} value={form.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} />
               </div>
-
-              {/* Gender */}
               <div className="space-y-2">
-                <Label className="text-foreground font-medium">
-                  Gender<span className="text-red-500">*</span>
-                </Label>
-                <Select value={gender} onValueChange={setGender}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select Gender" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Male">Male</SelectItem>
-                    <SelectItem value="Female">Female</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label>{tr("Gender", "लिंग")}<span className="text-red-500">*</span></Label>
+                <GenderSelect value={form.gender} onChange={(gender) => set({ gender })} other />
+              </div>
+              <div className="space-y-2">
+                <Label>{tr("Date of birth", "जन्म तिथि")}<span className="text-red-500">*</span></Label>
+                <DatePicker value={form.dob} onChange={(dob) => set({ dob })} label={tr("Choose date", "तिथि चुनें")} />
+              </div>
+              <div className="space-y-2">
+                <Label>{tr("Birth time", "जन्म समय")}</Label>
+                <TimePicker value={form.tob} onChange={(tob) => set({ tob })} />
+                <p className="text-xs text-muted-foreground">{tr("Leave it empty if you don't know it. 12:00 noon will be used.", "पता न हो तो खाली छोड़ दें। दोपहर 12:00 बजे लिया जाएगा।")}</p>
+              </div>
+              <div className="space-y-2">
+                <Label>{tr("Birth place", "जन्म स्थान")}<span className="text-red-500">*</span></Label>
+                <CitySelect value={form.place} onChange={(place) => set({ place })} label={tr("Choose city", "शहर चुनें")} />
+                <p className="text-xs text-muted-foreground">{tr("Village or small town? Choose the nearest city.", "गाँव या छोटा कस्बा? नज़दीकी शहर चुनें।")}</p>
               </div>
 
-              {/* Birth Details */}
-              <div className="space-y-3">
-                <Label className="text-foreground font-medium">Birth Details</Label>
-                
-                <div className="grid grid-cols-3 gap-3">
-                  {/* Day */}
-                  <div className="space-y-1">
-                    <Label className="text-sm text-muted-foreground">
-                      Day<span className="text-red-500">*</span>
-                    </Label>
-                    <Select value={day} onValueChange={setDay}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Day" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {days.map((d) => (
-                          <SelectItem key={d} value={d.toString()}>
-                            {d}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Month */}
-                  <div className="space-y-1">
-                    <Label className="text-sm text-muted-foreground">
-                      Month<span className="text-red-500">*</span>
-                    </Label>
-                    <Select value={month} onValueChange={setMonth}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Month" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {months.map((m) => (
-                          <SelectItem key={m} value={m}>
-                            {m}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Year */}
-                  <div className="space-y-1">
-                    <Label className="text-sm text-muted-foreground">
-                      Year<span className="text-red-500">*</span>
-                    </Label>
-                    <Select value={year} onValueChange={setYear}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Year" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {years.map((y) => (
-                          <SelectItem key={y} value={y.toString()}>
-                            {y}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  {/* Hour */}
-                  <div className="space-y-1">
-                    <Label className="text-sm text-muted-foreground">
-                      Hour<span className="text-red-500">*</span>
-                    </Label>
-                    <Select value={hour} onValueChange={setHour}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Hour" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {hours.map((h) => (
-                          <SelectItem key={h} value={h.toString()}>
-                            {h}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Minute */}
-                  <div className="space-y-1">
-                    <Label className="text-sm text-muted-foreground">
-                      Minute<span className="text-red-500">*</span>
-                    </Label>
-                    <Select value={minute} onValueChange={setMinute}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Minute" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {minutes.map((m) => (
-                          <SelectItem key={m} value={m.toString()}>
-                            {m}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Second */}
-                  <div className="space-y-1">
-                    <Label className="text-sm text-muted-foreground">
-                      Second<span className="text-red-500">*</span>
-                    </Label>
-                    <Select value={second} onValueChange={setSecond}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Second" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {seconds.map((s) => (
-                          <SelectItem key={s} value={s.toString()}>
-                            {s}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Birth Place */}
-              <div className="space-y-2 relative">
-                <Label htmlFor="birthPlace" className="text-foreground font-medium">
-                  Birth Place <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  id="birthPlace"
-                  placeholder="Ranchi, JH, India"
-                  value={birthPlace}
-                  onChange={(e) => handlePlaceChange(e.target.value)}
-                  onFocus={() => birthPlace && setShowSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                  required
-                  className="w-full"
-                />
-                <p className="text-sm text-amber-500">
-                  Please type initial of your birth place to get suggestions
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error === "missing"
+                    ? tr("Please fill in all fields marked *. If you choose a birth time, choose the hour, minute and AM/PM.", "कृपया * वाले सभी फ़ील्ड भरें। जन्म समय चुनें तो घंटा, मिनट और AM/PM तीनों चुनें।")
+                    : tr("Couldn't make the kundli. Check your internet and try again.", "कुंडली नहीं बन सकी। इंटरनेट जाँचें और फिर कोशिश करें।")}
                 </p>
-                
-                {showSuggestions && filteredPlaces.length > 0 && (
-                  <div className="absolute z-10 w-full mt-1 bg-card border border-border rounded-md shadow-lg max-h-48 overflow-auto">
-                    {filteredPlaces.map((place, index) => (
-                      <div
-                        key={index}
-                        className="px-4 py-2 hover:bg-muted cursor-pointer text-foreground"
-                        onClick={() => selectPlace(place)}
-                      >
-                        {place}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Submit Button */}
+              )}
               <Button
                 type="submit"
+                disabled={loading}
                 className="w-full bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white font-semibold py-6 text-lg rounded-lg"
               >
-                Generate the Kundli
+                {loading ? tr("Making your kundli…", "कुंडली बन रही है…") : tr("Generate the Kundli", "कुंडली बनाएं")}
               </Button>
             </form>
           </div>

@@ -5,8 +5,8 @@ import { useT } from "@/hooks/useLang";
 export const COMPANY = "NAAMRE SERVICES (OPC) PRIVATE LIMITED";
 export const SUPPORT_EMAIL = "support@astromate.online"; // help with consultations, payments, orders, account
 export const CONTACT_EMAIL = "contact@astromate.online"; // general, business and partnership enquiries
-export const SUPPORT_PHONE = "+91 95070 00066";
-export const SUPPORT_TEL = "tel:+919507000066";
+export const SUPPORT_PHONE = "+91 95073 19173";
+export const SUPPORT_TEL = "tel:+919507319173";
 export const ADDRESS = "Near DAV Nageswar Public School, Tetri, Chandaghasi, Ranchi 834010, Jharkhand, India";
 
 // Shared shell for the policy pages: same look as the existing Terms / Privacy pages.

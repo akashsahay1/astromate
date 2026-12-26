@@ -84,7 +84,17 @@ export async function GET(request: NextRequest) {
       id: transaction._id.toString(),
       type: transaction.transaction_type,
       amount: transaction.amount,
-      description: transaction.description,
+      // the app prints this line as it is, so GST shows there without an app update
+      // The app shows only this line, so the GST goes in it
+      description: transaction.gst_mode === 'exclusive'
+        ? `${transaction.description} · ₹${Number(transaction.base_amount).toFixed(2)} + ₹${Number(transaction.gst_amount).toFixed(2)} GST (${transaction.gst_rate}%) = ₹${Number(transaction.total_amount).toFixed(2)} paid`
+        : transaction.gst_mode === 'wallet' ? `${transaction.description} · GST paid at recharge`
+        : transaction.gst_amount > 0 ? `${transaction.description} · incl. ₹${Number(transaction.gst_amount).toFixed(2)} GST` : transaction.description,
+      gst_rate: transaction.gst_rate,
+      gst_amount: transaction.gst_amount,
+      gst_mode: transaction.gst_mode,
+      base_amount: transaction.base_amount,
+      total_amount: transaction.total_amount,
       created_at: transaction.created_at,
       payment_id: transaction.payment_id,
       payment_method: transaction.payment_method,

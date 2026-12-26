@@ -10,6 +10,7 @@ const TABLES: Record<string, { filter: Record<string, unknown>; sort: Record<str
   blog_posts: { filter: { status: 'published' }, sort: { created_at: -1 } },
   homepage_steps: { filter: { status: 'active' }, sort: { sort_order: 1 } },
   testimonials: { filter: { status: 'active' }, sort: { sort_order: 1 } },
+  about_sections: { filter: { status: 'active' }, sort: { sort_order: 1 } },
   site_content: { filter: {}, sort: { key: 1 } },
   mool_yojana: { filter: { status: 'active' }, sort: { created_at: 1 } },
   mano_beliefs: { filter: { is_active: true }, sort: { sort_order: 1 } },

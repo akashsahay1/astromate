@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../../../lib/database';
 import { SecurityMiddleware, InputSanitizer } from '../../../../../lib/security';
+import { gstOnTop, gstRate } from '@/lib/gst';
 
 export async function POST(request: NextRequest) {
   try {
@@ -128,8 +129,12 @@ export async function POST(request: NextRequest) {
       }, { status: 500 });
     }
 
+    // Recharge: `amount` is what goes into the wallet; GST is added on top and Razorpay charges the total.
+    // Shop: the order's total already has its GST (orders route).
+    const tax = purpose === 'wallet_recharge' ? gstOnTop(amount, await gstRate()) : null;
+    const charge = tax ? tax.total_amount : amount;
     // Convert amount to paise (Razorpay expects amount in smallest currency unit)
-    const amountInPaise = Math.round(amount * 100);
+    const amountInPaise = Math.round(charge * 100);
 
     // Generate secure receipt ID
     // Razorpay rejects receipts over 40 chars (error says 56, docs say 40); user ids alone are ~27
@@ -237,7 +242,11 @@ export async function POST(request: NextRequest) {
       updated_at: new Date(),
       created_by_ip: ip,
       user_agent: request.headers.get('user-agent') || '',
-      ...(shopOrder && { order_id: String(shopOrder._id) }),
+      ...(tax ?? {}), // amount = wallet credit, total_amount = charged
+      ...(shopOrder && {
+        order_id: String(shopOrder._id), gst_rate: shopOrder.gst_rate, gst_amount: shopOrder.tax_amount,
+        ...(shopOrder.gst_mode && { gst_mode: shopOrder.gst_mode, base_amount: shopOrder.base_amount, total_amount: shopOrder.total_amount }),
+      }),
       metadata: {
         user_email: user.email,
         amount_paise: amountInPaise
@@ -261,7 +270,8 @@ export async function POST(request: NextRequest) {
         currency: razorpayOrder.currency,
         receipt: razorpayOrder.receipt,
         status: razorpayOrder.status,
-        created_at: razorpayOrder.created_at
+        created_at: razorpayOrder.created_at,
+        ...(tax && { gst: tax }), // what the app / website show next to the Pay button
       }
     });
 

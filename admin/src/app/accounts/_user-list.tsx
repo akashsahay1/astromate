@@ -1,6 +1,6 @@
 'use client';
 
-// Shared list page for customers / managers / administrators (same API, same features, different role).
+// Shared list page for customers / administrators (same API, same features, different role).
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
@@ -10,7 +10,7 @@ import {
 } from '@/components/ds';
 import { api, qs } from '@/lib/admin-api';
 
-type Role = 'customer' | 'manager' | 'administrator';
+type Role = 'customer' | 'administrator';
 type User = {
   _id: string; user_id?: string; display_id?: string; full_name: string; email_address: string; phone_number?: string; profile_image?: string | null;
   account_status: string; verification_status?: string; is_online?: boolean; gender?: string; auth_type?: string;
@@ -25,7 +25,6 @@ const QUICK: Record<Quick, Partial<Filters>> = { all: {}, active: { accountStatu
 
 const ROLE = {
   customer: { title: 'Customers', one: 'customer', icon: '👥', sub: 'Everyone who books consultations, pujas and products on Astromate.' },
-  manager: { title: 'Managers', one: 'manager', icon: '🏢', sub: 'Office managers with admin-panel access.' },
   administrator: { title: 'Administrators', one: 'administrator', icon: '🛡', sub: 'Full-access admin accounts. Keep this list short.' },
 } as const;
 
@@ -129,7 +128,7 @@ export default function UserListPage({ type, initialSearch = '' }: { type: Role;
     { key: 'phone', header: 'Phone', render: u => <span className="ds-mono">{u.phone_number || '—'}</span> },
     { key: 'loc', header: 'Location', render: u => [u.city, u.state].filter(Boolean).join(', ') || '—' },
     ...(type === 'customer' ? [{ key: 'wallet', header: 'Wallet', align: 'right' as const, render: (u: User) => <span className="ds-mono">{inr(u.wallet_balance)}</span> }] : []),
-    // Approval ("verified") only means something for customers here; admins/managers are created by an admin
+    // Approval ("verified") only means something for customers here; administrators are created by an admin
     ...(type === 'customer' ? [{ key: 'ver', header: 'Verified', render: (u: User) => <StatusTag status={u.verification_status || 'pending'} /> }] : []),
     { key: 'status', header: 'Status', render: u => <StatusTag status={u.account_status} /> },
     { key: 'joined', header: 'Joined', render: u => fmtDate(u.created_at) },

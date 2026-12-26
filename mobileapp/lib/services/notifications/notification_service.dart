@@ -17,7 +17,7 @@ import '../api/user_api_service.dart';
 import '../local/local_storage_service.dart';
 import '../service_locator.dart';
 import '../auth/auth_service.dart';
-import '../call/call_service.dart' show callUuid;
+import '../call/call_service.dart' show callBanner, callUuid;
 import 'notification_router.dart';
 import '../../screens/bookings/assigned_bookings.dart' show BookingPrompter;
 
@@ -411,7 +411,7 @@ class NotificationService {
       nameCaller: callerName,
       appName: 'Astromate',
       avatar: null, // Can set avatar URL here
-      handle: callType.toLowerCase() == 'video' ? 'Incoming video call' : 'Incoming voice call', // banner text (was the internal user id)
+      handle: callBanner(callType, extraData?['booking_service']), // banner text (was the internal user id)
       type: callType.toLowerCase() == 'video' ? 1 : 0, // 0 = audio, 1 = video
       missedCallNotification: const NotificationParams(
         showNotification: true,
@@ -428,10 +428,11 @@ class NotificationService {
         isCustomNotification: false,
         isShowLogo: false, // the ring screen shows an 'Astromate · Voice call' line instead
         ringtonePath: 'system_ringtone_default',
-        backgroundColor: _hex(B.night), // same as the in-app call screen
+        // the ring screen itself is Arvind ji's white design (packages/flutter_callkit_incoming activity layout)
+        backgroundColor: '#FFFFFF',
         backgroundUrl: null,
-        actionColor: _hex(B.success), // Accept
-        textColor: '#ffffff',
+        actionColor: _hex(B.success),
+        textColor: '#171717',
         incomingCallNotificationChannelName: 'Incoming Calls',
         missedCallNotificationChannelName: 'Missed Calls',
         isShowCallID: false,

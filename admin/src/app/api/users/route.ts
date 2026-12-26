@@ -78,7 +78,9 @@ export const GET = withSecurity(async (request: NextRequest) => {
         { phone_number: { $regex: search, $options: 'i' } },
         { username: { $regex: search, $options: 'i' } },
         { display_id: { $regex: search, $options: 'i' } },
-        { business_name: { $regex: search, $options: 'i' } } // merch sellers
+        { business_name: { $regex: search, $options: 'i' } }, // merch sellers
+        { city: { $regex: search, $options: 'i' } },
+        { skills: { $regex: search, $options: 'i' } } // specialty (array or comma text)
       ];
     }
 
@@ -194,7 +196,7 @@ export const GET = withSecurity(async (request: NextRequest) => {
   }
 }, {
   requireAuth: true,
-  allowedRoles: ['administrator'],
+  allowedRoles: ['administrator', 'manager'],
   requireCSRF: false, // GET requests don't need CSRF protection
   rateLimit: { // signed-in admins skip limits (withSecurity)
     requests: 100,

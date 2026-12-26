@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
+import { managerCanCallApi, managerCanOpenPage } from '@/lib/manager-access';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET!
@@ -16,7 +17,7 @@ const adminUserTypes = ['administrator', 'admin', 'manager'];
 // The app may still POST error/performance reports and read astrologer options.
 const isAdminOnly = (pathname: string, method: string) =>
   // /api/users/<any id>[/audit] (edit/delete by _id or user_id) is admin-only; the app's own named routes and /<id>/profile are not
-  /^\/api\/users\/(?!(?:account|bulk-update|certificates|change-phone|create|profile|wallet)(?:\/|$))[^/]+(\/audit)?\/?$/i.test(pathname) ||
+  /^\/api\/users\/(?!(?:account|bulk-update|certificates|change-phone|contact|create|profile|wallet)(?:\/|$))[^/]+(\/audit)?\/?$/i.test(pathname) ||
   pathname.startsWith('/api/database/') ||
   (/^\/api\/reports\/(errors|performance)\/?$/.test(pathname) && method !== 'POST') ||
   pathname.startsWith('/api/reports/realtime-stats') ||
@@ -31,25 +32,30 @@ const adminRoutes = ['/dashboard', '/accounts', '/sessions', '/products', '/orde
 // A valid token is not enough: the account must still exist and not be deleted/banned (tokens live 90 days).
 // ponytail: per-instance 15s cache; the check is a local call to /api/internal/account-status (middleware runs on
 // the edge runtime, which must not touch the DB or buffer request bodies — that broke file uploads).
-const accountCache = new Map<string, { ok: boolean; at: number }>();
-async function accountGone(token: string, origin: string): Promise<boolean> {
-  let userId: string;
+type Account = { gone: boolean; access?: string[] }; // access is set for managers only
+const accountCache = new Map<string, { ok: boolean; access?: string[]; at: number }>();
+async function accountOf(token: string, origin: string): Promise<Account> {
+  let userId: string, isManager: boolean;
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
     userId = String(payload.userId ?? payload.user_id ?? '');
+    isManager = payload.user_type === 'manager';
   } catch {
-    return false; // bad/expired token: the route's own auth answers that
+    return { gone: false }; // bad/expired token: the route's own auth answers that
   }
-  if (!userId) return false;
+  // until we know a manager's access they get none
+  const as = (a: { ok: boolean; access?: string[] }): Account => ({ gone: !a.ok, access: a.access ?? (isManager ? [] : undefined) });
+  if (!userId) return as({ ok: true });
   const hit = accountCache.get(userId);
-  if (hit && Date.now() - hit.at < 15_000) return !hit.ok;
+  if (hit && Date.now() - hit.at < 15_000) return as(hit);
   try {
     const r = await fetch(`${origin}/api/internal/account-status`, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
-    const ok = r.ok && (await r.json()).ok === true;
-    accountCache.set(userId, { ok, at: Date.now() });
-    return !ok;
+    const d = r.ok ? await r.json() : {};
+    const entry = { ok: d.ok === true, access: d.manager_access as string[] | undefined, at: Date.now() };
+    accountCache.set(userId, entry);
+    return as(entry);
   } catch {
-    return false; // never lock people out because of our own hiccup
+    return as({ ok: true }); // never lock people out because of our own hiccup
   }
 }
 
@@ -57,16 +63,31 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const method = request.method;
 
+  // Both tokens count: a manager must not get past the check by adding some other account's token
   const bearer = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
-  const sessionToken = bearer || request.cookies.get('auth-token')?.value;
-  if (sessionToken && !pathname.startsWith('/api/auth/') && !pathname.startsWith('/_next/') && !pathname.startsWith('/api/internal/')
-      && await accountGone(sessionToken, `http://127.0.0.1:${process.env.PORT || 4001}`)) {
-    if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ success: false, error: 'USER_NOT_FOUND', message: 'This account no longer exists' }, { status: 401 });
+  const tokens = [...new Set([bearer, request.cookies.get('auth-token')?.value].filter((t): t is string => !!t))];
+  if (!pathname.startsWith('/api/auth/') && !pathname.startsWith('/_next/') && !pathname.startsWith('/api/internal/')) {
+    const origin = `http://127.0.0.1:${process.env.PORT || 4001}`;
+    const isApi = pathname.startsWith('/api/');
+    for (const [i, token] of tokens.entries()) {
+      const { gone, access } = await accountOf(token, origin);
+      if (gone && i === 0) {
+        if (isApi) {
+          return NextResponse.json({ success: false, error: 'USER_NOT_FOUND', message: 'This account no longer exists' }, { status: 401 });
+        }
+        const response = NextResponse.redirect(new URL('/login', request.url));
+        response.cookies.delete('auth-token');
+        return response;
+      }
+      if (!access || method === 'OPTIONS') continue;
+      // Managers: only the pages (and their APIs) an administrator assigned
+      if (isApi && !managerCanCallApi(access, pathname, method, request.nextUrl.searchParams.get('type'))) {
+        return NextResponse.json({ success: false, error: 'ACCESS_DENIED', message: 'This page is not assigned to you. Ask an administrator for access.' }, { status: 403 });
+      }
+      if (!isApi && !pathname.includes('.') && !managerCanOpenPage(access, pathname)) {
+        return NextResponse.redirect(new URL('/dashboard', request.url));
+      }
     }
-    const response = NextResponse.redirect(new URL('/login', request.url));
-    response.cookies.delete('auth-token');
-    return response;
   }
 
   // Block POST requests probing for Server Actions (scanner/bot attacks)
@@ -153,14 +174,6 @@ export async function middleware(request: NextRequest) {
       const allowedTypes = ['administrator', 'admin', 'manager'];
       if (!allowedTypes.includes(payload.user_type as string)) {
         return NextResponse.redirect(new URL('/login', request.url));
-      }
-
-      // Restrict managers from accessing certain routes
-      const adminOnlyRoutes = ['/settings/general', '/accounts/admins'];
-      if (payload.user_type === 'manager') {
-        if (adminOnlyRoutes.some(route => pathname.startsWith(route))) {
-          return NextResponse.redirect(new URL('/dashboard', request.url));
-        }
       }
 
       return NextResponse.next();

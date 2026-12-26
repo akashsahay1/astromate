@@ -41,7 +41,7 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     await products.deleteMany({ seller_id: MER });
     await orders.deleteMany({ user_id: CUST });
     await db.collection('cart_items').deleteMany({ user_id: CUST });
-    await db.collection('transactions').deleteMany({ user_id: { $in: IDS } });
+    await db.collection('transactions').deleteMany({ $or: [{ user_id: { $in: IDS } }, { earner_user_id: { $in: IDS } }] }); // commission rows name the earner
     await db.collection('notifications').deleteMany({ $or: [{ user_id: { $in: IDS } }, { userId: { $in: IDS } }] }).catch(() => {});
     await db.collection('audit_logs').deleteMany({ $or: [{ user_id: { $in: IDS } }, { target_user_id: { $in: IDS } }] }).catch(() => {});
     await users.deleteMany({ user_id: { $in: IDS } });

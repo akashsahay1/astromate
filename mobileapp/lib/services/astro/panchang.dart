@@ -247,6 +247,12 @@ Panchang getPanchang(int year, int month, int day) {
   final rashiNum = ((jd - 2451549.5) / 27.32166 * 12).floor() % 12;
   final rashiDeg = (((jd - 2451549.5) / 27.32166 * 360) % 30).floor();
 
+  return Panchang._(dow, tNum, paksha, nNum, yNum, kNum, masaNum, samvat, rashiNum, rashiDeg, (la * 10).round() / 10, moonPhase,
+      festivalsFor(month, day, tNum, masaNum, dow));
+}
+
+/// Festivals / vrat days. [tNum] 0 Shukla Pratipada … 29 Amavasya, [masaNum] amanta month (0 Chaitra), [dow] 0 Sunday.
+List<String> festivalsFor(int month, int day, int tNum, int masaNum, int dow) {
   final fests = <String>[];
   final f = _fixedFests['$month-$day'];
   if (f != null) fests.add(f);
@@ -276,6 +282,5 @@ Panchang getPanchang(int year, int month, int day) {
   when((tNum == 12 || tNum == 27) && dow != 1, 'Pradosh Vrat');
   when(tNum == 10 || tNum == 25, 'Ekadashi Vrat');
   when(tNum == 3, 'Vinayaka Chaturthi');
-
-  return Panchang._(dow, tNum, paksha, nNum, yNum, kNum, masaNum, samvat, rashiNum, rashiDeg, (la * 10).round() / 10, moonPhase, fests);
+  return fests;
 }

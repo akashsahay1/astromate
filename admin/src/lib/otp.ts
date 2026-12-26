@@ -17,7 +17,9 @@ export const OTP_BYPASS_CODE = '000000';
 
 // Production test accounts: phones (last 10 digits) listed in OTP_TEST_PHONES get the fixed code 000000
 // and no SMS. Everyone else needs a real SMS. Comma-separated, e.g. OTP_TEST_PHONES=9876543210,9123456789
+// OTP_TEST_PHONES=* gives every phone the fixed code (until DLT + an SMS provider exist).
 export const isOtpTestPhone = (phone: string): boolean => {
+  if (process.env.OTP_TEST_PHONES?.trim() === '*') return true;
   const list = (process.env.OTP_TEST_PHONES || '').split(',').map(p => p.replace(/\D/g, '').slice(-10)).filter(Boolean);
   return list.includes(phone.replace(/\D/g, '').slice(-10));
 };

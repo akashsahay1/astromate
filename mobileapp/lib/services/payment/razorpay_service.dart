@@ -92,7 +92,7 @@ class RazorpayService {
       final orderId = orderData['id'] as String;
 
       final options = PaymentConfig.instance.getRazorpayOptions(
-        amount: amount,
+        amount: (orderData['amount'] as num) / 100, // the server's total in paise: wallet amount + GST
         orderId: orderId,
         customerName: user.name,
         customerEmail: user.email ?? '',

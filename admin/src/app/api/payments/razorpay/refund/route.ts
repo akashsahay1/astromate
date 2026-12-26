@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '../../../../../lib/database';
+import { gstFields } from '@/lib/gst';
 import { ObjectId } from 'mongodb';
+import { syncSellerEarnings } from '@/lib/earnings';
 
 export async function POST(request: NextRequest) {
   try {
@@ -107,6 +109,8 @@ export async function POST(request: NextRequest) {
       }
     );
 
+    await syncSellerEarnings(order._id); // sellers already paid for this order give their share back
+
     // Create refund transaction record
     const transactionsCollection = await DatabaseService.getCollection('transactions');
     await transactionsCollection.insertOne({
@@ -115,6 +119,7 @@ export async function POST(request: NextRequest) {
       user_type: 'customer',
       transaction_type: 'refund',
       amount: refundAmountInPaise / 100,
+      ...(order.gst_rate !== undefined && gstFields(refundAmountInPaise / 100, Number(order.gst_rate))),
       currency: 'INR',
       status: 'completed',
       payment_method: 'razorpay',

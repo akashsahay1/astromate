@@ -107,7 +107,6 @@ export async function GET(request: NextRequest) {
           profile_image: resolvedProfileImage, // Include resolved image URL
           bio: astrologer.bio || '',
           qualifications: toList(astrologer.qualifications),
-          certificates: (astrologer.certificates || []).map((c: { name: string; url: string }) => ({ name: c.name, url: c.url })),
           skills: toList(astrologer.skills),
           languages: toList(astrologer.languages),
           experience_years: astrologer.experience_years ?? 0,

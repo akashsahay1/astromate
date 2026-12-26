@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
 import { SecurityMiddleware } from '@/lib/security';
+import { ObjectId } from 'mongodb';
+import { denyAccountAccess } from '@/lib/staff-access';
 
 /**
  * GET /api/users/[id]/audit
@@ -25,7 +27,7 @@ export async function GET(
     }
 
     // Check if user has permission (admin or manager)
-    if (!['administrator', 'manager'].includes(currentUser.userType as string)) {
+    if (!['administrator', 'manager'].includes(String(currentUser.user_type))) {
       return NextResponse.json({
         success: false,
         error: 'FORBIDDEN',
@@ -42,6 +44,11 @@ export async function GET(
         message: 'User ID is required'
       }, { status: 400 });
     }
+
+    const target = await (await DatabaseService.getCollection('users')).findOne(
+      { $or: [{ user_id: id }, ...(ObjectId.isValid(id) ? [{ _id: new ObjectId(id) }] : [])] }, { projection: { user_type: 1 } });
+    const denied = await denyAccountAccess(request, [target?.user_type]);
+    if (denied) return denied;
 
     const auditCollection = await DatabaseService.getCollection('audit_logs');
 

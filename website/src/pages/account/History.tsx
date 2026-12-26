@@ -9,6 +9,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
+import { GstPaid } from "@/lib/gst";
 import { useAuth } from "@/hooks/useAuth";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
@@ -17,7 +18,7 @@ import { rupees, statusLabel, when } from "./format";
 
 type Consultation = {
   id: string; astrologer_name: string; astrologer_image: string; type: "chat" | "call" | "video";
-  duration: string; amount: number; created_at: string; status: string; rating?: number;
+  duration: string; amount: number; gst_rate?: number; gst_amount?: number; gst_mode?: string; created_at: string; status: string; rating?: number;
 };
 
 export const Consultations = () => {
@@ -52,6 +53,7 @@ export const Consultations = () => {
                 </div>
                 <div className="text-right shrink-0">
                   <p className="font-semibold">{rupees(c.amount)}</p>
+                  <GstPaid g={c} />
                   {c.rating ? <p className="text-xs text-muted-foreground flex items-center justify-end gap-0.5"><Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />{c.rating}</p> : null}
                 </div>
               </li>
@@ -66,7 +68,7 @@ export const Consultations = () => {
 
 type Order = {
   _id: string; order_number: string; status: string; payment_status: string; payment_method: string;
-  total_amount: number; created_at: string; tracking_number?: string;
+  total_amount: number; tax_amount?: number; gst_rate?: number; gst_mode?: string; base_amount?: number; created_at: string; tracking_number?: string;
   items: { product_id: string; product_name: string; quantity: number; total_price: number; product_image: string | null }[];
 };
 
@@ -129,10 +131,11 @@ export const Orders = () => {
               ))}
             </ul>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-              <p className="text-sm">
+              <div className="text-sm">
                 {t("Total", "कुल")}: <span className="font-bold">{rupees(o.total_amount)}</span>
                 {o.tracking_number && <span className="text-muted-foreground"> · {t("Tracking", "ट्रैकिंग")}: {o.tracking_number}</span>}
-              </p>
+                <GstPaid g={{ ...o, gst_amount: o.tax_amount }} />
+              </div>
               {canCancel(o) && <Button variant="outline" size="sm" onClick={() => setCancelling(o)}>{t("Cancel order", "ऑर्डर रद्द करें")}</Button>}
             </div>
           </div>

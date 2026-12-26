@@ -14,6 +14,20 @@ export type Product = {
 export const useShopProducts = () =>
   useQuery({ queryKey: ["shop-products"], queryFn: async () => (await api<{ products: Product[] }>("/products?limit=100")).products, staleTime: 60_000 });
 
+export type ShopCategory = { name: string; name_hi: string; slug: string; old_slugs: string[]; description: string; description_hi: string; seo_title: string; seo_description: string; product_count: number };
+
+/** Categories that have products, from admin, in the order to show them. */
+export const useShopCategories = () =>
+  useQuery({ queryKey: ["shop-categories"], queryFn: async () => (await api<{ categories: ShopCategory[] }>("/public/shop-categories")).categories, staleTime: 60_000 });
+
+export const categoryPath = (c: ShopCategory) => `/shop/category/${c.slug}`;
+
+/** Category name / introduction in the current language. */
+export function useCategoryText() {
+  const { lang } = useLang();
+  return (c: ShopCategory, field: "name" | "description"): string => (lang === "hi" && c[`${field}_hi`]) || c[field];
+}
+
 const fetchProduct = async (id: string) => (await api<{ product: Product }>(`/products/${encodeURIComponent(id)}`)).product;
 export const useShopProduct = (id?: string) =>
   useQuery({ queryKey: ["shop-product", id], queryFn: () => fetchProduct(id!), enabled: !!id, retry: false });

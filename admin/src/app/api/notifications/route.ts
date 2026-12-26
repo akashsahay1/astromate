@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
     }
 
     // For sending notifications, only administrators are allowed
-    if ((authenticatedUser as unknown as AuthenticatedUser).user_type !== 'administrator') {
+    if (!['administrator', 'manager'].includes((authenticatedUser as unknown as AuthenticatedUser).user_type)) { // managers: middleware checks their access
       return NextResponse.json({
         success: false,
         error: 'ACCESS_DENIED',

@@ -1,5 +1,5 @@
 import 'services/billing/billing_service.dart';
-import 'services/call/call_service.dart' show callUuid;
+import 'services/call/call_service.dart' show callBanner, callUuid;
 import 'dart:convert';
 import 'dart:io';
 import 'widgets/offline_banner.dart';
@@ -101,6 +101,8 @@ Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
       'session_id': sessionId,
       'rate_per_minute': data['rate_per_minute'] ?? '0',
       'astrologer': ?astrologerData,
+      'booking_id': ?data['booking_id'], // free booking call (no billing), see api/bookings/[id]/call
+      'booking_service': ?data['booking_service'],
     };
 
     final params = CallKitParams(
@@ -108,7 +110,7 @@ Future<void> _showCallKitIncoming(Map<String, dynamic> data) async {
       nameCaller: callerName,
       appName: 'Astromate',
       avatar: null,
-      handle: callType == 'video' ? 'Incoming video call' : 'Incoming voice call', // shown in the call banner (was the internal user id)
+      handle: callBanner(callType, data['booking_service']), // shown in the call banner (was the internal user id)
       type: callType == 'video' ? 1 : 0, // 0 = audio, 1 = video
       missedCallNotification: const NotificationParams(
         showNotification: true,

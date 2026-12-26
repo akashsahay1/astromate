@@ -175,11 +175,13 @@ class CartService extends ChangeNotifier {
   int getQuantity(String productId) => _cart.getItem(productId)?.quantity ?? 0;
 
   /// Totals for the cart and checkout screens. Same rule as the server (orders/route.ts): ₹50 shipping
-  /// under ₹500, GST at the admin-set rate. The server recomputes from current prices when ordering.
-  Map<String, dynamic> getCartSummary() {
+  /// under ₹500; prices are before GST, so UPI/card adds GST on top and the wallet adds none (its GST was paid
+  /// at recharge, admin/src/lib/gst.ts). The server recomputes from current prices when ordering.
+  Map<String, dynamic> getCartSummary({bool wallet = false}) {
     final shipping = isEmpty || totalPrice >= 500 ? 0.0 : 50.0;
-    final tax = totalPrice * (_gstRate / 100);
-    final total = totalPrice + shipping + tax;
+    final base = totalPrice + shipping;
+    final tax = wallet ? 0.0 : (base * _gstRate).round() / 100;
+    final total = base + tax;
     return {
       'subtotal': totalPrice,
       'shipping': shipping,
@@ -191,6 +193,7 @@ class CartService extends ChangeNotifier {
       'formatted_tax': '₹${tax.toStringAsFixed(2)}',
       'formatted_total': '₹${total.toStringAsFixed(2)}',
       'gst_rate': _gstRate,
+      'wallet': wallet,
     };
   }
 

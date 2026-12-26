@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../common/design/astro_design.dart';
@@ -15,6 +14,7 @@ import '../tools/free_kundli.dart';
 import '../tools/kundli_milan.dart';
 import '../tools/panchang.dart';
 import '../tools/lo_shu_grid.dart';
+import '../tools/chaldean_numerology.dart';
 import '../tools/lucky_number.dart';
 import '../tools/lucky_mobile_number.dart';
 import '../../models/booking.dart' show PujaService;
@@ -48,15 +48,12 @@ import '../consultation/chat.dart';
 import '../../services/cart/cart_service.dart';
 import '../../services/chat/chat_service.dart';
 import '../../services/socket/socket_service.dart';
-import '../../services/webrtc/webrtc_service.dart' show WebRTCService, CallState;
 import '../../services/wallet/wallet_service.dart';
-import '../../services/notifications/notification_service.dart';
 import '../../services/call/call_service.dart';
-import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import '../../models/call.dart';
-import '../../services/api/error_reporting_service.dart';
 import '../consultation/incoming_chat.dart';
 import '../consultation/active_call.dart';
+import '../consultation/incoming_calls.dart';
 import '../../common/utils/format.dart' show rupees;
 
 class HomeScreen extends StatefulWidget {
@@ -66,18 +63,13 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _CustomerHomeScreenState();
 }
 
-class _CustomerHomeScreenState extends State<HomeScreen> {
+class _CustomerHomeScreenState extends State<HomeScreen> with IncomingCalls {
   late final AuthService _authService;
   late final UserApiService _userApiService;
   late final CartService _cartService;
   late final SocketService _socketService;
   late final WalletService _walletService;
-  late final NotificationService _notificationService;
   late final CallService _callService;
-
-  // Stream subscriptions for call events
-  StreamSubscription<Map<String, dynamic>>? _incomingCallSubscription;
-  StreamSubscription<Map<String, dynamic>>? _callRejectedSubscription;
 
   // Stream subscriptions for chat events
   StreamSubscription<Map<String, dynamic>>? _incomingChatSubscription;
@@ -97,10 +89,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   int _selectedBottomNavIndex = 0;
 
 
-  // Track session ID being handled by Flutter UI (to prevent CallKit from rejecting it)
-  // Calls/chat requests already shown ('call:<id>' / 'chat:<id>'): the socket and the push both announce each one
-  final Set<String> _seenIncomingIds = {};
-  String? _activeIncomingSessionId;
 
   bool _starting = false; // a Call/Chat start is in progress (see _once)
   Astrologer? _chatRequestedWith; // for the top-up amount if the server refuses the chat for low balance
@@ -121,7 +109,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     _cartService = getIt<CartService>();
     _socketService = getIt<SocketService>();
     _walletService = getIt<WalletService>();
-    _notificationService = getIt<NotificationService>();
     _callService = getIt<CallService>();
 
     // Listen to cart changes to update cart icon badge
@@ -137,9 +124,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
-    // Cancel call stream subscriptions
-    _incomingCallSubscription?.cancel();
-    _callRejectedSubscription?.cancel();
+    cancelCallListeners();
 
     // Cancel chat stream subscriptions
     _incomingChatSubscription?.cancel();
@@ -161,83 +146,11 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
   }
 
   /// Initialize notification service with handlers
-  Future<void> _initializeNotifications() async {
-    try {
-      await _notificationService.initialize(
-        // _showIncomingCallDialog marks the session itself; marking it here first made the dialog think
-        // the call was already shown, so nothing rang when the push beat the socket event
-        onCallNotification: _showIncomingCallDialog,
-        // Answered / declined from the native CallKit UI (locked screen)
-        onCallAnswered: _handleCallKitAccepted,
-        onCallDeclined: _handleCallKitDeclined,
+  Future<void> _initializeNotifications() => initCallNotifications(
         onMessageNotification: _handleIncomingMessageNotification,
         onNotificationTapped: _handleNotificationTapped,
         onIncomingChatNotification: _showIncomingChatDialog,
       );
-    } catch (e) {
-      debugPrint('❌ Failed to initialize notifications: $e');
-    }
-  }
-
-  /// Handle when user accepts call from native CallKit UI (locked screen)
-  void _handleCallKitAccepted(Map<String, dynamic> data) async {
-    final sid = data['session_id']?.toString() ?? '';
-    // One call screen per call, even if CallKit reports the accept twice
-    if (sid.isEmpty || !_seenIncomingIds.add('accepted:$sid')) return;
-    _activeIncomingSessionId = sid;
-
-    // iPhone: keep the native call open while talking; with the screen locked the mic only works
-    // while CallKit has an active call (the call screen ends it). Android: close its ringing UI.
-    if (Platform.isIOS && sid.isNotEmpty) {
-      await NotificationService.markCallConnected(callUuid(sid));
-    } else {
-      await _notificationService.endCallKit(sessionId: sid);
-    }
-
-    // Normalize the call data to use snake_case consistently
-    final normalizedData = <String, dynamic>{
-      ...data,
-      // Use snake_case only
-      'session_id': data['session_id'] ?? '',
-      'caller_id': data['caller_id'] ?? '',
-      'caller_name': data['caller_name'] ?? 'Unknown Caller',
-      'call_type': data['call_type'] ?? 'voice',
-      'rate_per_minute': data['rate_per_minute'] ?? 0,
-    };
-
-    if (mounted) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => ActiveCallScreen(
-            callData: normalizedData,
-            isIncoming: true,
-          ),
-        ),
-      );
-    }
-  }
-
-  /// Handle when user declines call from native CallKit UI (locked screen)
-  void _handleCallKitDeclined(Map<String, dynamic> data) async {
-    final sessionId = data['session_id']?.toString();
-
-    // End this call's CallKit notification first (a next call already ringing survives)
-    await _notificationService.endCallKit(sessionId: sessionId);
-
-    // Accepting closes CallKit's ringing UI, which reports a "decline": ignore it for the accepted call.
-    // (Per call, so it can't stick and swallow the real decline of a later call.)
-    if (sessionId != null && _seenIncomingIds.contains('accepted:$sessionId')) return;
-
-    // If this is the same session we're tracking (regardless of how it was set), don't reject
-    if (sessionId != null && _activeIncomingSessionId != null && sessionId == _activeIncomingSessionId) return;
-
-    // Only send reject if this session is NOT being handled by Flutter UI
-    // This happens when app is in background/killed and user ACTUALLY declines from CallKit
-    ErrorReportingService.callTrace('decline -> reject_call', 'session=$sessionId');
-    if (sessionId != null && sessionId.isNotEmpty) {
-      await _socketService.rejectCallSession(sessionId, reason: 'declined');
-    }
-  }
 
   Future<void> _loadData() async {
     // First load user data to determine user type
@@ -325,40 +238,12 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
   // Setup listeners for incoming calls, chats, and messages
   void _setupCallListeners() {
-    // Cancel any existing call subscriptions first
-    _incomingCallSubscription?.cancel();
-    _callRejectedSubscription?.cancel();
+    listenForCalls(); // incoming calls + "declined / busy / no answer" (incoming_calls.dart)
 
     // Cancel any existing chat subscriptions first
     _incomingChatSubscription?.cancel();
     _chatAcceptedSubscription?.cancel();
     _chatRejectedSubscription?.cancel();
-
-    // Listen for incoming calls via stream
-    _incomingCallSubscription = _socketService.incomingCallStream.listen((data) {
-
-      // Support both snake_case and camelCase for backward compatibility
-      final callerId = data['caller_id'] ?? data['callerId'];
-      final currentUserId = _currentUser?.id;
-
-      // Filter out incoming calls where we are the caller
-      if (callerId != null && callerId == currentUserId) return;
-
-      _showIncomingCallDialog(data);
-    });
-
-    // Listen for call rejected via stream
-    _callRejectedSubscription = _socketService.callRejectedStream.listen((data) {
-      if (mounted) {
-        // The caller's only message about why the call didn't connect
-        final text = switch (data['reason']) {
-          'busy' => 'The astrologer is busy on another call. Please try again in a few minutes.',
-          'missed' => 'No answer. Please try again later.',
-          _ => 'The call was declined.',
-        };
-        showAmToast(context, text, tone: AmTone.danger, duration: const Duration(seconds: 4));
-      }
-    });
 
     // Listen for incoming chat requests (for astrologers) via stream
     _incomingChatSubscription = _socketService.incomingChatStream.listen((data) {
@@ -449,7 +334,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
     // give the screen one shape
     final sid = (chatData['sessionId'] ?? chatData['session_id'])?.toString();
     // Socket event and push both arrive for the same chat request: show it once, and never again after it's handled
-    if (sid == null || sid.isEmpty || !_seenIncomingIds.add('chat:$sid')) return;
+    if (sid == null || sid.isEmpty || !seenIncomingIds.add('chat:$sid')) return;
     final data = {
       ...chatData,
       'sessionId': sid,
@@ -464,24 +349,6 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
         builder: (context) => IncomingChatScreen(chatData: data),
         fullscreenDialog: true,
       ),
-    );
-  }
-
-  /// Incoming call reported by the socket (or the push while the app is open): ring it on the same
-  /// native call screen the push uses, so every case looks and sounds the same.
-  Future<void> _showIncomingCallDialog(Map<String, dynamic> callData) async {
-    final sid = callData['session_id']?.toString();
-    // iPhone rings through its VoIP push / CallKit; never ring over a call already in progress
-    if (Platform.isIOS || sid == null || !_seenIncomingIds.add('call:$sid')) return;
-    if (!const {CallState.idle, CallState.ended, CallState.rejected, CallState.failed}.contains(getIt<WebRTCService>().callState)) return;
-    final ringing = await FlutterCallkitIncoming.activeCalls();
-    if (ringing.any((c) => c.id.toLowerCase() == callUuid(sid).toLowerCase())) return; // push already rang it
-    await _notificationService.showCallNotification(
-      callerId: callData['caller_id']?.toString() ?? '',
-      callerName: callData['caller_name']?.toString() ?? 'Incoming Call',
-      callType: callData['call_type']?.toString() ?? 'voice',
-      sessionId: sid,
-      extraData: callData,
     );
   }
 
@@ -783,6 +650,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
       'panchang' => const PanchangScreen(),
       'loshu' => const LoShuGridScreen(),
       'mobile' => const LuckyMobileNumberScreen(),
+      'chaldean' => const ChaldeanNumerologyScreen(),
       _ => const LuckyNumberScreen(),
     };
     final result = await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -1475,7 +1343,7 @@ class _CustomerHomeScreenState extends State<HomeScreen> {
 
     switch (type) {
       case 'incoming_call':
-        _showIncomingCallDialog(data);
+        showIncomingCallDialog(data);
         break;
       case 'new_message':
       case 'chat_accepted':

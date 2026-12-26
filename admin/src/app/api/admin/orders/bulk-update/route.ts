@@ -5,6 +5,7 @@ import { emailService } from '../../../../../lib/email-service';
 import '../../../../../lib/security';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import { orderStatusAlert } from '@/lib/orders';
+import { syncSellerEarnings } from '@/lib/earnings';
 
 // POST - Bulk update order status (admin only)
 async function handlePOST(request: AuthenticatedNextRequest) {
@@ -63,6 +64,8 @@ async function handlePOST(request: AuthenticatedNextRequest) {
       { _id: { $in: objectIds } },
       { $set: updateData }
     );
+
+    for (const id of objectIds) await syncSellerEarnings(id);
 
     // Send email notifications for status changes
     if (result.modifiedCount > 0) {

@@ -4,6 +4,8 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import { DatePicker, GenderSelect } from "@/components/BirthInputs";
+import { dmyToIso, isoToDmy } from "@/lib/birth";
 import { useT } from '@/hooks/useLang';
 
 interface ResultType {
@@ -28,7 +30,7 @@ export default function LoShuGrid() {
   const [searchParams] = useSearchParams();
   const [name, setName] = useState('');
   const [dob, setDob] = useState('');
-  const [gender, setGender] = useState('male');
+  const [gender, setGender] = useState('');
   const [result, setResult] = useState<ResultType | null>(null);
   const [selectedPlane, setSelectedPlane] = useState<string | null>(null);
   const [autoCalculated, setAutoCalculated] = useState(false);
@@ -40,9 +42,9 @@ export default function LoShuGrid() {
     const paramDob = searchParams.get('dob');
     const paramGender = searchParams.get('gender');
     if (paramName) setName(paramName);
-    if (paramDob) setDob(paramDob);
-    if (paramGender) setGender(paramGender);
-    if (paramDob && paramName) {
+    if (paramDob) setDob(isoToDmy(dmyToIso(paramDob)));
+    if (paramGender === 'male' || paramGender === 'female') setGender(paramGender);
+    if (paramName && paramDob && dmyToIso(paramDob) && (paramGender === 'male' || paramGender === 'female')) {
       setAutoCalculated(true);
       // Delay to let state update
       setTimeout(() => {
@@ -60,6 +62,11 @@ export default function LoShuGrid() {
 
     if (!name.trim()) {
       void Swal.fire({ icon: 'warning', confirmButtonColor: '#DB0007', title: t("Please enter your name", 'कृपया नाम दर्ज करें') });
+      return;
+    }
+
+    if (!gender) {
+      void Swal.fire({ icon: 'warning', confirmButtonColor: '#DB0007', title: t("Please choose your gender", 'कृपया लिंग चुनें') });
       return;
     }
 
@@ -341,43 +348,16 @@ export default function LoShuGrid() {
 
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-2">
-                    {t("Date of birth (DD/MM/YYYY)", "जन्म तिथि (DD/MM/YYYY)")}
+                    {t("Date of birth", "जन्म तिथि")}
                   </label>
-                  <input
-                    type="text"
-                    value={dob}
-                    onChange={(e) => setDob(e.target.value)}
-                    className="w-full px-4 py-2 border border-border rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent bg-background text-foreground"
-                    placeholder="15/03/1977"
-                  />
+                  <DatePicker value={dmyToIso(dob)} onChange={(v) => setDob(isoToDmy(v))} label={t("Choose date", "तिथि चुनें")} className="h-11 rounded-lg border-border px-4 text-base" />
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-2">
                     {t("Gender", "लिंग")}
                   </label>
-                  <div className="flex gap-4">
-                    <label className="flex items-center">
-                      <input
-                        type="radio"
-                        value="male"
-                        checked={gender === 'male'}
-                        onChange={(e) => setGender(e.target.value)}
-                        className="mr-2 accent-primary"
-                      />
-                      {t("Male", "पुरुष")}
-                    </label>
-                    <label className="flex items-center">
-                      <input
-                        type="radio"
-                        value="female"
-                        checked={gender === 'female'}
-                        onChange={(e) => setGender(e.target.value)}
-                        className="mr-2 accent-primary"
-                      />
-                      {t("Female", "महिला")}
-                    </label>
-                  </div>
+                  <GenderSelect value={gender} onChange={setGender} className="h-11 rounded-lg border-border px-4 text-base" />
                 </div>
 
                 <button

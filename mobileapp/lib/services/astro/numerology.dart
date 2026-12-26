@@ -343,3 +343,55 @@ String luckySummary(int d1, int d2) {
   return 'Your lucky number is formed by combining $d1 and $d2. This means your life will be influenced by ${q(d1)} as well as ${q(d2)}. '
       'This combination will help you bring balance to your decisions, strength to your relationships and new opportunities in your career.';
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Chaldean name check (Arvind ji's "Chaldean Numerology Calculator.html", WhatsApp 2026-12-26; opened from the ABC tile).
+// Name number = Chaldean letter total, Bhagyank = all digits of the date of birth, both reduced to one digit.
+
+/// For each Bhagyank: its friend (mitra), enemy (shatru) and neutral (sam) name numbers, as in the client's file.
+const bhagyankRelations = <int, List<List<int>>>{
+  1: [[9, 2, 5, 3, 6, 1], [8], [4, 7]],
+  2: [[1, 5, 3, 6], [8, 4, 9], [2, 7]],
+  3: [[1, 3, 5], [6], [2, 4, 7, 8, 9]],
+  4: [[7, 6, 1, 5], [2, 9, 4, 8], [3]],
+  5: [[1, 5, 6, 7], [], [2, 3, 4, 8, 9]],
+  6: [[7, 1, 6, 5], [3, 9], [2, 8, 4]],
+  7: [[6, 5, 1], [], [8, 2, 7, 9, 3, 4]],
+  8: [[5, 6], [1, 2, 9, 4, 8], [3, 7]],
+  9: [[1, 5], [4, 2], [3, 6, 7, 8, 9]],
+};
+
+const bhagyankMeanings = <int, String>{
+  1: 'Leader, independent, ambitious, original.',
+  2: 'Cooperative, sensitive, diplomatic, peace-loving.',
+  3: 'Creative, expressive, cheerful, sociable.',
+  4: 'Practical, disciplined, hard-working, stable.',
+  5: 'Adventurous, curious, adaptable, freedom-loving.',
+  6: 'Caring, responsible, family-oriented, harmonious.',
+  7: 'Analytical, spiritual, introspective, seeker of truth.',
+  8: 'Powerful, business-minded, determined, material success.',
+  9: 'Compassionate, idealistic, generous, humanitarian.',
+};
+
+enum NameMatch { friend, enemy, neutral }
+
+typedef ChaldeanResult = ({
+  List<(String, int)> letters, int nameTotal, int nameNumber,
+  List<int> dobDigits, int dobTotal, int bhagyank, NameMatch match, List<int> friends,
+});
+
+ChaldeanResult chaldeanCheck(String name, DateTime dob) {
+  final letters = [for (final c in name.toUpperCase().replaceAll(RegExp('[^A-Z]'), '').split('')) (c, chaldean[c]!)];
+  final nameTotal = letters.fold(0, (s, l) => s + l.$2);
+  // same order as the HTML date field (yyyy-mm-dd); the sum doesn't depend on it
+  final digits = '${dob.year}${'${dob.month}'.padLeft(2, '0')}${'${dob.day}'.padLeft(2, '0')}'.split('').map(int.parse).toList();
+  final dobTotal = digits.fold(0, (s, d) => s + d);
+  final nameNumber = reduceNumber('$nameTotal', force: true), bhagyank = reduceNumber('$dobTotal', force: true);
+  final rel = bhagyankRelations[bhagyank]!;
+  final i = rel.indexWhere((list) => list.contains(nameNumber));
+  return (
+    letters: letters, nameTotal: nameTotal, nameNumber: nameNumber,
+    dobDigits: digits, dobTotal: dobTotal, bhagyank: bhagyank,
+    match: NameMatch.values[i], friends: rel[0],
+  );
+}

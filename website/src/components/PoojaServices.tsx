@@ -1,6 +1,6 @@
+import SectionHeading from "@/components/SectionHeading";
 import { useNavigate } from "react-router-dom";
 import { usePoojaServices, type PoojaService } from "@/hooks/useSupabaseData";
-import { poojaImages } from "@/data/poojaImages";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
@@ -34,16 +34,13 @@ const PoojaCard = ({ pooja }: { pooja: PoojaService }) => {
       className="bg-[#FFFDF5] rounded-[14px] overflow-hidden border border-[hsl(40,50%,85%)] shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col"
     >
       <div className="relative h-[165px] bg-gradient-to-br from-red-500 to-red-600 flex items-center justify-center overflow-hidden">
-        <span className="absolute top-2 left-2 bg-black/60 text-white text-[9px] px-2 py-0.5 rounded font-semibold z-10">
-          Astromate
-        </span>
-        {(poojaImages[pooja.slug] || pooja.image_url) ? (
-          <img src={poojaImages[pooja.slug] || pooja.image_url} alt={pick(pooja, "name")} className="absolute inset-0 w-full h-full object-cover" />
+        {pooja.image_url ? (
+          <img src={pooja.image_url} alt={pick(pooja, "name")} className="absolute inset-0 w-full h-full object-cover" />
         ) : (
           <span className="text-5xl relative z-10 drop-shadow-lg">🪔</span>
         )}
         <div className="absolute bottom-0 left-0 right-0 px-3 py-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10">
-          <p className="text-white text-[0.82rem] font-bold font-serif leading-tight">{pick(pooja, "name")}</p>
+          <p className="text-white text-[0.82rem] font-bold leading-tight">{pick(pooja, "name")}</p>
           <span className="text-white/80 text-[0.62rem] block mt-0.5">{pick(pooja, "category")}</span>
         </div>
       </div>
@@ -81,40 +78,29 @@ const PoojaCard = ({ pooja }: { pooja: PoojaService }) => {
 const PoojaServices = () => {
   const { data: poojaServices, loading } = usePoojaServices();
   const t = useT();
-  const group1 = poojaServices.slice(0, 8);
-  const group2 = poojaServices.slice(8);
 
   if (loading) {
     return (
       <section id="pooja" className="py-8 lg:py-12 bg-[#FDF6E3]">
-        <div className="max-w-[1280px] mx-auto px-6 text-center text-muted-foreground">Loading...</div>
+        <div className="container mx-auto px-4 text-center text-muted-foreground">Loading...</div>
       </section>
     );
   }
 
   return (
     <section id="pooja" className="py-8 lg:py-12 bg-[#FDF6E3]">
-      <div className="max-w-[1280px] mx-auto px-6">
-        <h2 className="font-serif text-3xl lg:text-4xl font-bold text-[#1A1A1A] mb-1.5">
-          {t("Pooja Services", "पूजा सेवाएं")}
-        </h2>
-        <p className="text-[0.95rem] text-muted-foreground mb-8">
-          {t("Book online poojas at renowned temples, performed in your name and gotra", "अपने नाम और गोत्र के साथ प्रसिद्ध मंदिरों में ऑनलाइन पूजा बुक करें")}
-        </p>
+      <div className="container mx-auto px-4">
+        <SectionHeading
+          text={t("Pooja|Services", "पूजा|सेवाएं")}
+          subtitle={t("Book online poojas at renowned temples, performed in your name and gotra", "अपने नाम और गोत्र के साथ प्रसिद्ध मंदिरों में ऑनलाइन पूजा बुक करें")}
+        />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
-          {group1.map((pooja) => (
+        {/* 5 a row on wide screens, like Pricing Plans */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-5">
+          {poojaServices.map((pooja) => (
             <PoojaCard key={pooja.id} pooja={pooja} />
           ))}
         </div>
-
-        {group2.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {group2.map((pooja) => (
-              <PoojaCard key={pooja.id} pooja={pooja} />
-            ))}
-          </div>
-        )}
       </div>
     </section>
   );

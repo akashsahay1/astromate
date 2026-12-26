@@ -4,7 +4,8 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { NAV_GROUPS } from './nav';
+import { navFor } from './nav';
+import { signOut, useMe } from './use-me';
 
 // Client design (Lovable AdminPanel.jsx): white sidebar, grouped sections, indigo active pill.
 export default function Sidebar({ open: openProp, onClose: onCloseProp }: { open?: boolean; onClose?: () => void }) {
@@ -18,19 +19,14 @@ export default function Sidebar({ open: openProp, onClose: onCloseProp }: { open
   const onClose = () => { setOpenEvt(false); onCloseProp?.(); };
   const pathname = usePathname() || '';
   const router = useRouter();
-  const [me, setMe] = useState<{ fullName?: string; userType?: string }>({});
+  const me = useMe();
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/') ||
     // edit/detail pages under accounts belong to their list
     (href === '/accounts/astrologers' && pathname.startsWith('/accounts/edit-user'));
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    fetch('/api/auth/check').then(r => (r.ok ? r.json() : {})).then(setMe).catch(() => {});
-  }, []);
-  const isManager = me.userType === 'manager';
-
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    await signOut();
     router.push('/login');
   };
 
@@ -43,12 +39,11 @@ export default function Sidebar({ open: openProp, onClose: onCloseProp }: { open
         <Image src="/logo-wordmark.png" alt="Astromate" width={125} height={16} priority />
       </Link>
       <nav className="am-nav">
-        {NAV_GROUPS.map(g => {
-          const items = g.items.filter(i => !(isManager && i.adminOnly));
+        {me.userType && navFor(me.access).map(g => {
           return (
             <div key={g.label} className="am-group">
               <div className="am-group-label">{g.label}</div>
-              {items.map(item => {
+              {g.items.map(item => {
                 if (!item.children) {
                   return (
                     <Link key={item.title} href={item.href!} onClick={onClose}
@@ -57,7 +52,7 @@ export default function Sidebar({ open: openProp, onClose: onCloseProp }: { open
                     </Link>
                   );
                 }
-                const kids = item.children.filter(c => !(isManager && c.adminOnly));
+                const kids = item.children;
                 const childActive = kids.some(c => isActive(c.href));
                 const isOpen = expanded[item.title] ?? childActive;
                 return (
@@ -88,7 +83,7 @@ export default function Sidebar({ open: openProp, onClose: onCloseProp }: { open
         <div className="am-avatar am-avatar-gold">{(me.fullName || 'A').charAt(0).toUpperCase()}</div>
         <div className="am-me-text">
           <strong>{me.fullName || '…'}</strong>
-          <span>{me.userType === 'manager' ? 'Manager' : 'Super Admin'}</span>
+          <span>{me.userType === 'manager' ? me.department || 'Manager' : 'Super Admin'}</span>
         </div>
         <button type="button" className="am-logout" onClick={logout} title="Log out" aria-label="Log out">↪</button>
       </div>

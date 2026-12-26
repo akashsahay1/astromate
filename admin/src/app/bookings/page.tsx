@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import AdminLayout from '@/components/admin/AdminLayout';
+import { gstLines } from '@/lib/gst-text';
 import {
   Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, StatusTag, Person,
   Drawer, Modal, Field, Input, Textarea, KV, Empty, Spinner, confirm, toast, fmtDate, type Column,
@@ -192,6 +193,7 @@ export default function BookingsPage() {
                 ['Service', view.service_name],
                 ['Scheduled for', fmtDate(view.scheduled_at, true)],
                 ['Amount', rupees(view.amount)],
+                ...gstLines(view),
                 ['Payment', <StatusTag key="p" status={view.payment_status} />],
                 ['Booked on', fmtDate(view.created_at, true)],
                 ...(view.started_at ? [['Started', fmtDate(view.started_at, true)] as [string, string]] : view.late_at ? [['Started', 'Not started (late)'] as [string, string]] : []),
@@ -254,7 +256,7 @@ export default function BookingsPage() {
       {view && cancel !== null && (
         <Modal title={`Cancel ${view.booking_id}?`} icon="⚠️" onClose={() => setCancel(null)}
           footer={<><Button variant="ghost" onClick={() => setCancel(null)}>Keep booking</Button><Button variant="danger" loading={busy} onClick={doCancel}>Cancel booking</Button></>}>
-          <Field label="Reason" required htmlFor="bk-cancel" hint={view.payment_status === 'paid' ? 'This booking is paid — refund the customer separately.' : 'Saved in the status history.'}>
+          <Field label="Reason" required htmlFor="bk-cancel" hint={view.payment_status === 'paid' ? `This booking is paid. ${rupees(view.amount)} goes back to the customer's wallet automatically; don't refund it again.` : 'Saved in the status history.'}>
             <Textarea id="bk-cancel" autoFocus rows={3} value={cancel} maxLength={500} onChange={e => setCancel(e.target.value)} placeholder="e.g. Customer requested cancellation" />
           </Field>
         </Modal>

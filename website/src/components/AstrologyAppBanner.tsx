@@ -1,4 +1,4 @@
-import { Apple } from "lucide-react";
+import SectionHeading from "@/components/SectionHeading";
 import { specialtyLabels } from "@/data/astrologySpecialties";
 import astrologerWoman from "@/assets/astrologer-woman.webp";
 import { useT } from "@/hooks/useLang";
@@ -70,7 +70,7 @@ const AstrologyAppBanner = () => {
     { num: "15", label: "भाषाएँ", labelEn: "Languages" },
   ];
   return (
-    <section id="app-download" className="container mx-auto px-4 lg:px-8 py-8 lg:py-12">
+    <section id="app-download" className="container mx-auto px-4 py-8 lg:py-12">
       <style>{`
         @keyframes marquee-left { from { transform: translateX(0); } to { transform: translateX(-50%); } }
         @keyframes marquee-right { from { transform: translateX(-50%); } to { transform: translateX(0); } }
@@ -89,9 +89,7 @@ const AstrologyAppBanner = () => {
           <div className="mb-4 text-xs font-bold uppercase tracking-[2.5px] text-primary-foreground/60">
             Astromate for iOS &amp; Android
           </div>
-          <h2 className="mb-4 text-3xl font-extrabold leading-tight text-primary-foreground lg:text-[42px]">
-            {t("India's Astrology App", "भारत का ज्योतिष ऐप")}
-          </h2>
+          <SectionHeading onDark className="mb-4" text={t("India's|Astrology App", "भारत का|ज्योतिष ऐप")} />
           <p className="mb-7 max-w-[420px] text-sm leading-relaxed text-primary-foreground/70">
             {t(
               "Predictions 24/7: Kundli, horoscopes and live chat with astrologers! Your first chat for just ₹1, plus free Kundli and Muhurat alerts — all in one app!",
@@ -104,7 +102,10 @@ const AstrologyAppBanner = () => {
               href="#"
               className="flex items-center gap-2.5 rounded-xl border border-primary-foreground/25 bg-[hsl(243_55%_6%)] px-4 py-2 text-primary-foreground transition-colors hover:border-[hsl(var(--hero-gold))]"
             >
-              <Apple className="h-6 w-6" />
+              {/* Apple's own logo (the lucide outline is a generic apple) */}
+              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor" aria-hidden="true">
+                <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+              </svg>
               <span className="flex flex-col leading-tight">
                 <span className="text-[9px] uppercase tracking-wide opacity-80">Download on the</span>
                 <span className="text-[15px] font-bold">App Store</span>
@@ -114,9 +115,12 @@ const AstrologyAppBanner = () => {
               href="#"
               className="flex items-center gap-2.5 rounded-xl border border-primary-foreground/25 bg-[hsl(243_55%_6%)] px-4 py-2 text-primary-foreground transition-colors hover:border-[hsl(var(--hero-gold))]"
             >
-              <svg viewBox="0 0 24 24" className="h-6 w-6">
-                <path fill="hsl(var(--hero-gold-light))" d="M3.6 2.6c-.3.3-.5.7-.5 1.2v16.4c0 .5.2.9.5 1.2l.1.1L13.3 12 3.7 2.5l-.1.1z" />
-                <path fill="hsl(var(--hero-saffron))" d="M16.4 15.2l-3.1-3.2 3.1-3.1 3.7 2.1c1 .6 1 1.6 0 2.2l-3.7 2z" />
+              {/* Google Play logo in its own four colours */}
+              <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true">
+                <path fill="#4285F4" d="M3.6 2.2c-.37.2-.6.6-.6 1.1v17.4c0 .5.23.9.6 1.1L13.2 12z" />
+                <path fill="#34A853" d="M3.6 2.2 13.2 12l3.3-3.3L5.1 2.2c-.5-.3-1.08-.3-1.5 0z" />
+                <path fill="#EA4335" d="M3.6 21.8c.42.3 1 .3 1.5 0l11.4-6.5-3.3-3.3z" />
+                <path fill="#FBBC04" d="m16.5 8.7-3.3 3.3 3.3 3.3 3.8-2.15c.9-.52.9-1.78 0-2.3z" />
               </svg>
               <span className="flex flex-col leading-tight">
                 <span className="text-[9px] uppercase tracking-wide opacity-80">Get it on</span>

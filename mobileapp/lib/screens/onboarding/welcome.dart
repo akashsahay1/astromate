@@ -1,5 +1,4 @@
 import 'dart:io' show Platform;
-import '../auth/email_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../common/design/am_widgets.dart';
@@ -8,7 +7,6 @@ import '../auth/auth_kit.dart';
 import '../../common/utils/error_handler.dart';
 import '../../common/utils/terms_and_policies.dart';
 import '../../services/auth/auth_service.dart';
-import 'package:firebase_auth/firebase_auth.dart' show PhoneAuthCredential;
 import '../auth/phone_code.dart';
 import '../../services/service_locator.dart';
 
@@ -21,6 +19,8 @@ class WelcomeScreen extends StatefulWidget {
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
   final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
+  String _channel = 'phone'; // Mobile / Email switch
   late final AuthService _authService;
 
   bool _isLoading = false;
@@ -43,19 +43,16 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   void initState() {
     super.initState();
     _authService = getIt<AuthService>();
-    _phoneController.addListener(() {
-      // Clear inline error when user starts typing
-      if (_inlineError != null) {
-        setState(() => _inlineError = null);
-      } else {
-        setState(() {});
-      }
-    });
+    // Clear the inline error once the user types; rebuild for the button state
+    void typed() => setState(() => _inlineError = null);
+    _phoneController.addListener(typed);
+    _emailController.addListener(typed);
   }
 
   @override
   void dispose() {
     _phoneController.dispose();
+    _emailController.dispose();
     super.dispose();
   }
 
@@ -68,57 +65,28 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     return n >= _len.$1 && n <= _len.$2;
   }
 
+  static final _emailRe = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+  bool get _isValid => _channel == 'email' ? _emailRe.hasMatch(_emailController.text.trim()) : _isPhoneValid;
+
   Future<void> _onContinue() async {
-    if (!_isPhoneValid) return;
+    if (!_isValid) return;
 
     HapticFeedback.lightImpact();
-    _autoVerified = false;
     setState(() {
       _isLoading = true;
       _inlineError = null;
     });
 
     try {
-      // Firebase sends the SMS; the code screen verifies it and logs in through our API
-      final phone = '$_selectedCountryCode${_phoneController.text.trim()}';
-      int? resendToken;
-      final verificationId = await _authService.startFirebasePhone(
-        phone,
-        onResendToken: (t) => resendToken = t,
-        onAutoVerified: _onPhoneAutoVerified,
-      );
+      // Our API sends the code (email, or 000000 for phones for now); the code screen logs in
+      final value = _channel == 'email' ? _emailController.text.trim().toLowerCase() : '$_selectedCountryCode${_phoneController.text.trim()}';
+      final fixed = await _authService.sendLoginCode(_channel, value);
       if (!mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PhoneCodeScreen(
-            phone: phone,
-            verificationId: verificationId,
-            resendToken: resendToken,
-          ),
-        ),
-      );
+      Navigator.push(context, MaterialPageRoute(builder: (_) => LoginCodeScreen(channel: _channel, value: value, fixedCode: fixed)));
     } catch (e) {
-      // startFirebasePhone already turns Firebase errors into plain sentences (AuthService._phoneError).
-      // After an instant verification the send itself times out; that error is not news.
-      if (mounted && !_autoVerified) setState(() => _inlineError = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => _inlineError = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
-  }
-
-  bool _autoVerified = false;
-
-  /// Android can read the SMS itself (often before any code screen opens); finish login straight away.
-  Future<void> _onPhoneAutoVerified(PhoneAuthCredential credential) async {
-    _autoVerified = true;
-    try {
-      final r = await _authService.confirmFirebasePhone(credential: credential);
-      if (mounted) routeAfterLogin(context, r.user, isNew: r.isNew);
-    } catch (e) {
-      if (mounted) setState(() => _inlineError = ErrorHandler.handleError(e, context: 'login').userMessage);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -234,8 +202,27 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('Welcome', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: B.ink)),
         const SizedBox(height: 2),
-        const Text('Log in or sign up with your mobile number', style: TextStyle(fontSize: 13, color: B.mute)),
+        const Text('Log in or sign up', style: TextStyle(fontSize: 13, color: B.mute)),
         const SizedBox(height: 14),
+        AmSegmented<String>(
+          options: const [('phone', 'Mobile'), ('email', 'Email')],
+          value: _channel,
+          onChanged: (v) => setState(() {
+            _channel = v;
+            _inlineError = null;
+          }),
+        ),
+        const SizedBox(height: 12),
+        if (_channel == 'email')
+          AmField(
+            label: 'Email address',
+            controller: _emailController,
+            hint: 'you@example.com',
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            onSubmitted: (_) => _onContinue(),
+          )
+        else
         AmField(
           label: 'Mobile number',
           controller: _phoneController,
@@ -259,15 +246,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
         AuthError(_inlineError),
         const SizedBox(height: 12),
-        AmButton('Send OTP', loading: _isLoading, onPressed: _isPhoneValid && !busy ? _onContinue : null),
+        AmButton('Send OTP', loading: _isLoading, onPressed: _isValid && !busy ? _onContinue : null),
         const SizedBox(height: 12),
         const OrDivider(),
         const SizedBox(height: 12),
-        // Email, Google and Apple as big round logos (Apple sign-in is iOS only)
+        // Google and Apple as big round logos (Apple sign-in is iOS only); email has its own tab above
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          _signInIcon('Continue with email', const Icon(Icons.mail_outline_rounded, size: 38, color: B.red),
-              busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailAuthScreen()))),
-          const SizedBox(width: 28),
           _signInIcon('Continue with Google', Image.asset('assets/images/google.png', width: 34, height: 34), busy ? null : _onGoogleSignIn),
           if (Platform.isIOS) ...[
             const SizedBox(width: 28),

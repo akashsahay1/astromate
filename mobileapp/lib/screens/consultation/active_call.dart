@@ -1,5 +1,4 @@
 import 'dart:convert';
-import '../../common/design/call_pattern.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
@@ -83,6 +82,10 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
       });
     }
   }
+
+  /// Free in-app booking call (customer ↔ pandit/astrologer, api/bookings/[id]/call): never billed.
+  bool get _isBooking => '${widget.callData['booking_id'] ?? ''}'.isNotEmpty;
+  String get _bookingService => '${widget.callData['booking_service'] ?? ''}';
 
   String? get _sessionId => (widget.callData['session_id'] ?? widget.callData['sessionId'])?.toString();
   bool _isThisCall(dynamic data) =>
@@ -218,7 +221,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Approved design: warm near-black with a deep-red glow; voice = centred caller, video = glass control bar.
+    // Voice: Arvind ji's design (white, logo, name + timer, Mute / Hold / Speaker, swipe left to end).
+    // Video: full-screen video with a glass control bar.
     final isVideoCall = widget.callData['call_type'] == 'video';
 
     // Back must never silently drop a paid call: ask, then end it properly.
@@ -230,21 +234,24 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
           _endCall();
         }
       },
-      child: Scaffold(
-      backgroundColor: B.night,
-      body: Stack(
-        children: [
-          if (isVideoCall) _buildVideoBackground() else const _CallGradient(),
-          SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, isVideoCall ? 6 : 20, 16, isVideoCall ? 22 : 34),
-              child: isVideoCall ? _buildVideoLayout() : _buildVoiceLayout(),
-            ),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: isVideoCall ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: Scaffold(
+          backgroundColor: isVideoCall ? B.night : Colors.white,
+          body: Stack(
+            children: [
+              if (isVideoCall) _buildVideoBackground(),
+              SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(16, isVideoCall ? 6 : 28, 16, isVideoCall ? 22 : 24),
+                  child: isVideoCall ? _buildVideoLayout() : _buildVoiceLayout(),
+                ),
+              ),
+              if (_isConnecting && isVideoCall) _buildConnectionStatus(), // voice shows "Calling…" under the name
+            ],
           ),
-          if (_isConnecting) _buildConnectionStatus(),
-        ],
+        ),
       ),
-    ),
     );
   }
 
@@ -254,27 +261,54 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(color: B.yellow100, borderRadius: BorderRadius.circular(99)),
         child: Text(
-          _billingService.getFormattedTotalBilled(),
+          _isBooking ? 'Booking call · Free' : _billingService.getFormattedTotalBilled(),
           style: const TextStyle(color: B.warnInk, fontSize: 12, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
         ),
       );
 
   Widget _buildVoiceLayout() {
+    final speaker = _webrtcService.isSpeakerOn;
+    final hold = _webrtcService.isOnHold;
     return Column(
       children: [
-        Row(children: [
-          Icon(Icons.lock_outline, size: 14, color: Colors.white.withValues(alpha: 0.7)),
-          const SizedBox(width: 4),
-          Text('Encrypted', style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 12)),
-          const Spacer(),
-          if (_billingService.isSessionActive) _costBadge(),
+        Image.asset('assets/images/logo_mark.png', height: 64, semanticLabel: 'Astromate'),
+        const SizedBox(height: 18),
+        Text(_getDisplayName(),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: B.ink, fontSize: 32, fontWeight: FontWeight.w500, height: 1.15)),
+        if (_bookingService.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(_bookingService, textAlign: TextAlign.center, style: const TextStyle(color: B.mute, fontSize: 13)),
+        ],
+        const SizedBox(height: 6),
+        Text(hold ? 'On hold' : _timeText,
+            style: const TextStyle(color: B.faint, fontSize: 26, fontWeight: FontWeight.w500, fontFeatures: [FontFeature.tabularFigures()])),
+        if (_isBooking || _billingService.isSessionActive) ...[const SizedBox(height: 10), _costBadge()],
+        if (_isBooking) ...[
+          const SizedBox(height: 8),
+          const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.shield_outlined, size: 14, color: B.mute),
+            SizedBox(width: 6),
+            Text('Phone numbers are not shared', style: TextStyle(color: B.mute, fontSize: 12)),
+          ]),
+        ],
+        const Spacer(),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          _CallTile(icon: _isMuted ? Icons.mic_off : Icons.mic_off_outlined, label: _isMuted ? 'Unmute' : 'Mute', active: _isMuted, onTap: _toggleMute),
+          const SizedBox(width: 14),
+          _CallTile(icon: hold ? Icons.play_arrow_rounded : Icons.pause, label: hold ? 'Resume' : 'Hold', active: hold, onTap: _webrtcService.toggleHold),
+          const SizedBox(width: 14),
+          _CallTile(icon: speaker ? Icons.volume_up : Icons.volume_up_outlined, label: 'Speaker', active: speaker, onTap: _toggleSpeaker),
         ]),
         const Spacer(),
-        _buildCallerInfo(),
-        const Spacer(),
-        _buildCallControls(),
-        const SizedBox(height: 28),
-        _buildEndCallButton(size: 64, iconSize: 30),
+        SwipeToEnd(onEnd: () {
+          HapticFeedback.heavyImpact();
+          _endCall();
+        }),
+        const SizedBox(height: 10),
+        const Text('Slide left to end call', style: TextStyle(color: B.ink2, fontSize: 15)),
       ],
     );
   }
@@ -380,43 +414,6 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     );
   }
 
-  Widget _buildCallerInfo() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 120,
-          height: 120,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.15), width: 4),
-          ),
-          child: ClipOval(
-            child: _getProfileImage() != null
-                ? netImage(_getProfileImage()!, fit: BoxFit.cover, errorBuilder: (_, _, _) => _buildDefaultAvatar())
-                : _buildDefaultAvatar(),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Text(_getDisplayName(),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text(
-          _timeText,
-          style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 18, fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
-      ],
-    );
-  }
-
-  String? _getProfileImage() {
-    return widget.callData['callerProfileImage'] ??
-        widget.callData['receiverProfileImage'] ??
-        widget.callData['caller_profile_image'] ??
-        widget.callData['receiver_profile_image'];
-  }
-
   String _getDisplayName() {
     final callerName =
         widget.callData['callerName'] ?? widget.callData['caller_name'];
@@ -429,13 +426,6 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
     } else {
       return receiverName ?? webrtcRemoteName ?? 'Connecting...';
     }
-  }
-
-  Widget _buildDefaultAvatar() {
-    return const ColoredBox(
-      color: B.nightRed,
-      child: Center(child: Icon(Icons.person, size: 56, color: Colors.white)),
-    );
   }
 
   Widget _buildConnectionStatus() {
@@ -465,38 +455,6 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
         ),
       ),
     );
-  }
-
-  /// Voice call: mute, speaker, (camera). Speaker shows white when on.
-  Widget _buildCallControls() {
-    final isVideoCall = widget.callData['call_type'] == 'video';
-    final tiles = [
-      _buildControlButton(
-        onPressed: _toggleMute,
-        icon: _isMuted ? Icons.mic_off : Icons.mic_none,
-        label: _isMuted ? 'Unmute' : 'Mute',
-        isActive: _isMuted,
-      ),
-      _buildControlButton(
-        onPressed: _toggleSpeaker,
-        icon: _webrtcService.isSpeakerOn ? Icons.volume_up : Icons.volume_down_outlined,
-        label: _webrtcService.isSpeakerOn ? 'Speaker on' : 'Speaker off',
-        isActive: _webrtcService.isSpeakerOn,
-      ),
-      if (isVideoCall)
-        _buildControlButton(
-          onPressed: _toggleCamera,
-          icon: _isCameraOn ? Icons.videocam_outlined : Icons.videocam_off_outlined,
-          label: _isCameraOn ? 'Turn camera off' : 'Turn camera on',
-          isActive: !_isCameraOn,
-        ),
-    ];
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      for (var i = 0; i < tiles.length; i++) ...[
-        if (i > 0) const SizedBox(width: 18),
-        tiles[i],
-      ],
-    ]);
   }
 
   /// Round control; active = white with ink icon.
@@ -590,7 +548,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
     final isAstrologer = _authService.currentUser?.isAstrologer ?? false;
     // Toast first: the messenger is app-wide, and this screen's context is gone after navigating
-    if (isAstrologer && _callDuration.inSeconds > 0) {
+    if (isAstrologer && !_isBooking && _callDuration.inSeconds > 0) {
       showAmToast(context, 'Call ended ($callDuration). Earnings are in your wallet.', tone: AmTone.success, duration: const Duration(seconds: 4));
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (context) => const HistoryScreen()),
@@ -608,8 +566,9 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
   }
 
   Future<void> _startBilling() async {
-    // Only the customer is billed (same as chat)
-    if (_authService.currentUser?.isAstrologer ?? false) return;
+    // Only the customer is billed (same as chat), only on paid calls they place: a call that rings the
+    // customer is always a free booking call, even if its push lost the booking_id
+    if ((_authService.currentUser?.isAstrologer ?? false) || _isBooking || widget.isIncoming) return;
 
     try {
       var astrologerData = widget.callData['astrologer'];
@@ -690,29 +649,115 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 }
 
 
-/// Warm near-black with a deep-red glow on top and a faint ember at the bottom (replaces the old violet).
-class _CallGradient extends StatelessWidget {
-  const _CallGradient();
+/// Mute / Hold / Speaker tile from the design: outlined square, icon + label; on = dark round icon.
+class _CallTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  const _CallTile({required this.icon, required this.label, required this.active, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Stack(children: [
-      const Positioned.fill(child: ColoredBox(color: B.night)),
-      Positioned.fill(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(center: const Alignment(0, -1), radius: 1.1, colors: [B.nightRed, B.nightRed.withAlpha(0)], stops: const [0, 0.6]),
-          ),
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.mediumImpact();
+          onTap();
+        },
+        child: Container(
+          width: 96,
+          height: 104,
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: B.line)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: active ? B.ink2 : Colors.transparent),
+              child: Icon(icon, size: 28, color: active ? Colors.white : B.ink2),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: const TextStyle(fontSize: 14, color: B.ink, fontWeight: FontWeight.w500)),
+          ]),
         ),
       ),
-      Positioned.fill(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(center: const Alignment(0, 1), radius: 0.9, colors: [B.nightRed.withAlpha(140), B.nightRed.withAlpha(0)], stops: const [0, 0.7]),
+    );
+  }
+}
+
+/// Red "Swipe" bar: drag the white end-call knob to the left to hang up (a tap does nothing, so a call
+/// can't end by accident). Screen readers get a plain "End call" button.
+@visibleForTesting
+class SwipeToEnd extends StatefulWidget {
+  final VoidCallback onEnd;
+  const SwipeToEnd({required this.onEnd});
+  @override
+  State<SwipeToEnd> createState() => SwipeToEndState();
+}
+
+class SwipeToEndState extends State<SwipeToEnd> {
+  static const _h = 64.0, _knob = 56.0, _pad = 4.0;
+  double _dx = 0; // 0 = knob at the right, grows as it is dragged left
+  bool _dragging = false;
+  bool _done = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'End call',
+      excludeSemantics: true,
+      onTap: widget.onEnd,
+      child: LayoutBuilder(builder: (context, c) {
+        final max = c.maxWidth - _knob - _pad * 2;
+        return GestureDetector(
+          onHorizontalDragStart: (_) => setState(() => _dragging = true),
+          onHorizontalDragUpdate: (d) => setState(() => _dx = (_dx - d.delta.dx).clamp(0, max)),
+          onHorizontalDragEnd: (_) {
+            final end = _dx > max * 0.7;
+            setState(() {
+              _dragging = false;
+              _dx = end ? max : 0;
+            });
+            if (end && !_done) {
+              _done = true;
+              widget.onEnd();
+            }
+          },
+          child: Container(
+            height: _h,
+            decoration: BoxDecoration(color: B.red, borderRadius: BorderRadius.circular(_h / 2)),
+            child: Stack(children: [
+              Center(
+                child: Opacity(
+                  opacity: (1 - _dx / (max * 0.7)).clamp(0, 1).toDouble(),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.chevron_left, color: Colors.white, size: 26),
+                    SizedBox(width: 4),
+                    Text('Swipe', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w500)),
+                  ]),
+                ),
+              ),
+              AnimatedPositioned(
+                duration: _dragging ? Duration.zero : const Duration(milliseconds: 220),
+                curve: Curves.easeOut,
+                top: _pad,
+                right: _pad + _dx,
+                child: Container(
+                  width: _knob,
+                  height: _knob,
+                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                  child: const Icon(Icons.call_end, color: B.red, size: 28),
+                ),
+              ),
+            ]),
           ),
-        ),
-      ),
-      const Positioned.fill(child: CallPattern()), // faint astrology doodle, like WhatsApp's call wallpaper
-    ]);
+        );
+      }),
+    );
   }
 }

@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
+import { gstLines } from '@/lib/gst-text';
 import { Card, Button, Tag, StatusTag, Person, KV, Empty, Spinner, DataTable, confirm, toast, fmtDate, type Column } from '@/components/ds';
 import { api } from '@/lib/admin-api';
 import { ago, fmtMinutes, ratingOf, type SessionKind, type SessionRow } from './_SessionsList';
 
 type Party = { _id?: string; user_id?: string; full_name?: string; phone_number?: string; email_address?: string; wallet_balance?: number; profile_image?: string | null } | null;
-type Detail = SessionRow & { updated_at?: string; billing_updated_at?: string | null; end_reason?: string; last_message?: string | null; customer: Party; astrologer: Party };
+type Detail = SessionRow & { gst_rate?: number; gst_amount?: number; gst_mode?: string; updated_at?: string; billing_updated_at?: string | null; end_reason?: string; last_message?: string | null; customer: Party; astrologer: Party };
 type Txn = { _id: string; transaction_id?: string; transaction_type: string; amount: number; status?: string; description?: string; created_at?: string };
 type Msg = { _id: string; sender_type?: string; type?: string; content?: string; image_url?: string | null; created_at?: string };
 
@@ -115,6 +116,7 @@ export default function SessionDetail({ kind }: { kind: SessionKind }) {
             <KV rows={[
               ['Rate per minute', s.rate_per_minute ? `₹${s.rate_per_minute}` : '—'],
               ['Total amount', <span key="t" style={{ color: 'var(--am-success)' }}>{rupees(s.total_amount)}</span>],
+              ...gstLines(s),
               ['Last billed', fmtDate(s.billing_updated_at, true)],
               ['Customer rating', rating ? <span key="r" style={{ color: '#F2B50B' }} aria-label={`${rating} of 5 stars`}>{'★'.repeat(rating)} <span className="ds-muted">({rating}/5)</span></span> : (s.status === 'completed' ? 'Not rated' : '—')],
             ]} />

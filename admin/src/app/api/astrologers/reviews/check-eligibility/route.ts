@@ -36,7 +36,8 @@ export async function GET(request: NextRequest) {
     const sessionQuery = {
       user_id: currentUserId,
       astrologer_id: astrologerId,
-      status: 'completed'
+      status: 'completed',
+      session_type: { $ne: 'booking_call' }, // a free booking call is not a consultation
     };
     
     const completedSession = await sessionsCollection.findOne(sessionQuery);

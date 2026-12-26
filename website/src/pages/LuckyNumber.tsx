@@ -3,7 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/BirthInputs";
+import { dmyToIso } from "@/lib/birth";
 import { useT } from "@/hooks/useLang";
 
 type Meaning = { title: string; text: string; benefit: string; color: string; day: string; titleEn: string; textEn: string; benefitEn: string; colorEn: string; dayEn: string };
@@ -135,34 +136,20 @@ const DigitCard = ({ label, digit }: { label: string; digit: number }) => {
   );
 };
 
+/** First digit of the birth date and last digit of the birth year. */
+const luckyDigits = (iso: string) => ({ d1: +String(+iso.slice(8))[0], d2: +iso[3] });
+
 const LuckyNumber = () => {
   const t = useT();
   const [params] = useSearchParams();
-  const [dob, setDob] = useState(params.get("dob") || "");
+  const [iso, setIso] = useState(() => dmyToIso(params.get("dob") || ""));
   const [error, setError] = useState(false);
-  const [result, setResult] = useState<{ d1: number; d2: number } | null>(null);
-
-  const onDobChange = (raw: string) => {
-    const digits = raw.replace(/\D/g, "").slice(0, 8);
-    let out = digits;
-    if (digits.length > 4) out = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
-    else if (digits.length > 2) out = `${digits.slice(0, 2)}/${digits.slice(2)}`;
-    setDob(out);
-  };
+  // Coming from the home page with a date already chosen: show the answer straight away
+  const [result, setResult] = useState(() => (iso ? luckyDigits(iso) : null));
 
   const calculate = () => {
-    const m = dob.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    const day = m ? parseInt(m[1], 10) : NaN;
-    const mon = m ? parseInt(m[2], 10) : NaN;
-    const yr = m ? parseInt(m[3], 10) : NaN;
-    if (!m || isNaN(day) || isNaN(mon) || isNaN(yr) || day < 1 || day > 31 || mon < 1 || mon > 12 || yr < 1900) {
-      setError(true); setResult(null); return;
-    }
-    setError(false);
-    const ddStr = String(day).padStart(2, "0");
-    const d1 = day < 10 ? day : parseInt(ddStr[0], 10);
-    const d2 = parseInt(String(yr)[3], 10);
-    setResult({ d1, d2 });
+    setError(!iso);
+    setResult(iso ? luckyDigits(iso) : null);
   };
 
   return (
@@ -180,15 +167,9 @@ const LuckyNumber = () => {
             <p className="text-sm text-muted-foreground mb-6">{t("Fill in your details for a free astrology analysis", "मुफ्त ज्योतिष विश्लेषण के लिए विवरण भरें")}</p>
 
             <p className="text-[0.95rem] font-semibold text-primary mb-2.5 text-left">{t("Date of birth", "जन्म तिथि")}</p>
-            <Input
-              value={dob}
-              onChange={(e) => onDobChange(e.target.value)}
-              placeholder="dd/mm/yyyy"
-              inputMode="numeric"
-              aria-label={t("Date of birth", "जन्म तिथि")}
-              className="w-full text-center text-lg font-semibold rounded-xl bg-primary/80 text-primary-foreground placeholder:text-primary-foreground/60 border-0 h-12 focus-visible:ring-2 focus-visible:ring-primary"
-            />
-            {error && <p className="text-destructive text-[13px] mt-2.5">{t("Please enter a valid date of birth (dd/mm/yyyy).", "कृपया सही जन्म तिथि (dd/mm/yyyy) डालें।")}</p>}
+            <DatePicker value={iso} onChange={(v) => { setIso(v); setError(false); setResult(null); }} label={t("Choose date", "तिथि चुनें")}
+              className="h-12 rounded-xl border-0 bg-primary/80 px-4 text-lg font-semibold text-primary-foreground" />
+            {error && <p className="text-destructive text-[13px] mt-2.5">{t("Please choose your date of birth.", "कृपया अपनी जन्म तिथि चुनें।")}</p>}
 
 
             <Button onClick={calculate} className="w-full mt-6 py-6 text-base font-semibold gradient-primary text-primary-foreground hover:opacity-90">

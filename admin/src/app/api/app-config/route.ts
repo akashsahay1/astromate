@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
+import { gstRate } from '@/lib/gst';
 
 import { jwtVerify } from 'jose';
 
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest) {
         },
         commission: {
           defaultRate: config.commission?.defaultRate || 25,
-          gstRate: config.commission?.gstRate || 18
+          gstRate: await gstRate()
           // Note: minimumPayout is internal business logic, not needed by app
         }
       };

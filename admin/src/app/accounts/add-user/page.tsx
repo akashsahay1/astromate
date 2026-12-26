@@ -10,11 +10,11 @@ import {
   IdentityFields, BirthFields, AddressFields, PracticeFields, RateFields, BankFields, PanField, PhotoPicker, ShopFields,
 } from '../_user-form';
 
-const LIST_PATH: Record<string, string> = { customer: '/accounts/customers', astrologer: '/accounts/astrologers', pandit: '/pandits', merch: '/sellers', manager: '/accounts/managers', administrator: '/accounts/admins' };
+const LIST_PATH: Record<string, string> = { customer: '/accounts/customers', astrologer: '/accounts/astrologers', pandit: '/pandits', merch: '/sellers', administrator: '/accounts/admins' };
 
 function AddUser({ initialType }: { initialType: string }) {
   const router = useRouter();
-  const { isManager, commission } = useAdminContext();
+  const { access, commission } = useAdminContext();
   const [f, setF] = useState<UserForm>(() => blankForm(initialType));
   const [errors, setErrors] = useState<Errors>({});
   const [photo, setPhoto] = useState('');
@@ -25,7 +25,7 @@ function AddUser({ initialType }: { initialType: string }) {
   const isMerch = f.user_type === 'merch';
   const reviewed = isReviewed(f.user_type); // experts + sellers: verification, address, PAN, bank
   const opts = useAstroOptions(isAstro);
-  const set = (p: Partial<UserForm>) => setF(prev => ({ ...prev, ...p }));
+  const set = (p: Partial<UserForm>) => (p.user_type === 'pandit' ? router.push('/pandits?add=1') : setF(prev => ({ ...prev, ...p })));
 
   // default commission from settings
   useEffect(() => { if (commission) setF(prev => ({ ...prev, commission_percentage: { call: commission, chat: commission, video: commission } })); }, [commission]);
@@ -63,7 +63,7 @@ function AddUser({ initialType }: { initialType: string }) {
               <PhotoPicker f={f} set={set} name={f.full_name} preview={photo} setPreview={setPhoto} />
               <span className="ds-hint">Optional · chosen from the media library (JPG, PNG, WebP)</span>
             </div>
-            <IdentityFields f={f} set={set} errors={errors} mode="create" isManager={isManager} />
+            <IdentityFields f={f} set={set} errors={errors} mode="create" access={access} />
             {(isCustomer || reviewed) && (
               <div className="ds-form">
                 <Field label="Account status" htmlFor="u-status">
@@ -110,6 +110,9 @@ function AddUser({ initialType }: { initialType: string }) {
 // ?type= preselects the user type (remounts when it changes)
 function FromQuery() {
   const t = useSearchParams()?.get('type') || '';
+  const router = useRouter();
+  useEffect(() => { if (t === 'pandit') router.replace('/pandits?add=1'); }, [t, router]); // pandits have their own six-step form
+  if (t === 'pandit') return null;
   const type = (USER_TYPES as readonly string[]).includes(t) ? t : 'customer';
   return <AddUser key={type} initialType={type} />;
 }

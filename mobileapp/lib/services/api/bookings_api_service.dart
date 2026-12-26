@@ -84,6 +84,11 @@ class BookingsApi {
       _run(() async => '${(await _dio.post('/bookings/$bookingId/report', data: {'reason': reason, 'message': message})).data['message'] ?? 'Reported'}');
 
   // ---- assignee: role 'pandit' (puja / mantra) or 'astrologer' (consultation plans) ----
+  /// Free in-app call with the other side of a confirmed booking (phone numbers are never shared):
+  /// {session_id, receiver: {id, name, profile_image}, booking: {booking_id, service_name}}
+  static Future<Map<String, dynamic>> startCall(String bookingId) =>
+      _run(() async => Map<String, dynamic>.from((await _dio.post('/bookings/$bookingId/call')).data));
+
   static Future<List<Booking>> assignedBookings(String role, List<String> statuses) =>
       _run(() async => _list(await _dio.get('/$role/bookings', queryParameters: {'status': statuses.join(','), 'limit': 50})));
 

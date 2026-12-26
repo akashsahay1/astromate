@@ -903,7 +903,9 @@ abstract final class AmTopic {
 }
 
 /// Every network image in the app goes through this, so they all show the same loading placeholder
-/// (grey box + spinner, like the home banner) instead of popping in from blank.
+/// (grey box + spinner, like the home banner) instead of popping in from blank. [loading] replaces the default.
+/// Uses frameBuilder, not loadingBuilder: loadingBuilder's progress is also null while the request hasn't sent
+/// its first byte yet (slow network), which drew an empty white box until the download started.
 Widget netImage(
   String url, {
   double? width,
@@ -912,7 +914,7 @@ Widget netImage(
   AlignmentGeometry alignment = Alignment.center,
   bool gaplessPlayback = false,
   ImageErrorWidgetBuilder? errorBuilder,
-  ImageLoadingBuilder? loadingBuilder,
+  Widget? loading,
 }) =>
     Image.network(
       url,
@@ -922,7 +924,10 @@ Widget netImage(
       alignment: alignment,
       gaplessPlayback: gaplessPlayback,
       errorBuilder: errorBuilder,
-      loadingBuilder: loadingBuilder ?? (_, child, progress) => progress == null ? child : const ImageLoading(),
+      // No frame yet → spinner underneath; with gaplessPlayback the previous picture still paints on top of it
+      frameBuilder: (_, child, frame, sync) => frame != null || sync
+          ? child
+          : Stack(fit: StackFit.passthrough, children: [Positioned.fill(child: loading ?? const ImageLoading()), child]),
     );
 
 /// The image loading placeholder: grey box with a spinner sized to the image (small for avatars).

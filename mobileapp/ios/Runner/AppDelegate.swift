@@ -143,7 +143,7 @@ extension AppDelegate {
     data.isShowCallback = false
     // Same keys the Dart side reads from a CallKit accept (see NotificationService._handleCallKitAccept)
     var extra: [String: Any] = ["type": "incoming_call"]
-    for k in ["session_id", "caller_id", "caller_name", "caller_type", "call_type", "rate_per_minute"] { extra[k] = str(k) }
+    for k in ["session_id", "caller_id", "caller_name", "caller_type", "call_type", "rate_per_minute", "booking_id", "booking_service"] { extra[k] = str(k) }
     if let json = str("astrologer").data(using: .utf8),
        let astro = try? JSONSerialization.jsonObject(with: json) { extra["astrologer"] = astro }
     data.extra = extra as NSDictionary

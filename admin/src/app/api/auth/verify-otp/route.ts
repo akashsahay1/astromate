@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { recordLogin } from '@/lib/login-history';
 import DatabaseService from '@/lib/database';
 import {
   verifyOTP,
@@ -405,6 +406,7 @@ export async function POST(request: NextRequest) {
       };
 
       const accessToken = JWTSecurity.generateAccessToken(tokenPayload);
+      await recordLogin(request, user.user_id, 'otp');
       const refreshToken = JWTSecurity.generateRefreshToken({
         userId: user.user_id || user._id.toString(),
         session_id: tokenPayload.session_id,

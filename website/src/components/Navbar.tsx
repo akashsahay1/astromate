@@ -9,7 +9,7 @@ import logoIcon from "@/assets/logo-icon.png";
 import logoText from "@/assets/logo-text.png";
 import langIcon from "@/assets/lang-icon.png";
 import loginIcon from "@/assets/login-icon.png";
-import { useCartCount } from "@/lib/cart";
+import { categoryPath, useCartCount, useShopCategories } from "@/lib/cart";
 
 type NavItem = {
   name: string;
@@ -18,7 +18,7 @@ type NavItem = {
   children?: { name: string; nameEn: string; href: string }[];
 };
 
-const navLinks: NavItem[] = [
+const fixedLinks: NavItem[] = [
   { name: "ज्योतिषी", nameEn: "Astrologers", href: "/astrologers" },
   {
     name: "सेवाएं",
@@ -39,15 +39,16 @@ const navLinks: NavItem[] = [
       { name: "पंचांग", nameEn: "Panchang", href: "/panchang" },
     ],
   },
+  { name: "फ्री कुंडली", nameEn: "Free Kundli", href: "/free-kundli" },
   {
-    name: "टूल्स",
-    nameEn: "Tools",
+    name: "अंक ज्योतिष",
+    nameEn: "Numerology",
     children: [
-      { name: "फ्री कुंडली", nameEn: "Free Kundli", href: "/free-kundli" },
       { name: "लव कैलकुलेटर", nameEn: "Love Calculator", href: "/love-calculator" },
       { name: "मोबाइल न्यूमेरोलॉजी", nameEn: "Mobile Numerology", href: "/numerology" },
       { name: "लो शू ग्रिड", nameEn: "Lo Shu Grid", href: "/loshu-grid" },
       { name: "लकी नंबर", nameEn: "Lucky Number", href: "/lucky-number" },
+      { name: "कैल्डियन नाम कैलकुलेटर", nameEn: "Chaldean Name Calculator", href: "/chaldean-numerology" },
     ],
   },
   { name: "ब्लॉग", nameEn: "Blog", href: "/blog" },
@@ -61,6 +62,12 @@ const Navbar = () => {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const cartCount = useCartCount();
+  const { data: categories = [] } = useShopCategories();
+  // Shop opens a list of every category (in columns when there are many)
+  const navLinks = fixedLinks.map((link): NavItem => link.href !== "/shop" || !categories.length ? link : {
+    ...link, href: undefined,
+    children: [{ name: "सभी उत्पाद", nameEn: "All Products", href: "/shop" }, ...categories.map((c) => ({ name: c.name_hi || c.name, nameEn: c.name, href: categoryPath(c) }))],
+  });
   const avatarUrl = user?.profile_image || "";
   const displayName = user?.full_name || user?.email_address || "";
 
@@ -125,13 +132,13 @@ const Navbar = () => {
   return (
     <nav className="sticky top-0 z-50 bg-card/95 backdrop-blur-md border-b border-border">
       <div className="container mx-auto px-4">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between gap-4 h-16">
           <Link to="/" className="flex items-center gap-2 shrink-0">
-            <img src={logoIcon} alt="Astromate Logo" className="h-10 w-auto object-contain" />
-            <img src={logoText} alt="Astromate" className="h-8 hidden sm:block" />
+            <img src={logoIcon} alt="Astromate Logo" className="h-10 xl:h-9 2xl:h-10 w-auto object-contain" />
+            <img src={logoText} alt="Astromate" className="h-8 xl:h-7 2xl:h-8 hidden sm:block" />
           </Link>
 
-          <div className="hidden xl:flex items-center gap-5 whitespace-nowrap">
+          <div className="hidden xl:flex items-center gap-3 2xl:gap-5 whitespace-nowrap">
             {navLinks.map((link) =>
               link.children ? (
                 <div key={link.name} className="relative group">
@@ -139,15 +146,16 @@ const Navbar = () => {
                     {language === "hi" ? link.name : link.nameEn}
                     <ChevronDown className="h-3.5 w-3.5 transition-transform group-hover:rotate-180" />
                   </button>
-                  <div className="invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-all absolute left-0 top-full z-50 min-w-[220px] rounded-xl border border-border bg-card p-2 shadow-lg">
+                  <div className={`invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-all absolute top-full z-50 rounded-xl border border-border bg-card p-2 shadow-lg ${link.children.length > 10 ? "right-0 grid max-h-[calc(100vh-5rem)] w-[600px] grid-cols-3 overflow-y-auto whitespace-normal" : "left-0 min-w-[220px]"}`}>
                     {link.children.map((child) => (
-                      <button
+                      <Link
                         key={child.href}
-                        onClick={() => handleNavClick(child.href)}
+                        to={child.href}
+                        onClick={() => setIsOpen(false)}
                         className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-primary transition-colors"
                       >
                         {language === "hi" ? child.name : child.nameEn}
-                      </button>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -164,7 +172,7 @@ const Navbar = () => {
           </div>
 
 
-          <div className="hidden xl:flex items-center gap-4 shrink-0 whitespace-nowrap">
+          <div className="hidden xl:flex items-center gap-3 2xl:gap-4 shrink-0 whitespace-nowrap">
             <button 
               onClick={toggleLanguage}
               title={language === "hi" ? "Switch to English" : "हिंदी में बदलें"}
@@ -234,13 +242,14 @@ const Navbar = () => {
                     </div>
                     <div className="flex flex-col gap-1 border-l border-border pl-3">
                       {link.children.map((child) => (
-                        <button
+                        <Link
                           key={child.href}
-                          onClick={() => handleNavClick(child.href)}
+                          to={child.href}
+                          onClick={() => setIsOpen(false)}
                           className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors py-1 text-left"
                         >
                           {language === "hi" ? child.name : child.nameEn}
-                        </button>
+                        </Link>
                       ))}
                     </div>
                   </div>

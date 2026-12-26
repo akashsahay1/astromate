@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type AppConfigResponse } from "@/lib/api";
 import { payWithRazorpay, type RazorpayOrderResponse } from "@/lib/razorpay";
+import { GstPaid } from "@/lib/gst";
+import { gstOn, useGstRate } from "@/lib/gst-rate";
 import { useAuth } from "@/hooks/useAuth";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
@@ -15,7 +17,7 @@ import { rupees, statusLabel, when } from "./format";
 const MIN = 10, MAX = 50000;
 const QUICK = [100, 200, 500, 1000, 2000];
 
-type Txn = { _id: string; type: "credit" | "debit" | string; amount: number; description: string; created_at: string; status: string };
+type Txn = { _id: string; type: "credit" | "debit" | string; amount: number; gst_rate?: number; gst_amount?: number; gst_mode?: string; base_amount?: number; total_amount?: number; description: string; created_at: string; status: string };
 
 const Wallet = () => {
   const t = useT();
@@ -23,6 +25,8 @@ const Wallet = () => {
   const qc = useQueryClient();
   const { user, refreshUser } = useAuth();
   const [amount, setAmount] = useState("500");
+  const rate = useGstRate();
+  const amt = Number(amount), valid = Number.isFinite(amt) && amt >= MIN && amt <= MAX;
   const [paying, setPaying] = useState(false);
 
   // ponytail: first 50 transactions only; add "load more" (offset param) when someone needs older ones
@@ -32,8 +36,7 @@ const Wallet = () => {
   });
 
   const recharge = async () => {
-    const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt < MIN || amt > MAX) {
+    if (!valid) {
       return toast({ title: t(`Enter an amount between ₹${MIN} and ₹${MAX.toLocaleString("en-IN")}`, `₹${MIN} से ₹${MAX.toLocaleString("en-IN")} के बीच राशि लिखें`), variant: "destructive" });
     }
     setPaying(true);
@@ -80,13 +83,21 @@ const Wallet = () => {
             <Input type="number" inputMode="numeric" min={MIN} max={MAX} value={amount} onChange={(e) => setAmount(e.target.value)}
               className="pl-7" aria-label={t("Amount", "राशि")} />
           </div>
-          <Button variant="cta" onClick={recharge} disabled={paying}>
-            {paying && <Loader2 className="w-4 h-4 animate-spin" />}{t("Proceed to pay", "भुगतान करें")}
+          <Button variant="cta" onClick={recharge} disabled={paying || rate === undefined}>
+            {paying && <Loader2 className="w-4 h-4 animate-spin" />}{valid && rate !== undefined ? t(`Pay ${rupees(amt + gstOn(amt, rate))}`, `${rupees(amt + gstOn(amt, rate))} भुगतान करें`) : t("Proceed to pay", "भुगतान करें")}
           </Button>
         </div>
+        {valid && rate !== undefined && (
+          // what Razorpay will charge (the server adds the same GST)
+          <dl className="mt-3 rounded-lg border bg-muted/40 p-3 text-sm space-y-1">
+            <div className="flex justify-between"><dt>{t("Added to wallet", "वॉलेट में जुड़ेगा")}</dt><dd>{rupees(amt)}</dd></div>
+            <div className="flex justify-between"><dt>GST ({rate}%)</dt><dd>{rupees(gstOn(amt, rate))}</dd></div>
+            <div className="flex justify-between font-semibold border-t pt-1"><dt>{t("You pay", "आप देंगे")}</dt><dd>{rupees(amt + gstOn(amt, rate))}</dd></div>
+          </dl>
+        )}
         <p className="text-xs text-muted-foreground mt-2">
-          {t(`Min ₹${MIN}, max ₹${MAX.toLocaleString("en-IN")} per recharge. Secure payment by Razorpay.`,
-            `एक बार में कम से कम ₹${MIN}, अधिकतम ₹${MAX.toLocaleString("en-IN")}। Razorpay द्वारा सुरक्षित भुगतान।`)}
+          {t(`Min ₹${MIN}, max ₹${MAX.toLocaleString("en-IN")} per recharge. Secure payment by Razorpay. GST is added to the recharge; chats, calls, bookings and products paid from the wallet add no more GST.`,
+            `एक बार में कम से कम ₹${MIN}, अधिकतम ₹${MAX.toLocaleString("en-IN")}। Razorpay द्वारा सुरक्षित भुगतान। GST रिचार्ज पर जुड़ता है; वॉलेट से चैट, कॉल, बुकिंग और उत्पाद पर फिर GST नहीं लगता।`)}
         </p>
       </Panel>
 
@@ -101,12 +112,13 @@ const Wallet = () => {
                   {credit ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{x.description}</p>
+                  <p className="text-sm font-medium line-clamp-2">{x.description}</p>
                   <p className="text-xs text-muted-foreground">{when(x.created_at)}{x.status !== "completed" && ` · ${statusLabel(t, x.status)}`}</p>
+                  <GstPaid g={x} />
                 </div>
-                <p className={`font-semibold whitespace-nowrap ${credit ? "text-green-600" : ""} ${x.status !== "completed" ? "opacity-50" : ""}`}>
+                <div className={`text-right font-semibold whitespace-nowrap ${credit ? "text-green-600" : ""} ${x.status !== "completed" ? "opacity-50" : ""}`}>
                   {credit ? "+" : "−"}{rupees(x.amount)}
-                </p>
+                </div>
               </li>
             );
           })}

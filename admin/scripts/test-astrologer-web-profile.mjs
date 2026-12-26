@@ -1,6 +1,6 @@
 // Checks the astrologer profile rules the website and app rely on: email signup + password, server-checked email
 // verification, bank details stored where admin reads them, rejected → resubmit goes back to review, CORS preflight.
-// Needs the local dev server (OTP bypass 0000). Cleans up after itself. Run from admin/: node scripts/test-astrologer-web-profile.mjs
+// Needs the local dev server (OTP bypass 000000). Cleans up after itself. Run from admin/: node scripts/test-astrologer-web-profile.mjs
 import dotenv from 'dotenv';
 import mongodb from 'mongodb';
 import jwt from 'jsonwebtoken';
@@ -20,7 +20,7 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
   const c = await MongoClient.connect('mongodb://127.0.0.1:27017');
   const users = c.db('astromateDB').collection('users');
   const ADMIN = 'test_webprofile_admin';
-  const cleanup = () => users.deleteMany({ $or: [{ email_address: { $in: [EMAIL, OTHER] } }, { user_id: ADMIN }] });
+  const cleanup = async () => { await users.deleteMany({ $or: [{ email_address: { $in: [EMAIL, OTHER] } }, { user_id: ADMIN }] }); await c.db('astromateDB').collection('login_history').deleteMany({ user_id: { $nin: await users.distinct('user_id') } }); };
   await cleanup();
   await users.insertOne({ user_id: ADMIN, user_type: 'administrator', full_name: 'Admin', account_status: 'active', created_at: new Date() });
   const tAdm = jwt.sign({ userId: ADMIN, user_type: 'administrator' }, process.env.JWT_SECRET, { issuer: 'astromate-api', audience: 'astromate-app', expiresIn: '1h' });
@@ -38,7 +38,7 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
 
     // own email verified by OTP → accepted
     await call('POST', '/auth/send-otp', null, { identifier: EMAIL, auth_type: 'email' });
-    const v = await call('POST', '/auth/verify-otp', null, { identifier: EMAIL, otp: '0000', auth_type: 'email' });
+    const v = await call('POST', '/auth/verify-otp', null, { identifier: EMAIL, otp: '000000', auth_type: 'email' });
     ok('email OTP verifies', v.s === 200, v.j);
 
     const profile = {

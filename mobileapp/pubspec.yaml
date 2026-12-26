@@ -79,7 +79,6 @@ dependencies:
 
   # Splash Screen Generator
   flutter_native_splash: ^2.4.8
-  firebase_auth: ^6.7.1
   sign_in_with_apple: ^8.2.0
   image_cropper: ^14.0.0
   material_ui: ^1.11.1

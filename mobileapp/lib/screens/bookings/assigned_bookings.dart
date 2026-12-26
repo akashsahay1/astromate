@@ -6,6 +6,7 @@ import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../models/booking.dart';
 import '../../services/api/bookings_api_service.dart';
+import 'booking_call.dart';
 import 'my_bookings.dart' show BookingStatusChip, bookingDateFormat;
 import '../../common/utils/format.dart';
 
@@ -267,12 +268,13 @@ class _AssignedBookingsViewState extends State<AssignedBookingsView> {
               b.address!,
               action: _iconAction(Icons.map_outlined, 'Open address in maps', () => _open(Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(b.address!)}'))),
             ),
-          if (b.status == 'assigned') _line(Icons.phone_outlined, 'Phone number shown after you accept'),
-          if (b.customerPhone.isNotEmpty && b.status == 'confirmed')
+          // No phone numbers: the expert calls the customer in the app (free, see booking_call.dart)
+          if (b.status == 'assigned') _line(Icons.lock_outline, 'You can call the customer in the app after you accept'),
+          if (b.status == 'confirmed')
             _line(
-              Icons.phone_outlined,
-              b.customerPhone,
-              action: _iconAction(Icons.call, 'Call ${b.customerName}', () => _open(Uri(scheme: 'tel', path: b.customerPhone))),
+              Icons.lock_outline,
+              'Call the customer in the app',
+              action: _iconAction(Icons.call, 'Call ${b.customerName} in the app', () => startBookingCall(context, b, b.customerName)),
             ),
           if (b.notes != null) _line(Icons.sticky_note_2_outlined, b.notes!),
           const SizedBox(height: 4),
@@ -436,7 +438,7 @@ class _BookingPrompterState extends State<BookingPrompter> with WidgetsBindingOb
       message: accept
           ? '${b.serviceName} on $when for ${b.customerName}. Please accept it, or open Bookings to decline.'
           : '${b.serviceName} for ${b.customerName} was due at $when${late > 0 ? ' ($late min ago)' : ''}. '
-              'Tap Start when you begin.${b.customerPhone.isNotEmpty ? ' Customer: ${b.customerPhone}' : ''}',
+              'Tap Start when you begin. You can call the customer in the app from Bookings.',
       primary: accept ? 'Accept' : 'Start now',
       secondary: 'Not now',
       dismissible: false,

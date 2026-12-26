@@ -243,23 +243,36 @@ export function productReviewEmail(seller: { name: string }, product: { name: st
 // =====================================================================================
 
 /** NEW: Razorpay wallet top-up receipt. */
-export function walletRechargedEmail(o: { name: string; amount: number; balance?: number; transactionId: string; at?: Date }): Mail {
+export function walletRechargedEmail(o: { name: string; amount: number; balance?: number; transactionId: string; at?: Date; gst?: Gst & { total_amount?: number } }): Mail {
+  const paid = o.gst?.gst_mode === 'exclusive' ? [['Added to wallet', rupees(o.amount)], gstRow(o.gst), ['Total paid', rupees(o.gst.total_amount ?? o.amount)]] as [string, string | undefined][] : [['Amount', rupees(o.amount)]] as [string, string | undefined][];
   return mail(`${rupees(o.amount)} added to your Astromate wallet`, `Payment received. Transaction ${o.transactionId}.`,
     hero({ icon: 'wallet', tone: 'success', eyebrow: 'Payment received', title: `${rupees(o.amount)} added to your wallet`, lead: `Hi ${esc(o.name)}, your payment was successful.` })
-    + details([['Amount', rupees(o.amount)], ['New balance', o.balance !== undefined ? rupees(o.balance) : undefined], ['Transaction ID', o.transactionId], ['Date', when(o.at)], ['Paid via', 'Razorpay']])
+    + details([...paid, ['New balance', o.balance !== undefined ? rupees(o.balance) : undefined], ['Transaction ID', o.transactionId], ['Date', when(o.at)], ['Paid via', 'Razorpay']])
     + button('Talk to an astrologer', SITE()) + note('Keep this email as your receipt.'),
     `${rupees(o.amount)} added to your Astromate wallet. Transaction ${o.transactionId}, ${when(o.at)}.`);
 }
 
 type Addr = { full_name?: string; phone_number?: string; address_line_1?: string; address_line_2?: string; city?: string; state?: string; postal_code?: string };
 const addr = (a?: Addr) => a ? [a.full_name, a.address_line_1, a.address_line_2, [a.city, a.state].filter(Boolean).join(', ') + (a.postal_code ? ` - ${a.postal_code}` : '')].filter(Boolean).map(esc).join('<br>') : '';
-type Order = { order_number: string; items: Item[]; subtotal?: number; shipping_cost?: number; tax_amount?: number; total_amount: number; payment_method?: string; shipping_address?: Addr; created_at?: Date | string };
+/** The GST line of a receipt (lib/gst.ts): added on top ("GST (18%) ₹18"), paid at wallet recharge, or, for old records, included. */
+type Gst = { gst_rate?: number; gst_amount?: number; gst_mode?: string };
+const gstRow = (g?: Gst): [string, string | undefined] =>
+  g?.gst_mode === 'exclusive' ? [`GST (${g.gst_rate}%)`, rupees(g.gst_amount ?? 0)]
+  : g?.gst_mode === 'wallet' ? ['GST', 'Paid at wallet recharge']
+  : [`Includes GST (${g?.gst_rate ?? 18}%)`, g?.gst_amount ? rupees(g.gst_amount) : undefined];
+type Order = { gst_mode?: string; gst_rate?: number; order_number: string; items: Item[]; subtotal?: number; shipping_cost?: number; tax_amount?: number; total_amount: number; payment_method?: string; shipping_address?: Addr; created_at?: Date | string };
+
+/** GST added on top goes above the total; included GST (old orders) stays under it. */
+const gstThenTotal = (o: Order, label: string): [string, string | undefined][] => {
+  const g = gstRow({ gst_mode: o.gst_mode, gst_rate: o.gst_rate, gst_amount: o.tax_amount });
+  return o.gst_mode === 'exclusive' ? [g, [label, rupees(o.total_amount)]] : [[label, rupees(o.total_amount)], g];
+};
 
 /** NEW (server-side; replaces the app-triggered one): sent when a shop order is paid. */
 export function orderConfirmedEmail(name: string, o: Order): Mail {
   return mail(`Order confirmed — #${o.order_number}`, `Thanks for your order of ${rupees(o.total_amount)}.`,
     hero({ icon: 'shopping-bag', tone: 'success', eyebrow: `Order #${esc(o.order_number)}`, title: 'Thank you, your order is confirmed', lead: `Hi ${esc(name)}, we've received your payment and the seller is preparing your order.` })
-    + h2('Your items') + itemsTable(o.items, [['Subtotal', o.subtotal !== undefined ? rupees(o.subtotal) : undefined], ['Shipping', o.shipping_cost ? rupees(o.shipping_cost) : (o.shipping_cost === 0 ? 'Free' : undefined)], ['Tax', o.tax_amount ? rupees(o.tax_amount) : undefined], ['Total paid', rupees(o.total_amount)]])
+    + h2('Your items') + itemsTable(o.items, [['Subtotal', o.subtotal !== undefined ? rupees(o.subtotal) : undefined], ['Shipping', o.shipping_cost ? rupees(o.shipping_cost) : (o.shipping_cost === 0 ? 'Free' : undefined)], ...gstThenTotal(o, 'Total paid')])
     + (o.shipping_address ? h2('Delivering to') + p(addr(o.shipping_address), 10) : '')
     + p('We’ll email you again when it ships. You can track it any time in the app under <strong>My orders</strong>.', 24) + signoff,
     `Order #${o.order_number} confirmed. Total paid ${rupees(o.total_amount)}.\n${o.items.map(i => `- ${i.product_name || i.name} x${i.quantity}`).join('\n')}`);
@@ -294,7 +307,7 @@ export function sellerNewOrderEmail(o: { sellerName: string; orderNumber: string
     `New order #${o.orderNumber}: ${o.items.map(i => `${i.product_name || i.name} x${i.quantity}`).join(', ')}. Ship it from the Astromate app.`);
 }
 
-type Booking = { booking_id: string; booking_type: string; service_name: string; scheduled_at: Date | string; amount: number; payment_status?: string; address?: string; location?: string; assigned_name?: string; customer_name?: string; notes?: string };
+type Booking = Gst & { booking_id: string; booking_type: string; service_name: string; scheduled_at: Date | string; amount: number; payment_status?: string; address?: string; location?: string; assigned_name?: string; customer_name?: string; notes?: string };
 const bookingKind = (t: string) => (t === 'mantra' ? 'mantra jaap' : t);
 
 /** NEW: customer booked a puja / mantra jaap / consultation. */
@@ -303,7 +316,7 @@ export function bookingConfirmedEmail(name: string, b: Booking): Mail {
   const who = b.booking_type === 'consultation' ? 'an astrologer' : 'a pandit';
   return mail(`Booking ${b.booking_id} received — ${b.service_name}`, `We'll assign ${who} and confirm shortly.`,
     hero({ icon: 'calendar-check', tone: 'success', eyebrow: `${cap(bookingKind(b.booking_type))} booking`, title: 'Your booking is received', lead: `Hi ${esc(name)}, thank you for booking <strong style="color:${C.ink}">${esc(b.service_name)}</strong>. We'll assign ${who} and let you know.` })
-    + details([['Booking ID', b.booking_id], ['Service', b.service_name], ['Date & time', when(b.scheduled_at)], ['Place', b.address || b.location], ['Amount', rupees(b.amount)], ['Payment', paid ? 'Paid from wallet' : 'Pay in the app before the booking']])
+    + details([['Booking ID', b.booking_id], ['Service', b.service_name], ['Date & time', when(b.scheduled_at)], ['Place', b.address || b.location], ['Amount', rupees(b.amount)], gstRow(b), ['Payment', paid ? 'Paid from wallet' : 'Pay in the app before the booking']])
     + (paid ? '' : callout('info', 'Payment pending', 'Please pay from the app so we can confirm your slot.'))
     + p('You can view or cancel this booking in the app under <strong>My bookings</strong>.', 24) + signoff,
     `Booking ${b.booking_id} received: ${b.service_name} on ${when(b.scheduled_at)}, ${rupees(b.amount)}. We'll assign ${who} shortly.`);
@@ -375,7 +388,7 @@ export function adminNewOrderEmail(o: Order & { customerName: string; customerEm
   return mail(`New order #${o.order_number} — ${rupees(o.total_amount)}`, `${o.customerName} placed an order.`,
     hero({ icon: 'shopping-cart', tone: 'success', eyebrow: 'New paid order', title: `${rupees(o.total_amount)} order from ${esc(o.customerName)}`, lead: 'Sellers have been notified about their items.' })
     + details([['Order', `#${o.order_number}`], ['Customer', o.customerEmail ? `${o.customerName} (${o.customerEmail})` : o.customerName], ['Payment', o.payment_method === 'wallet' ? 'Wallet' : 'Razorpay'], ['Ship to', o.shipping_address ? [o.shipping_address.city, o.shipping_address.state].filter(Boolean).join(', ') : undefined]])
-    + h2('Items') + itemsTable(o.items, [['Total', rupees(o.total_amount)]]) + button('Open order', `${ADMIN()}/orders`, true),
+    + h2('Items') + itemsTable(o.items, gstThenTotal(o, 'Total')) + button('Open order', `${ADMIN()}/orders`, true),
     `New order #${o.order_number} from ${o.customerName}: ${rupees(o.total_amount)}.`, true);
 }
 
@@ -398,7 +411,7 @@ export function adminBulkOrdersEmail(count: number, status: string): Mail {
 export function adminNewBookingEmail(b: Booking & { customer_phone?: string }): Mail {
   return mail(`New ${bookingKind(b.booking_type)} booking ${b.booking_id} — assign someone`, `${b.service_name} on ${when(b.scheduled_at)}.`,
     hero({ icon: 'calendar-plus', tone: 'info', eyebrow: 'Action needed', title: `New ${bookingKind(b.booking_type)} booking`, lead: `Assign ${b.booking_type === 'consultation' ? 'an astrologer' : 'a pandit'} to this booking.` })
-    + details([['Booking ID', b.booking_id], ['Service', b.service_name], ['Date & time', when(b.scheduled_at)], ['Customer', b.customer_name], ['Phone', b.customer_phone], ['Place', b.address || b.location], ['Amount', rupees(b.amount)], ['Payment', b.payment_status === 'paid' ? 'Paid' : 'Not paid yet']])
+    + details([['Booking ID', b.booking_id], ['Service', b.service_name], ['Date & time', when(b.scheduled_at)], ['Customer', b.customer_name], ['Phone', b.customer_phone], ['Place', b.address || b.location], ['Amount', rupees(b.amount)], gstRow(b), ['Payment', b.payment_status === 'paid' ? 'Paid' : 'Not paid yet']])
     + button('Assign now', `${ADMIN()}/bookings`),
     `New booking ${b.booking_id}: ${b.service_name} on ${when(b.scheduled_at)} for ${b.customer_name}. Assign someone: ${ADMIN()}/bookings`, true);
 }
@@ -425,7 +438,7 @@ export function adminSupportTicketEmail(o: { fromName: string; fromId: string; f
 
 export type Consultation = {
   id: string; kind: string; customerName: string; expertName: string; startedAt?: Date | string;
-  minutes: number; rate: number; charged: number; earned: number; commission: number;
+  minutes: number; rate: number; charged: number; earned: number; commission: number; gst?: Gst;
 };
 const consultRows = (c: Consultation): Row[] => [['Consultation', c.kind], ['Date & time', when(c.startedAt)], ['Duration', `${c.minutes} min`], ['Rate', `${rupees(c.rate)}/min`]];
 
@@ -433,7 +446,7 @@ const consultRows = (c: Consultation): Row[] => [['Consultation', c.kind], ['Dat
 export function consultationSummaryEmail(c: Consultation): Mail {
   return mail(`Your ${c.kind.toLowerCase()} with ${c.expertName} — ${rupees(c.charged)}`, `${c.minutes} min, ${rupees(c.charged)} paid from your wallet.`,
     hero({ icon: 'receipt', eyebrow: c.kind, title: 'Consultation summary', lead: `Hi ${esc(c.customerName)}, thank you for consulting <strong style="color:${C.ink}">${esc(c.expertName)}</strong>.` })
-    + details([['Expert', c.expertName], ...consultRows(c), ['Paid from wallet', rupees(c.charged)]])
+    + details([['Expert', c.expertName], ...consultRows(c), ['Paid from wallet', rupees(c.charged)], gstRow(c.gst)])
     + p('You can see this consultation any time in the app under <strong>History</strong>.', 24)
     + note(`Something wrong with this charge? Write to ${SUPPORT} with ID ${esc(c.id)}.`) + signoff,
     `${c.kind} with ${c.expertName}: ${c.minutes} min at ${rupees(c.rate)}/min. Paid ${rupees(c.charged)} from your wallet. ID ${c.id}.`);
@@ -452,7 +465,7 @@ export function consultationEarningsEmail(c: Consultation): Mail {
 export function adminConsultationEmail(c: Consultation): Mail {
   return mail(`${c.kind}: ${c.customerName} → ${c.expertName} — ${rupees(c.charged)}`, `${c.minutes} min, commission ${rupees(c.commission)}.`,
     hero({ icon: 'receipt', eyebrow: c.kind, title: 'Consultation completed' })
-    + details([['Session ID', c.id], ['Customer', c.customerName], ['Expert', c.expertName], ...consultRows(c), ['Charged', rupees(c.charged)], ['Expert earnings', rupees(c.earned)], ['Platform commission', rupees(c.commission)]])
+    + details([['Session ID', c.id], ['Customer', c.customerName], ['Expert', c.expertName], ...consultRows(c), ['Charged', rupees(c.charged)], gstRow(c.gst), ['Expert earnings', rupees(c.earned)], ['Platform commission', rupees(c.commission)]])
     + button('Open in admin', `${ADMIN()}/sessions`),
     `${c.kind} ${c.id}: ${c.customerName} -> ${c.expertName}, ${c.minutes} min, charged ${rupees(c.charged)}, expert ${rupees(c.earned)}, commission ${rupees(c.commission)}.`, true);
 }

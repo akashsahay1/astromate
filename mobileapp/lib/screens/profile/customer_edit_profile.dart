@@ -11,11 +11,11 @@ import '../../common/utils/error_handler.dart';
 import '../../services/auth/auth_service.dart';
 import '../auth/auth_kit.dart';
 import '../../common/utils/format.dart' show absoluteUrl;
-import '../auth/phone_code.dart' show changeMobileNumber;
+import '../auth/phone_code.dart' show changeContact;
 import '../../services/service_locator.dart';
 
 /// Customer "Edit Profile" in the client design (Lovable profile "edit" sheet): one form for
-/// photo, name, gender and birth details. Mobile/email are shown read-only (they are login identities).
+/// photo, name, gender and birth details. Mobile/email are login identities: shown read-only, Add / Change with a code.
 class CustomerEditProfileScreen extends StatefulWidget {
   const CustomerEditProfileScreen({super.key});
   @override
@@ -137,10 +137,10 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
     }
   }
 
-  Future<void> _changePhone() async {
-    if (await changeMobileNumber(context) && mounted) {
-      setState(_showLogins); // currentUser was refreshed with the new number
-      showAmToast(context, 'Mobile number updated', tone: AmTone.success);
+  Future<void> _change(String channel) async {
+    if (await changeContact(context, channel) && mounted) {
+      setState(_showLogins); // currentUser was refreshed with the new number / email
+      showAmToast(context, channel == 'email' ? 'Email updated' : 'Mobile number updated', tone: AmTone.success);
     }
   }
 
@@ -196,15 +196,20 @@ class _CustomerEditProfileScreenState extends State<CustomerEditProfileScreen> {
         const SizedBox(height: 20),
         AmField(label: 'Full name', controller: _name, hint: 'Your name', textCapitalization: TextCapitalization.words),
         gap,
-        AmField(label: 'Email', controller: _email, locked: true, helper: 'Your login email. Contact support to change it.'),
+        AmField(
+            label: 'Email',
+            controller: _email,
+            locked: true,
+            helper: 'You can log in with this email. Changing it needs a code sent to the new email.',
+            labelAction: TextButton(onPressed: () => _change('email'), child: Text((u?.email ?? '').isEmpty ? 'Add' : 'Change'))),
         gap,
         AmField(
             label: 'Mobile number',
             controller: _phone,
             locked: true,
             prefix: const AmPrefixText('+91'),
-            helper: 'Your login number. Changing it needs a code sent to the new number.',
-            labelAction: TextButton(onPressed: _changePhone, child: Text((u?.phone ?? '').isEmpty ? 'Add' : 'Change'))),
+            helper: 'You can log in with this number. Changing it needs a code sent to the new number.',
+            labelAction: TextButton(onPressed: () => _change('phone'), child: Text((u?.phone ?? '').isEmpty ? 'Add' : 'Change'))),
         gap,
         AmSegmented<String?>(
           options: const [('male', 'Male'), ('female', 'Female'), ('other', 'Other')],

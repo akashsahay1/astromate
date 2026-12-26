@@ -9,21 +9,23 @@ import {
 import { api, qs } from '@/lib/admin-api';
 
 type Wallet = {
-  _id: string; user_id: string; user_name: string; user_type: 'customer' | 'astrologer'; email?: string; phone?: string;
+  _id: string; user_id: string; user_name: string; user_type: Who | 'customer'; reserved_balance?: number; email?: string; phone?: string;
   wallet_balance: number; total_spent?: number; total_earned?: number; total_recharged?: number; total_withdrawn?: number;
   session_count: number; status: string; last_transaction: string; created_at: string; transaction_count: number;
 };
-type Summary = { totalBalance: number; customers: number; astrologers: number };
+type Summary = { totalBalance: number; customers: number; astrologers: number; pandits: number; sellers: number };
 type ListRes = { data: { wallets: Wallet[]; summary: Summary; pagination: { totalPages: number; totalCount: number } } };
 type Filters = { status: string; minBalance: string; maxBalance: string };
 const NO_FILTERS: Filters = { status: '', minBalance: '', maxBalance: '' };
-type Who = '' | 'customer' | 'astrologer';
+type Who = '' | 'customer' | 'astrologer' | 'pandit' | 'merch';
+const TYPE_NAME: Record<string, string> = { customer: 'Customer', astrologer: 'Astrologer', pandit: 'Pandit', merch: 'Seller' };
+const EMPTY: Summary = { totalBalance: 0, customers: 0, astrologers: 0, pandits: 0, sellers: 0 };
 const rupees = (n?: number) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 export default function WalletsPage() {
   const [rows, setRows] = useState<Wallet[]>([]);
-  const [summary, setSummary] = useState<Summary>({ totalBalance: 0, customers: 0, astrologers: 0 });
-  const [allSummary, setAllSummary] = useState<Summary>({ totalBalance: 0, customers: 0, astrologers: 0 });
+  const [summary, setSummary] = useState<Summary>(EMPTY);
+  const [allSummary, setAllSummary] = useState<Summary>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(30);
@@ -69,7 +71,7 @@ export default function WalletsPage() {
 
   const columns: Column<Wallet>[] = [
     { key: 'user', header: 'User', render: w => <Person name={w.user_name} sub={w.email || w.phone} /> },
-    { key: 'type', header: 'Type', render: w => <Tag tone={w.user_type === 'customer' ? 'indigo' : 'gold'}>{w.user_type === 'customer' ? 'Customer' : 'Astrologer'}</Tag> },
+    { key: 'type', header: 'Type', render: w => <Tag tone={w.user_type === 'customer' ? 'indigo' : 'gold'}>{TYPE_NAME[w.user_type] || w.user_type}</Tag> },
     { key: 'phone', header: 'Phone', render: w => w.phone || '—' },
     { key: 'balance', header: 'Balance', align: 'right', render: w => <strong style={{ color: 'var(--am-success)' }}>{rupees(w.wallet_balance)}</strong> },
     { key: 'spent', header: 'Spent / Earned', align: 'right', render: w => w.user_type === 'customer' ? rupees(w.total_spent) : rupees(w.total_earned) },
@@ -85,11 +87,11 @@ export default function WalletsPage() {
       <div className="ds-stack">
         <Hero
           title="Wallets"
-          subtitle="Customer and astrologer wallet balances, spend, earnings and payouts."
+          subtitle="Customer wallets, and the balances of astrologers, pandits and sellers: earnings and payouts."
           stats={[
             { label: 'Money held in wallets', value: inr(allSummary.totalBalance), icon: '👛' },
             { label: 'Customer wallets', value: allSummary.customers.toLocaleString('en-IN'), icon: '👥' },
-            { label: 'Astrologer wallets', value: allSummary.astrologers.toLocaleString('en-IN'), icon: '♉' },
+            { label: 'Earner wallets', value: (allSummary.astrologers + allSummary.pandits + allSummary.sellers).toLocaleString('en-IN'), icon: '♉', note: `${allSummary.astrologers} astrologers · ${allSummary.pandits} pandits · ${allSummary.sellers} sellers` },
           ]}
         />
 
@@ -97,9 +99,11 @@ export default function WalletsPage() {
           actions={<Button variant="ghost" icon="⬇" onClick={exportCsv}>Excel</Button>} />
 
         <MiniStats active={who || 'all'} onSelect={k => setWho(k === 'all' ? '' : k as Who)} items={[
-          { key: 'all', label: 'All wallets', value: (allSummary.customers + allSummary.astrologers).toLocaleString('en-IN'), icon: '👛' },
+          { key: 'all', label: 'All wallets', value: (allSummary.customers + allSummary.astrologers + allSummary.pandits + allSummary.sellers).toLocaleString('en-IN'), icon: '👛' },
           { key: 'customer', label: 'Customers', value: allSummary.customers.toLocaleString('en-IN'), icon: '👥' },
           { key: 'astrologer', label: 'Astrologers', value: allSummary.astrologers.toLocaleString('en-IN'), icon: '♉' },
+          { key: 'pandit', label: 'Pandits', value: allSummary.pandits.toLocaleString('en-IN'), icon: '🕉️' },
+          { key: 'merch', label: 'Sellers', value: allSummary.sellers.toLocaleString('en-IN'), icon: '🛍️' },
         ]} />
 
         <Card flush>
@@ -122,7 +126,7 @@ export default function WalletsPage() {
           <div className="ds-stack">
             <Card>
               <div className="ds-row" style={{ justifyContent: 'space-between' }}>
-                <Person name={view.user_name} sub={view.user_type === 'customer' ? 'Customer' : 'Astrologer'} size={48} />
+                <Person name={view.user_name} sub={TYPE_NAME[view.user_type] || view.user_type} size={48} />
                 <div style={{ textAlign: 'right' }}>
                   <div className="ds-muted" style={{ fontSize: 12 }}>Balance</div>
                   <strong style={{ fontSize: 22, color: 'var(--am-indigo)' }}>{rupees(view.wallet_balance)}</strong>
@@ -135,6 +139,7 @@ export default function WalletsPage() {
                 ['Sessions', view.session_count], ['Transactions', view.transaction_count], ['Last activity', fmtDate(view.last_transaction, true)],
               ] : [
                 ['Total earned', rupees(view.total_earned)], ['Total withdrawn', rupees(view.total_withdrawn)],
+                ...(view.reserved_balance ? [['Waiting for payout', rupees(view.reserved_balance)] as [string, string]] : []),
                 ['Sessions', view.session_count], ['Transactions', view.transaction_count], ['Last activity', fmtDate(view.last_transaction, true)],
               ]} />
             </Card>

@@ -9,6 +9,7 @@ class ProfileCompletionService extends ChangeNotifier {
   bool _isBankDetailsComplete = false;
   bool _isAddressComplete = false;
   bool _isBusinessInfoComplete = false;
+  bool _isPhotoComplete = false;
 
   bool get isEmailVerified => _isEmailVerified;
   bool get isProfessionalInfoComplete => _isProfessionalInfoComplete;
@@ -16,6 +17,7 @@ class ProfileCompletionService extends ChangeNotifier {
   bool get isBankDetailsComplete => _isBankDetailsComplete;
   bool get isAddressComplete => _isAddressComplete;
   bool get isBusinessInfoComplete => _isBusinessInfoComplete;
+  bool get isPhotoComplete => _isPhotoComplete;
 
   /// Update the service with new user data
   void updateUser(User? user) {
@@ -44,6 +46,8 @@ class ProfileCompletionService extends ChangeNotifier {
     _isBankDetailsComplete = has(u.accountHolderName) && has(u.accountNumber) && has(u.bankName) && has(u.ifscCode) && has(u.panCardUrl);
 
     _isBusinessInfoComplete = has(u.businessName); // GST optional
+
+    _isPhotoComplete = has(u.profilePicture);
 
     _isAddressComplete = has(u.address) && has(u.city) && has(u.state) && has(u.zip);
   }

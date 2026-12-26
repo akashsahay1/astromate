@@ -36,6 +36,13 @@ export class DatabaseIndexManager {
         })
       ]);
 
+      // Login tab on expert profiles; rows expire after 180 days
+      const loginHistory = await DatabaseService.getCollection('login_history');
+      await Promise.all([
+        loginHistory.createIndex({ user_id: 1, at: -1 }, { background: true }),
+        loginHistory.createIndex({ at: 1 }, { expireAfterSeconds: 180 * 24 * 3600, background: true }),
+      ]);
+
       // Unified Sessions collection indexes (chat + voice_call + video_call)
       const sessionsCollection = await DatabaseService.getCollection('sessions');
       await Promise.all([

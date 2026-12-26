@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../models/call.dart';
+import '../api/bookings_api_service.dart';
 import '../api/calls_api_service.dart';
 import '../auth/auth_service.dart';
 import '../socket/socket_service.dart';
@@ -13,6 +14,13 @@ String callUuid(String sessionId) {
   final h = sessionId.padLeft(32, '0');
   final x = h.substring(h.length - 32);
   return '${x.substring(0, 8)}-${x.substring(8, 12)}-${x.substring(12, 16)}-${x.substring(16, 20)}-${x.substring(20)}';
+}
+
+/// The incoming call banner's second line; a booking call names its puja/plan.
+String callBanner(Object? callType, Object? bookingService) {
+  final service = '${bookingService ?? ''}';
+  if (service.isNotEmpty) return '$service · free call';
+  return '$callType'.toLowerCase() == 'video' ? 'Incoming video call' : 'Incoming voice call';
 }
 
 class CallService extends ChangeNotifier {
@@ -66,6 +74,30 @@ class CallService extends ChangeNotifier {
       callType: callType.name,
     );
     return session;
+  }
+
+  /// Free in-app voice call between a booking's customer and its pandit/astrologer, started by either
+  /// side; returns the call screen's data. No billing: the screen sees booking_id and shows it as free.
+  Future<Map<String, dynamic>> startBookingCall(String bookingId) async {
+    if (!_socketService.isConnected) await _socketService.ensureConnected(maxRetries: 3);
+    final me = getIt<AuthService>().currentUser;
+    if (me == null) throw Exception('User not logged in');
+    final r = await BookingsApi.startCall(bookingId);
+    final sid = '${r['session_id']}';
+    final receiver = Map<String, dynamic>.from(r['receiver'] as Map);
+    await getIt<WebRTCService>().initialize(); // signalling listeners before the other side can answer
+    await _socketService.initiateCallSession(sessionId: sid, astrologerId: '${receiver['id']}', callType: 'voice');
+    return {
+      'session_id': sid,
+      'call_type': 'voice',
+      'receiver_id': receiver['id'],
+      'receiver_name': receiver['name'],
+      'receiver_profile_image': receiver['profile_image'],
+      'caller_id': me.id,
+      'caller_name': me.name,
+      'booking_id': bookingId,
+      'booking_service': (r['booking'] as Map?)?['service_name'],
+    };
   }
 
   /// Set active call screen data

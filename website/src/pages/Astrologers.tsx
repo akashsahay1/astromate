@@ -6,6 +6,8 @@ import { Star, Search, MessageSquare, Clock, Phone } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
+import { FilterChip, SlideArrows, SlideRow } from "@/components/SlideRow";
+import { useSlideRow } from "@/hooks/useSlideRow";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -28,6 +30,7 @@ const AstrologersPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const topic = consultationTopics.find((item) => item.id === searchParams.get("topic"));
   const [activeCat, setActiveCat] = useState("सभी");
+  const row = useSlideRow(); // one sliding line of filters, like the home section
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Astrologer | null>(null);
   const [sheetType, setSheetType] = useState<"chat" | "call" | null>(null);
@@ -61,6 +64,7 @@ const AstrologersPage = () => {
         <div className="container mx-auto px-4 relative z-10">
           {/* Compact title, categories and search */}
           <div className="mb-8 flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h1 className="text-2xl font-bold lg:text-3xl">
                 {topic ? t(`Astrologers for ${topic.labelEn}`, `${topic.label} के ज्योतिषी`) : <>{t("Our", "हमारे")} <span className="text-primary">{t("Expert Astrologers", "विशेषज्ञ ज्योतिषी")}</span></>}
@@ -69,20 +73,17 @@ const AstrologersPage = () => {
                 {t("Consult experienced, verified astrologers", "अनुभवी और प्रमाणित ज्योतिषियों से परामर्श लें")}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              {categories.map((cat) => (
-                <Button
-                  key={cat}
-                  variant={activeCat === cat ? "default" : "outline"}
-                  size="sm"
-                  aria-pressed={activeCat === cat}
-                  onClick={() => { setActiveCat(cat); if (cat === "सभी") setSearchParams({}); }}
-                  className="rounded-full"
-                >
-                  {cat === "सभी" ? t("All", "सभी") : cat}
-                </Button>
-              ))}
-              <div className="relative w-full sm:w-64">
+            <SlideArrows row={row} />
+            </div>
+            <div className="flex flex-col gap-3 md:flex-row md:items-center">
+              <SlideRow row={row}>
+                {categories.map((cat) => (
+                  <FilterChip key={cat} active={activeCat === cat} onClick={() => { setActiveCat(cat); if (cat === "सभी") setSearchParams({}); }}>
+                    {cat === "सभी" ? t("All", "सभी") : cat}
+                  </FilterChip>
+                ))}
+              </SlideRow>
+              <div className="relative w-full md:w-64 md:shrink-0">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   aria-label={t("Search astrologers", "ज्योतिषी खोजें")}

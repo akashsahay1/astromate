@@ -13,6 +13,8 @@ import { useToast } from "@/hooks/use-toast";
 import { api, type AppConfigResponse } from "@/lib/api";
 import { payWithRazorpay, type RazorpayOrderResponse } from "@/lib/razorpay";
 import { cart, inr, shippingFor, useCartItems, useProductText } from "@/lib/cart";
+import { GstPaid, GstRow } from "@/lib/gst";
+import { gstOn, useGstRate } from "@/lib/gst-rate";
 
 // Same flow as the app (mobileapp/lib/screens/shop/checkout.dart): POST /orders (server prices it) →
 // wallet: paid on creation | razorpay: /payments/razorpay/create-order for that order → popup → /payments/razorpay/verify.
@@ -21,7 +23,7 @@ type Address = {
   _id: string; label?: string; full_name: string; phone_number: string; address_line_1: string; address_line_2?: string;
   city: string; state: string; postal_code: string; country?: string; is_default?: boolean;
 };
-type Order = { _id: string; order_number: string; total_amount: number; payment_status: string; status: string };
+type Order = { tax_amount?: number; gst_rate?: number; gst_mode?: string; base_amount?: number; _id: string; order_number: string; total_amount: number; payment_status: string; status: string };
 
 const EMPTY = { full_name: "", phone_number: "", address_line_1: "", address_line_2: "", city: "", state: "", postal_code: "" };
 
@@ -40,6 +42,7 @@ const Checkout = () => {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [method, setMethod] = useState<"razorpay" | "wallet">("razorpay");
+  const rate = useGstRate();
   const [busy, setBusy] = useState(false);
   // An unpaid Razorpay order from this visit: retrying pays it instead of creating a duplicate (if nothing changed).
   const [pending, setPending] = useState<{ key: string; order: Order } | null>(null);
@@ -63,9 +66,9 @@ const Checkout = () => {
       <Shell>
         <div className="bg-white rounded-[14px] p-8 text-center border border-[hsl(40,50%,85%)] max-w-lg mx-auto">
           <CheckCircle2 className="h-14 w-14 text-green-600 mx-auto mb-3" />
-          <h1 className="font-serif text-2xl font-bold text-[#1A1A1A] mb-2">{t("Order placed!", "ऑर्डर हो गया!")}</h1>
+          <h1 className="text-2xl font-bold text-[#1A1A1A] mb-2">{t("Order placed!", "ऑर्डर हो गया!")}</h1>
           <p className="text-muted-foreground">{t("Order number", "ऑर्डर नंबर")}: <span className="font-bold text-foreground">{done.order.order_number}</span></p>
-          <p className="text-muted-foreground mb-2">{t("Amount", "राशि")}: <span className="font-bold text-foreground">{inr(done.order.total_amount)}</span></p>
+          <p className="text-muted-foreground mb-2">{t("Amount", "राशि")}: <span className="font-bold text-foreground">{inr(done.order.total_amount)}</span><GstPaid g={{ ...done.order, gst_amount: done.order.tax_amount }} /></p>
           {!done.verified && (
             <p className="text-sm text-amber-700 bg-amber-50 rounded-lg p-3 my-3">
               {t("Your payment was received and is being confirmed. If the order still shows unpaid in a few minutes, contact support with your order number.",
@@ -92,10 +95,11 @@ const Checkout = () => {
     );
   }
 
-  const gstRate = Number(config.data?.commission?.gstRate ?? 18);
   const shipping = shippingFor(subtotal);
-  const tax = Math.round(subtotal * gstRate) / 100;
-  const total = Math.round((subtotal + shipping + tax) * 100) / 100;
+  // Prices are before GST: card/UPI adds GST on top, the wallet adds none (paid at recharge). The server works out the same.
+  const base = Math.round((subtotal + shipping) * 100) / 100;
+  const noRate = method === "razorpay" && rate === undefined; // never show a card total without its GST
+  const total = method === "razorpay" && rate !== undefined ? Math.round((base + gstOn(base, rate)) * 100) / 100 : base;
   const wallet = Number(user.wallet_balance ?? 0);
   const address = list.find((a) => a._id === addrId);
 
@@ -174,7 +178,7 @@ const Checkout = () => {
 
   return (
     <Shell>
-      <h1 className="font-serif text-3xl font-bold text-[#1A1A1A] mb-6">{t("Checkout", "चेकआउट")}</h1>
+      <h1 className="text-3xl font-bold text-[#1A1A1A] mb-6">{t("Checkout", "चेकआउट")}</h1>
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6">
         <div className="space-y-5">
           <section className="bg-white rounded-[14px] p-5 border border-[hsl(40,50%,85%)]">
@@ -222,11 +226,11 @@ const Checkout = () => {
               <input type="radio" name="pay" checked={method === "razorpay"} onChange={() => setMethod("razorpay")} />
               <span className="text-sm">{t("UPI, card, net banking (Razorpay)", "UPI, कार्ड, नेट बैंकिंग (Razorpay)")}</span>
             </label>
-            <label className={`flex gap-3 p-3 rounded-lg border ${wallet < total ? "opacity-60 cursor-not-allowed" : "cursor-pointer"} ${method === "wallet" ? "border-[#1A1A1A] bg-[#1A1A1A]/5" : "border-border"}`}>
-              <input type="radio" name="pay" disabled={wallet < total} checked={method === "wallet"} onChange={() => setMethod("wallet")} />
+            <label className={`flex gap-3 p-3 rounded-lg border ${wallet < base ? "opacity-60 cursor-not-allowed" : "cursor-pointer"} ${method === "wallet" ? "border-[#1A1A1A] bg-[#1A1A1A]/5" : "border-border"}`}>
+              <input type="radio" name="pay" disabled={wallet < base} checked={method === "wallet"} onChange={() => setMethod("wallet")} />
               <span className="text-sm">
                 {t("Astromate wallet", "Astromate वॉलेट")} — {t("balance", "बैलेंस")} {inr(wallet)}
-                {wallet < total && <span className="block text-xs text-muted-foreground">{t("Not enough balance for this order", "इस ऑर्डर के लिए बैलेंस कम है")}</span>}
+                {wallet < base && <span className="block text-xs text-muted-foreground">{t("Not enough balance for this order", "इस ऑर्डर के लिए बैलेंस कम है")}</span>}
               </span>
             </label>
           </section>
@@ -245,10 +249,10 @@ const Checkout = () => {
           <div className="border-t pt-3 space-y-1 text-sm">
             <div className="flex justify-between"><span>{t("Subtotal", "उप-योग")}</span><span>{inr(subtotal)}</span></div>
             <div className="flex justify-between"><span>{t("Shipping", "शिपिंग")}</span><span>{shipping ? inr(shipping) : t("Free", "फ्री")}</span></div>
-            <div className="flex justify-between"><span>GST ({gstRate}%)</span><span>{inr(tax)}</span></div>
-            <div className="flex justify-between font-bold text-base pt-1"><span>{t("Total", "कुल")}</span><span>{inr(total)}</span></div>
+            <GstRow base={base} wallet={method === "wallet"} />
+            <div className="flex justify-between font-bold text-base pt-1"><span>{t("Total", "कुल")}</span><span>{noRate ? "…" : inr(total)}</span></div>
           </div>
-          <Button className="w-full mt-4 bg-cta text-cta-foreground hover:bg-cta-hover" disabled={busy || !ok || !address} onClick={placeOrder}>
+          <Button className="w-full mt-4 bg-cta text-cta-foreground hover:bg-cta-hover" disabled={busy || !ok || !address || noRate} onClick={placeOrder}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : pending ? t(`Retry payment · ${inr(total)}`, `फिर से भुगतान करें · ${inr(total)}`) : t(`Place order · ${inr(total)}`, `ऑर्डर करें · ${inr(total)}`)}
           </Button>
           {!loading && !ok && (

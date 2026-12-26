@@ -78,7 +78,7 @@ class _ProductCardState extends State<ProductCard> {
     if (widget.product.fixedImageUrl?.isNotEmpty == true) {
       return netImage(
         widget.product.fixedImageUrl!,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain, // shop photos are shown whole, never cropped
         errorBuilder: (context, error, stackTrace) => _buildPlaceholderImage(),
       );
     }

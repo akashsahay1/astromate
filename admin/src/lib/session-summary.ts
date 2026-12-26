@@ -2,12 +2,13 @@ import { ObjectId } from 'mongodb';
 import DatabaseService from './database';
 import { emailService } from './email-service';
 import * as T from './email-templates';
+import NotificationService from './notifications';
 
 const KIND: Record<string, string> = { chat: 'Chat', voice_call: 'Audio call', call: 'Audio call', video_call: 'Video call', video: 'Video call' };
 
 /**
- * After a paid call/chat ends: summary email to the customer, the expert and the admins.
- * Sent once per session (summary_emailed_at), and only if money was actually debited.
+ * After a paid call/chat ends: one debit / credit push and a summary email to the customer, the expert and the
+ * admins. Sent once per session (summary_emailed_at), and only if money was actually debited.
  */
 export async function sendSessionSummary(sessionId: string): Promise<void> {
   if (!ObjectId.isValid(sessionId)) return;
@@ -41,10 +42,14 @@ export async function sendSessionSummary(sessionId: string): Promise<void> {
     minutes: Number(session.duration_minutes) || (rate ? Math.round(charged / rate) : 0),
     rate: rate || (session.duration_minutes ? charged / Number(session.duration_minutes) : 0),
     charged,
+    gst: { gst_rate: session.gst_rate, gst_amount: session.gst_amount, gst_mode: session.gst_mode },
     earned: await sum({ transaction_type: 'credit' }),
     commission: await sum({ transaction_type: 'commission' }),
   };
+  const sessionType = String(session.session_type || 'chat');
   await Promise.all([
+    NotificationService.sendSessionPaymentDebitNotification(session.user_id, sessionType, charged, c.minutes).catch(e => console.error('❌ [SUMMARY] debit push:', e)),
+    c.earned > 0 ? NotificationService.sendSessionPaymentCreditNotification(session.astrologer_id, sessionType, c.earned, c.minutes).catch(e => console.error('❌ [SUMMARY] credit push:', e)) : null,
     emailService.send(customer?.email_address, T.consultationSummaryEmail(c)),
     emailService.send(expert?.email_address, T.consultationEarningsEmail(c)),
     emailService.toAdmins(T.adminConsultationEmail(c)),

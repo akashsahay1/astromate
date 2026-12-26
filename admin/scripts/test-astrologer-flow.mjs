@@ -26,6 +26,7 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
     await users.deleteMany({ $or: [{ user_id: { $in: [CUST, ADMIN] } }, { phone_number: { $in: [PHONE, PHONE.slice(3)] } }] });
     if (a) await db.collection('sessions').deleteMany({ astrologer_id: a.user_id });
     await db.collection('otp_verifications').deleteMany({ identifier: PHONE }).catch(() => {});
+    await db.collection('login_history').deleteMany({ user_id: { $nin: await db.collection('users').distinct('user_id') } }); // sign-ins of users removed above
   };
   await cleanup();
   await users.insertMany([
@@ -35,10 +36,10 @@ const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${na
   const tC = tok(CUST, 'customer'), tAdm = tok(ADMIN, 'administrator');
 
   try {
-    // --- signup exactly as the app does it: OTP (bypass 0000) → minimal register
+    // --- signup exactly as the app does it: OTP (bypass 000000) → minimal register
     ok('send OTP', (await call('POST', '/auth/send-otp', null, { identifier: PHONE, auth_type: 'phone' })).s === 200);
-    const v = await call('POST', '/auth/verify-otp', null, { identifier: PHONE, otp: '0000', auth_type: 'phone' });
-    ok('verify OTP 0000 → new user', v.s === 200 && !v.j.user_exists, v.j);
+    const v = await call('POST', '/auth/verify-otp', null, { identifier: PHONE, otp: '000000', auth_type: 'phone' });
+    ok('verify OTP 000000 → new user', v.s === 200 && !v.j.user_exists, v.j);
     const reg = await call('POST', '/auth/register', null, { full_name: 'Flow Astro', phone_number: PHONE, user_type: 'astrologer', auth_type: 'phone' });
     ok('astrologer registered, pending', reg.s < 300 && (reg.j.data || reg.j).user?.account_status === 'pending_verification', reg.j);
     const astro = await users.findOne({ user_type: 'astrologer', full_name: 'Flow Astro' });

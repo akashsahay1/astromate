@@ -264,45 +264,6 @@ class _AstrologerDetailsScreenState extends State<AstrologerDetailsScreen> {
           const SizedBox(width: 8),
           stat('${a.experienceYears}+', 'years'),
         ]),
-        if (a.certificates.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: B.card(),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('CERTIFICATES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.9, color: B.mute)),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 128,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: a.certificates.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, i) {
-                    final c = a.certificates[i];
-                    final url = absoluteUrl(c.url);
-                    return Semantics(
-                      button: true,
-                      label: 'Open certificate ${c.name}',
-                      child: GestureDetector(
-                        onTap: () => ChatPhoto.openFull(context, url),
-                        child: SizedBox(
-                          width: 120,
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            ClipRRect(borderRadius: BorderRadius.circular(10), child: netImage(url, width: 120, height: 88, fit: BoxFit.cover)),
-                            const SizedBox(height: 6),
-                            Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: B.ink2, height: 1.25)),
-                          ]),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ]),
-          ),
-        ],
         if (about.isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(

@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   const users = await (await DatabaseService.getCollection('users'))
     .find({ user_id: { $in: ids } }, { projection: { user_id: 1, experience_years: 1, rating: 1, profile_image: 1 } }).toArray();
   const sessions = await (await DatabaseService.getCollection('sessions'))
-    .aggregate([{ $match: { astrologer_id: { $in: ids }, status: 'completed' } }, { $group: { _id: '$astrologer_id', n: { $sum: 1 } } }]).toArray();
+    .aggregate([{ $match: { astrologer_id: { $in: ids }, status: 'completed', session_type: { $ne: 'booking_call' } } }, { $group: { _id: '$astrologer_id', n: { $sum: 1 } } }]).toArray();
   const byId = new Map(users.map(u => [u.user_id, u]));
   const count = new Map(sessions.map(s => [s._id, s.n]));
   const pending = status === 'pending' ? list.length : await (await rateRequests()).countDocuments({ status: 'pending' });

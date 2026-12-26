@@ -13,9 +13,9 @@ const PageBanner = ({ image, title, subtitle }: PageBannerProps) => (
       height={640}
       className="absolute inset-0 h-full w-full object-cover"
     />
-    <div className="absolute inset-0 bg-gradient-to-r from-[hsl(243_45%_14%)]/90 via-[hsl(243_45%_14%)]/60 to-transparent" />
+    <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/55 to-black/10" />
     <div className="relative z-10 mx-auto flex h-full max-w-[1280px] flex-col justify-center px-6">
-      <h1 className="font-serif text-3xl font-bold text-primary-foreground lg:text-5xl">{title}</h1>
+      <h1 className="text-3xl font-bold text-primary-foreground lg:text-5xl">{title}</h1>
       {subtitle && (
         <p className="mt-3 max-w-xl text-sm text-primary-foreground/80 lg:text-base">{subtitle}</p>
       )}

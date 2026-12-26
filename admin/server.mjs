@@ -89,7 +89,7 @@ app.prepare().then(() => {
     try {
       const token = socket.handshake.auth?.token || socket.handshake.query?.token;
       const p = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'astromate-api', audience: 'astromate-app' });
-      if (!p.userId || !['customer', 'astrologer'].includes(p.user_type)) throw new Error('not an app user');
+      if (!p.userId || !['customer', 'astrologer', 'pandit'].includes(p.user_type)) throw new Error('not an app user');
       const acct = await (await getDb()).collection('users').findOne({ user_id: p.userId }, { projection: { account_status: 1 } });
       if (!acct || ['deleted', 'banned'].includes(acct.account_status)) throw new Error('account gone');
       socket.data.user = { userId: p.userId, userType: p.user_type };
@@ -100,7 +100,8 @@ app.prepare().then(() => {
   });
 
   const online = (userId) => (io.sockets.adapter.rooms.get(roomOf(userId))?.size || 0) > 0;
-  const CALL_TYPES = { $in: ['voice_call', 'video_call'] };
+  // booking_call: free in-app call between a booking's customer and its pandit/astrologer (api/bookings/[id]/call)
+  const CALL_TYPES = { $in: ['voice_call', 'video_call', 'booking_call'] };
   const DROP_GRACE_MS = Number(process.env.CALL_DROP_GRACE_MS) || 45000;
   const RING_MS = Number(process.env.CALL_RING_MS) || 50000; // app's own missed timer is 45s
   const CHAT_RING_MS = 60000; // the apps' chat request countdown
@@ -296,7 +297,7 @@ app.prepare().then(() => {
         // Support both snake_case and camelCase field names
         const sessionId = data.session_id || data.sessionId;
         const callerId = me.userId;
-        const callerName = data.caller_name || data.callerName;
+        let callerName = data.caller_name || data.callerName;
         const callerType = me.userType;
         const callType = data.call_type || data.callType;
 
@@ -305,7 +306,7 @@ app.prepare().then(() => {
         const db = await getDb();
 
         // Get call session from unified sessions collection
-        const session = await findSession(db, sessionId, { session_type: { $in: ['voice_call', 'video_call'] }, status: { $in: ['pending', 'initiated', 'ringing'] } });
+        const session = await findSession(db, sessionId, { session_type: CALL_TYPES, status: { $in: ['pending', 'initiated', 'ringing'] } });
 
         if (!isParticipant(session, me.userId)) {
           console.log('❌ [CALL] Session not found:', sessionId);
@@ -328,7 +329,8 @@ app.prepare().then(() => {
         // so it can't block the astrologer forever. (Live calls are billed every minute by the customer's app,
         // so a locked screen or a dropped socket on a live call no longer ends it.)
         const lastSign = busy && new Date(busy.billing_updated_at || busy.start_time || busy.updated_at || 0).getTime();
-        const stale = busy && busy.status === 'connected' && Date.now() - lastSign > 3 * 60 * 1000;
+        // ponytail: booking calls are never billed, so they only count as left behind after 2 hours
+        const stale = busy && busy.status === 'connected' && Date.now() - lastSign > (busy.session_type === 'booking_call' ? 2 * 60 : 3) * 60 * 1000;
         if (stale) await finishCall(busy, 'disconnected');
         // ...or chatting with another customer
         const inChat = callerType === 'customer' && await db.collection('sessions').findOne(
@@ -369,10 +371,16 @@ app.prepare().then(() => {
           user_type: 'astrologer'
         });
 
+        // Free booking call: names as on the booking cards (the customer sees the expert's username), no rate
+        const booking = session.session_type === 'booking_call' && await db.collection('bookings').findOne(
+          { booking_id: session.booking_id }, { projection: { customer_name: 1, assigned_name: 1, service_name: 1 } });
+        if (booking) callerName = (callerId === session.user_id ? booking.customer_name : booking.assigned_name) || callerName;
+        const bookingInfo = { booking_id: String(session.booking_id || ''), booking_service: String(booking?.service_name || '') };
+
         console.log(`📞 [CALL] Receiver FCM token: ${receiver?.fcm_token ? 'EXISTS (' + receiver.fcm_token.substring(0, 20) + '...)' : 'NOT SET'}`);
 
         // Build astrologer object for billing (needed by ActiveCallScreen)
-        const astrologerData = astrologer ? {
+        const astrologerData = astrologer && !booking ? {
           id: astrologer.user_id,
           user_id: astrologer.user_id,
           full_name: astrologer.full_name || 'Astrologer',
@@ -404,7 +412,8 @@ app.prepare().then(() => {
           caller_name: callerName || caller?.full_name || 'Unknown',
           caller: callerData,
           astrologer: astrologerData,
-          rate_per_minute: session.rate_per_minute || astrologer?.call_rate || 0,
+          rate_per_minute: booking ? 0 : session.rate_per_minute || astrologer?.call_rate || 0,
+          ...(booking && bookingInfo),
           timestamp: new Date()
         });
         console.log(`✅ [CALL] incoming_call event emitted to user_${receiverRoomId}`);
@@ -414,8 +423,9 @@ app.prepare().then(() => {
           type: 'incoming_call', uuid: callUuid(sessionId),
           session_id: String(sessionId || ''), caller_id: String(callerId || ''), caller_type: String(callerType || 'customer'),
           caller_name: String(callerName || caller?.full_name || 'Unknown Caller'), call_type: String(callType || 'voice'),
-          rate_per_minute: String(session?.rate_per_minute || astrologer?.call_rate || 0),
+          rate_per_minute: booking ? '0' : String(session?.rate_per_minute || astrologer?.call_rate || 0),
           astrologer: astrologerData ? JSON.stringify(astrologerData) : '',
+          ...(booking && bookingInfo),
         });
         if (sentVoip) {
           console.log(`📱 [CALL] VoIP push sent to ${receiverId}`);
@@ -432,11 +442,12 @@ app.prepare().then(() => {
                 caller_name: String(displayName),
                 caller_type: String(callerType || 'customer'),
                 call_type: String(callType || 'voice'),
-                rate_per_minute: String(session?.rate_per_minute || astrologer?.call_rate || 0),
+                rate_per_minute: booking ? '0' : String(session?.rate_per_minute || astrologer?.call_rate || 0),
                 // Include astrologer data as JSON string for billing
                 astrologer: astrologerData ? JSON.stringify(astrologerData) : '',
+                ...(booking && bookingInfo),
                 // Required fields for flutter_callkit_incoming
-                nameCaller: String(displayName),
+                nameCaller: String(booking?.service_name ? `${displayName} · ${booking.service_name}` : displayName),
                 appName: 'Astromate',
                 handle: String(callerId || ''),
                 avatar: '',
@@ -503,7 +514,7 @@ app.prepare().then(() => {
           {
             _id: new ObjectId(sessionId),
             $or: [{ user_id: me.userId }, { astrologer_id: me.userId }],
-            session_type: { $in: ['voice_call', 'video_call'] },
+            session_type: CALL_TYPES,
             status: { $in: ['ringing', 'initiated'] }  // Only update if not already connected
           },
           {
@@ -518,7 +529,7 @@ app.prepare().then(() => {
           // Check if session exists but is already connected (duplicate answer_call)
           const existingSession = await db.collection('sessions').findOne({
             _id: new ObjectId(sessionId),
-            session_type: { $in: ['voice_call', 'video_call'] }
+            session_type: CALL_TYPES
           });
 
           if (existingSession && existingSession.status === 'connected') {
@@ -537,8 +548,8 @@ app.prepare().then(() => {
         }
 
 
-        // Find the caller (initiator) to notify them
-        const callerId = session.user_id;
+        // Find the caller (initiator) to notify them: the customer, or on a booking call either side
+        const callerId = session.caller_id || session.user_id;
         // Strip 'user_' prefix to avoid double prefix in room name
         const callerRoomId = callerId?.startsWith('user_')
           ? callerId.substring(5)
@@ -570,7 +581,7 @@ app.prepare().then(() => {
         const db = await getDb();
 
         // Get call session
-        const session = await findSession(db, sessionId, { session_type: { $in: ['voice_call', 'video_call'] }, status: { $in: ['pending', 'initiated', 'ringing'] } });
+        const session = await findSession(db, sessionId, { session_type: CALL_TYPES, status: { $in: ['pending', 'initiated', 'ringing'] } });
 
         if (isParticipant(session, me.userId)) {
           // Update call status to rejected
@@ -580,7 +591,7 @@ app.prepare().then(() => {
           );
 
           // Notify the caller using snake_case
-          const callerId = session.user_id;
+          const callerId = session.caller_id || session.user_id;
           // Strip 'user_' prefix to avoid double prefix in room name
           const callerRoomId = callerId?.startsWith('user_')
             ? callerId.substring(5)
@@ -609,7 +620,7 @@ app.prepare().then(() => {
         const db = await getDb();
 
         // Get call session
-        const session = await findSession(db, sessionId, { session_type: { $in: ['voice_call', 'video_call'] } });
+        const session = await findSession(db, sessionId, { session_type: CALL_TYPES });
 
         if (isParticipant(session, me.userId)) {
           // Hung up before it was answered: the other phone may still be ringing with the app closed
@@ -649,7 +660,7 @@ app.prepare().then(() => {
     const relay = (event, payloadKey) => socket.on(event, async (data) => {
       try {
         const { sessionId, targetUserId } = data || {};
-        const session = await findSession(await getDb(), sessionId, { session_type: { $in: ['voice_call', 'video_call'] } });
+        const session = await findSession(await getDb(), sessionId, { session_type: CALL_TYPES });
         if (!isParticipant(session, me.userId) || !isParticipant(session, targetUserId) || targetUserId === me.userId) return;
         io.to(roomOf(targetUserId)).emit(event, { sessionId, [payloadKey]: data[payloadKey], fromUserId: me.userId });
       } catch (error) {

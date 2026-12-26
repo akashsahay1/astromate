@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
+import { CitySelect, DatePicker, TimePicker } from "@/components/BirthInputs";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { useLang, useT } from "@/hooks/useLang";
@@ -46,20 +47,20 @@ const PersonForm = ({
       </div>
     </div>
 
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid gap-3">
       <div className="space-y-1.5">
         <Label className="text-xs uppercase tracking-wide text-muted-foreground">Birth Date*</Label>
-        <Input type="date" value={value.dob} onChange={(e) => onChange({ ...value, dob: e.target.value })} />
+        <DatePicker value={value.dob} onChange={(dob) => onChange({ ...value, dob })} label={t("Choose date", "तिथि चुनें")} />
       </div>
       <div className="space-y-1.5">
         <Label className="text-xs uppercase tracking-wide text-muted-foreground">Birth Time</Label>
-        <Input type="time" value={value.tob} onChange={(e) => onChange({ ...value, tob: e.target.value })} />
+        <TimePicker value={value.tob ?? ""} onChange={(tob) => onChange({ ...value, tob })} />
       </div>
     </div>
 
     <div className="space-y-1.5">
       <Label className="text-xs uppercase tracking-wide text-muted-foreground">Birth Place</Label>
-      <Input value={value.pob} onChange={(e) => onChange({ ...value, pob: e.target.value })} placeholder={t("City, State, Country", "शहर, राज्य, देश")} />
+      <CitySelect value={value.pob ?? ""} onChange={(pob) => onChange({ ...value, pob })} label={t("Choose city", "शहर चुनें")} />
     </div>
   </div>
   );
@@ -74,7 +75,7 @@ const KundliMilan = () => {
   const [result, setResult] = useState<ReturnType<typeof computeMatch> | null>(null);
 
   const handleMatch = () => {
-    const ok = [you, partner].every((p) => p.name.trim() && p.dob);
+    const ok = [you, partner].every((p) => p.name.trim() && p.dob && p.tob !== "partial");
     if (!ok) {
       setError(true);
       setResult(null);
@@ -105,7 +106,7 @@ const KundliMilan = () => {
           >
             {t("Match Kundli", "कुंडली मिलान करें")} →
           </Button>
-          {error && <p className="mt-3 text-sm text-destructive">{t("Please fill in all fields marked *.", "कृपया * वाले सभी फ़ील्ड भरें।")}</p>}
+          {error && <p className="mt-3 text-sm text-destructive">{t("Please fill in all fields marked *. If you choose a birth time, choose the hour, minute and AM/PM.", "कृपया * वाले सभी फ़ील्ड भरें। जन्म समय चुनें तो घंटा, मिनट और AM/PM तीनों चुनें।")}</p>}
         </div>
       </div>
 

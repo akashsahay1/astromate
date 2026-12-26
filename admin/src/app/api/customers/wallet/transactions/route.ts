@@ -81,6 +81,11 @@ export async function GET(request: NextRequest) {
       amount: transaction.amount || 0,
       description: transaction.description || transaction.reference_id || 'Transaction',
       created_at: transaction.created_at || transaction.createdAt || new Date().toISOString(),
+      gst_rate: transaction.gst_rate,
+      gst_amount: transaction.gst_amount,
+      gst_mode: transaction.gst_mode, // 'exclusive' = GST added on top (recharge), 'wallet' = paid at recharge, none = old, GST inside
+      base_amount: transaction.base_amount,
+      total_amount: transaction.total_amount,
       payment_id: transaction.payment_id,
       payment_method: transaction.payment_method,
       status: transaction.status || 'completed'

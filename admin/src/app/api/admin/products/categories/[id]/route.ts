@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import DatabaseService from '@/lib/database';
+import { categoryFromForm } from '@/lib/shop-categories';
 
 // GET - Fetch single category
 async function handleGET(
@@ -62,28 +63,17 @@ async function handlePUT(
   const { params } = context;
   try {
     const { id } = await params;
-    const body = await getRequestBody<{ name: string; description?: string; is_active?: boolean }>(request);
+    const body = await getRequestBody<Record<string, unknown>>(request);
     if (!body) {
       return NextResponse.json({
         success: false,
         error: 'Invalid request body'
       }, { status: 400 });
     }
-    const { name, description, is_active } = body;
-
     if (!ObjectId.isValid(id)) {
       return NextResponse.json({
         success: false,
         error: 'Invalid category ID'
-      }, { status: 400 });
-    }
-
-    // Validate required fields
-    if (!name) {
-      return NextResponse.json({
-        success: false,
-        error: 'Missing required fields',
-        message: 'Category name is required'
       }, { status: 400 });
     }
 
@@ -99,30 +89,11 @@ async function handlePUT(
       }, { status: 404 });
     }
 
-    // Check if another category with same name exists (excluding current category)
-    const duplicateCategory = await categoriesCollection.findOne({
-      name: { $regex: new RegExp(`^${name.trim()}$`, 'i') },
-      _id: { $ne: new ObjectId(id) }
-    });
-    
-    if (duplicateCategory) {
-      return NextResponse.json({
-        success: false,
-        error: 'Category name already exists',
-        message: 'Another category with this name already exists'
-      }, { status: 409 });
-    }
-
+    const checked = await categoryFromForm(body, categoriesCollection, existingCategory);
+    if ('error' in checked) return NextResponse.json({ success: false, error: checked.error, message: checked.error }, { status: checked.status });
+    const updateData = checked.data;
     const oldName = existingCategory.name;
-    const newName = name.trim();
-
-    // Update category
-    const updateData = {
-      name: newName,
-      description: description || '',
-      is_active: is_active !== undefined ? is_active : true,
-      updated_at: new Date()
-    };
+    const newName = updateData.name;
 
     const result = await categoriesCollection.updateOne(
       { _id: new ObjectId(id) },

@@ -1,6 +1,6 @@
 import type { Document, WithId } from 'mongodb';
 import DatabaseService from '@/lib/database';
-import NotificationService from '@/lib/notifications';
+import { GST_PAID_AT_RECHARGE } from '@/lib/gst';
 
 export type ChargeResult =
   | { ok: true; amountDeducted: number }
@@ -33,6 +33,7 @@ export async function chargeSessionTo(
   const sessions = await DatabaseService.getCollection('sessions');
   const users = await DatabaseService.getCollection('users');
 
+  if (session.session_type === 'booking_call') return { ok: true, amountDeducted: 0 }; // free in-app booking calls
   const currentTotal: number = session.total_amount || 0;
   const delta = Math.round((newTotal - currentTotal) * 100) / 100;
   if (delta <= 0) return { ok: true, amountDeducted: 0 };
@@ -60,6 +61,10 @@ export async function chargeSessionTo(
     return { ok: false, reason: 'insufficient_balance', required: delta, balance: user.wallet_balance || 0 };
   }
 
+  // Paid from the wallet: its GST was paid at recharge, so none is added here (lib/gst.ts)
+  const gst = GST_PAID_AT_RECHARGE;
+  await sessions.updateOne({ _id: session._id, total_amount: newTotal }, { $set: gst, $unset: { gst_rate: '', gst_amount: '' } });
+
   // 3. credit astrologer + transaction records
   const sessionType: string = session.session_type || 'voice_call';
   const sessionId = String(session._id);
@@ -78,9 +83,9 @@ export async function chargeSessionTo(
   const now = new Date();
   const stamp = Date.now();
   const rand = () => Math.random().toString(36).slice(2, 8);
-  const upsert = (filter: Document, amount: number, description: string, extra: Document) =>
+  const upsert = (filter: Document, amount: number, description: string, extra: Document, tax: Document = {}) =>
     txns.updateOne(filter, {
-      $set: { amount, description, status: 'completed', updated_at: now },
+      $set: { amount, description, status: 'completed', updated_at: now, ...tax },
       $setOnInsert: { transaction_id: `txn_${stamp}_${rand()}`, created_at: now, ...extra },
     }, { upsert: true });
 
@@ -90,6 +95,7 @@ export async function chargeSessionTo(
     { user_id: session.user_id, transaction_type: 'debit', session_id: sessionId, service_type: sessionType },
     newTotal, what,
     { reference_id: `PAY${stamp}`, user_type: 'customer', payment_method: 'wallet' },
+    gst,
   );
   if (astrologer) {
     await upsert(
@@ -104,14 +110,6 @@ export async function chargeSessionTo(
     { reference_id: `COM${stamp}`, user_type: 'platform', payment_method: 'internal' },
   );
 
-  try {
-    await NotificationService.sendSessionPaymentDebitNotification(session.user_id, sessionType, newTotal, durationMinutes);
-    if (astrologer) {
-      await NotificationService.sendSessionPaymentCreditNotification(session.astrologer_id, sessionType, newTotal * astrologerPct, durationMinutes);
-    }
-  } catch (e) {
-    console.error('Failed to send payment notifications:', e);
-  }
-
+  // no push per charge: one debit / credit notification goes out when the session ends (session-summary.ts)
   return { ok: true, amountDeducted: delta };
 }

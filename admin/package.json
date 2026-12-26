@@ -57,6 +57,7 @@
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^7.0.1",
     "@types/react-flatpickr": "^3.8.11",
+    "astronomy-engine": "^2.1.19",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.2",
     "class-variance-authority": "^0.7.1",

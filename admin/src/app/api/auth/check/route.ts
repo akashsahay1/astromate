@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
+import DatabaseService from '@/lib/database';
+import { cleanAccess } from '@/lib/manager-access';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET!
@@ -22,13 +24,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ authenticated: false }, { status: 401 });
     }
 
+    // Managers: the pages an administrator gave them (read live, so changes show on the next page load)
+    const manager = payload.user_type === 'manager'
+      ? await (await DatabaseService.getCollection('users')).findOne({ user_id: payload.userId }, { projection: { manager_access: 1, department: 1 } })
+      : null;
+
     // Return user info if authenticated
     return NextResponse.json({
       authenticated: true,
       userId: payload.userId,
       userType: payload.user_type,
       fullName: payload.full_name || 'User',
-      email: payload.email
+      email: payload.email,
+      ...(payload.user_type === 'manager' && { access: cleanAccess(manager?.manager_access), department: manager?.department || '' }),
     });
 
   } catch (error) {

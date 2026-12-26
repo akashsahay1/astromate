@@ -50,7 +50,7 @@ class CustomerHomeView extends StatefulWidget {
   final void Function(String type)
   onPuja; // 'puja' | 'mantra' | 'consultation' (price plans)
   final void Function(String tool)
-  onTool; // 'kundli' | 'milan' | 'panchang' | 'loshu' | 'lucky' | 'mobile'
+  onTool; // 'kundli' | 'milan' | 'panchang' | 'loshu' | 'lucky' | 'mobile' | 'chaldean'
 
   /// Wallet chip "Add"; falls back to [onWallet].
   final VoidCallback? onAddMoney;
@@ -281,7 +281,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                       fit: BoxFit.cover,
                       alignment: Alignment.bottomCenter,
                       gaplessPlayback: true, // keep the current banner on screen while a refetched one loads
-                      loadingBuilder: (_, child, p) => p == null ? child : loading,
+                      loading: loading,
                       errorBuilder: (_, _, _) => placeholder,
                     ),
             ),
@@ -847,7 +847,7 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
 
   Widget _quickLinks(BuildContext context) {
     final links = <(String, String, VoidCallback)>[
-      ('Chat now', 'free-chat', w.onChatList), // design said "Free chat"; chats are paid, so no free claim
+      ('Numerology', 'abc-numerology', () => w.onTool('chaldean')), // ABC tile, Arvind ji 2026-12-26 (was "Chat now"; chat stays in the tab bar)
       ('Store', 'astromate-store', w.onStore), // one line, so all six cards stay the same height
       ('Kundli Milan', 'kundli-milan-rings', () => w.onTool('milan')),
       ('Gemstone', 'gemstone', w.onGemstones),
@@ -1076,12 +1076,12 @@ class _CustomerHomeViewState extends State<CustomerHomeView> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    color: B.fill,
+                    color: img == null ? B.fill : B.surface, // white behind the photo, so no grey bars
                     child: img == null
                         ? const Icon(Icons.shopping_bag_outlined, color: B.mute)
                         : netImage(
                             img,
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain, // whole product photo, never cropped
                             errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported_outlined, color: B.mute),
                           ),
                   ),

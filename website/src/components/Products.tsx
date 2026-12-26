@@ -1,9 +1,12 @@
+import CategoryHeading from "@/components/CategoryHeading";
+import { FilterChip } from "@/components/SlideRow";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Star, ShoppingCart, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
-import { cart, useShopProducts, useProductText, type Product } from "@/lib/cart";
+import { cart, useCategoryText, useShopCategories, useShopProducts, useProductText, type Product } from "@/lib/cart";
 
 const Products = () => {
   const { data: products = [], isLoading: loading, isError, refetch } = useShopProducts();
@@ -11,6 +14,10 @@ const Products = () => {
   const { toast } = useToast();
   const t = useT();
   const text = useProductText();
+  const [category, setCategory] = useState("");
+  const { data: categories = [] } = useShopCategories();
+  const categoryText = useCategoryText();
+  const shown = categories.some((c) => c.name === category) ? products.filter((p) => p.category === category) : products;
 
   const add = (product: Product) => {
     cart.add(product.product_id);
@@ -24,7 +31,7 @@ const Products = () => {
   if (loading || isError || products.length === 0) {
     return (
       <section id="products" className="py-8 lg:py-12 bg-[#FDF6E3]">
-        <div className="max-w-[1280px] mx-auto px-6 text-center text-muted-foreground">
+        <div className="container mx-auto px-4 text-center text-muted-foreground">
           {loading ? t("Loading...", "लोड हो रहा है...") : isError ? (
             <>{t("Could not load products.", "उत्पाद लोड नहीं हो सके।")}{" "}
               <button onClick={() => refetch()} className="underline text-[#1A1A1A]">{t("Try again", "फिर से कोशिश करें")}</button></>
@@ -36,16 +43,21 @@ const Products = () => {
 
   return (
     <section id="products" className="py-8 lg:py-12 bg-[#FDF6E3]">
-      <div className="max-w-[1280px] mx-auto px-6">
-        <h2 className="font-serif text-3xl lg:text-4xl font-bold text-[#1A1A1A] mb-1.5">
-          {t("Shop", "शॉप")}
-        </h2>
-        <p className="text-[0.95rem] text-muted-foreground mb-8">
-          {t("Browse our collection of special products", "हमारे विशेष उत्पादों का संग्रह देखें")}
-        </p>
+      <div className="container mx-auto px-4">
+        <CategoryHeading
+          text={t("Our|Shop", "हमारी|शॉप")}
+          subtitle={t("Browse our collection of special products", "हमारे विशेष उत्पादों का संग्रह देखें")}
+        >
+          {categories.length > 1 && (
+            <FilterChip active={shown === products} onClick={() => setCategory("")}>{t("All", "सभी")}</FilterChip>
+          )}
+          {categories.length > 1 && categories.map((c) => (
+            <FilterChip key={c.slug} active={shown !== products && category === c.name} onClick={() => setCategory(c.name)}>{categoryText(c, "name")}</FilterChip>
+          ))}
+        </CategoryHeading>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-5">
-          {products.map((product) => {
+          {shown.map((product) => {
             const original = Number(product.original_price) || 0;
             const discount = original > product.price
               ? `${Math.round(((original - product.price) / original) * 100)}% OFF`
@@ -59,9 +71,6 @@ const Products = () => {
                 className="bg-[#FFFDF5] rounded-[14px] overflow-hidden border border-[hsl(40,50%,85%)] shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col"
               >
                 <div className="relative h-[150px] overflow-hidden">
-                  <span className="absolute top-2 left-2 bg-black/60 text-white text-[9px] px-2 py-0.5 rounded font-semibold z-10">
-                    Astromate
-                  </span>
                   {Number(product.rating) > 0 && (
                     <Badge className="absolute top-2 right-2 bg-white/90 text-foreground hover:bg-white z-10 text-[10px]">
                       <Star className="h-3 w-3 fill-rating text-rating mr-0.5" />
@@ -76,7 +85,7 @@ const Products = () => {
                     </div>
                   )}
                   <div className="absolute bottom-0 left-0 right-0 px-3 py-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10">
-                    <p className="text-white text-[0.82rem] font-bold font-serif leading-tight">{text(product, "name")}</p>
+                    <p className="text-white text-[0.82rem] font-bold leading-tight">{text(product, "name")}</p>
                     <span className="text-white/80 text-[0.62rem] block mt-0.5">{product.tags?.[0] || product.category}</span>
                   </div>
                 </div>

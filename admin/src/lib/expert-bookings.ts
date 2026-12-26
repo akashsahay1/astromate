@@ -11,9 +11,8 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const fail = (status: number, error: string, message: string) => NextResponse.json({ success: false, error, message }, { status });
 const FIELDS = { _id: 0, status_history: 0 };
-/** The customer's phone number is shared only once the pandit/astrologer has accepted (status confirmed). */
-const forExpert = <T extends Record<string, unknown>>(b: T): T =>
-  b.status === 'confirmed' ? b : { ...b, customer_phone: '' };
+/** The customer's phone number is never shared: the pandit/astrologer calls them in the app (api/bookings/[id]/call). */
+const forExpert = <T extends Record<string, unknown>>(b: T): T => ({ ...b, customer_phone: '' });
 const unauthorized = (role: ExpertRole) => fail(401, 'UNAUTHORIZED', `Approved ${role} authentication required`);
 
 /** Caller must be an active, verified (admin-approved) user of this role. */
@@ -59,8 +58,8 @@ export const updateAssignedBooking = (role: ExpertRole) => async (request: NextR
 };
 
 // GET → { counts: { pending?, assigned, confirmed, completed, cancelled }, upcoming, total, earnings }.
-// earnings = Σ (amount − platform_fee) over the caller's completed bookings with payment_status 'paid';
-// platform_fee is the ₹ fee snapshotted from the service when booked (0 when the service had none).
+// earnings = what was credited for the caller's completed, paid bookings (earnings.ts). Bookings completed before
+// crediting existed have no `earning`: amount − the ₹ fee snapshotted when booked.
 export const assignedSummary = (role: ExpertRole) => async (request: NextRequest) => {
   const me = await expert(request, role);
   if (!me) return unauthorized(role);
@@ -69,7 +68,7 @@ export const assignedSummary = (role: ExpertRole) => async (request: NextRequest
     col.aggregate([{ $match: { assigned_to: me.user_id } }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(),
     col.aggregate([
       { $match: { assigned_to: me.user_id, status: 'completed', payment_status: 'paid' } },
-      { $group: { _id: null, sum: { $sum: { $max: [0, { $subtract: [{ $ifNull: ['$amount', 0] }, { $ifNull: ['$platform_fee', 0] }] }] } } } },
+      { $group: { _id: null, sum: { $sum: { $ifNull: ['$earning.net', { $max: [0, { $subtract: [{ $ifNull: ['$amount', 0] }, { $ifNull: ['$platform_fee', 0] }] }] }] } } } },
     ]).toArray(),
     col.countDocuments({ assigned_to: me.user_id, status: 'confirmed', scheduled_at: { $gte: new Date() } }),
   ]);

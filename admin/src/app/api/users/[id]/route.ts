@@ -9,7 +9,11 @@ import { accountClosedEmail } from '@/lib/email-templates';
 import { expertMissing } from '@/lib/expert-profile';
 import { PasswordSecurity, SecurityMiddleware, getAuthUser } from '@/lib/security';
 import { getFirebaseApp } from '@/lib/notifications';
+import { denyAccountAccess } from '@/lib/staff-access';
+import { cleanAccess } from '@/lib/manager-access';
+import { deleteKyc, maskedAadhaar } from '@/lib/pandit-kyc';
 import { Media } from '@/models';
+import { payoutFields } from '@/lib/earnings';
 import { validateAllRates, getDefaultRates } from '@/lib/rate-validation';
 
 /**
@@ -79,8 +83,12 @@ export async function GET(
       );
     }
 
+    const denied = await denyAccountAccess(request, [user.user_type]);
+    if (denied) return denied;
+
     // Remove sensitive data
     const userResponse = omit(user, ['password']);
+    if (user.user_type === 'pandit') userResponse.aadhaar_masked = await maskedAadhaar(String(user.user_id));
 
     // Resolve profile image to full URL for display
     const baseUrl = getBaseUrl(request);
@@ -167,27 +175,16 @@ export async function PUT(
     if (!full_name) missingBaseFields.push('Full Name');
     if (!email_address) missingBaseFields.push('Email Address');
     if (!user_type) missingBaseFields.push('User Type');
-    if (!phone_number) missingBaseFields.push('Phone Number');
-    if (!gender) missingBaseFields.push('Gender');
+    if (user_type !== 'manager') {
+      if (!phone_number) missingBaseFields.push('Phone Number');
+      if (!gender) missingBaseFields.push('Gender');
+    }
 
     if (missingBaseFields.length > 0) {
       return NextResponse.json(
         { error: `Missing required fields: ${missingBaseFields.join(', ')}` },
         { status: 400 }
       );
-    }
-
-    // Prevent managers from setting user_type to administrator
-    try {
-      const currentUser = await SecurityMiddleware.authenticateRequest(request);
-      if (currentUser.userType === 'manager' && user_type === 'administrator') {
-        return NextResponse.json(
-          { error: 'Managers cannot set user type to Administrator' },
-          { status: 403 }
-        );
-      }
-    } catch {
-      // If auth fails, continue - the middleware should have already validated
     }
 
     // Validate user type
@@ -313,6 +310,14 @@ export async function PUT(
       );
     }
 
+    // Managers: both the account as it is and the type it would become must be assigned to them
+    const denied = await denyAccountAccess(request, [existingUser.user_type, user_type]);
+    if (denied) return denied;
+    const manager_access = body.manager_access === undefined ? cleanAccess(existingUser.manager_access) : cleanAccess(body.manager_access);
+    if (user_type === 'manager' && !manager_access.length) {
+      return NextResponse.json({ error: 'Choose at least one page this manager can open' }, { status: 400 });
+    }
+
     // Check if email is already taken by another user (phone numbers can be duplicate)
     const duplicateUser = await usersCollection.findOne({
       $and: [
@@ -417,6 +422,7 @@ export async function PUT(
         business_name: String(body.business_name ?? existingUser.business_name ?? '').trim(),
         gst_number: String(body.gst_number ?? existingUser.gst_number ?? '').trim().toUpperCase(),
       }),
+      ...(user_type === 'manager' && { manager_access, department: String(body.department ?? existingUser.department ?? '').trim() }),
       updated_at: new Date()
     };
 
@@ -424,6 +430,9 @@ export async function PUT(
     const uname = await usernameUpdate(body.username, { ...existingUser, user_type });
     if (uname.error) return NextResponse.json({ error: uname.error }, { status: 400 });
     Object.assign(updateData, uname.set);
+    const payout = payoutFields(body, user_type);
+    if ('error' in payout) return NextResponse.json({ error: payout.error }, { status: 400 });
+    Object.assign(updateData, payout.set);
 
     // Only update password if provided
     if (body.password && body.password.trim() !== '') {
@@ -604,6 +613,9 @@ export async function DELETE(
       );
     }
 
+    const denied = await denyAccountAccess(request, [user.user_type]);
+    if (denied) return denied;
+
     // The admin must say why; the user is told by email and (while we still have their device) push
     const reason = String((await request.json().catch(() => ({})))?.reason ?? '').trim();
     if (reason.length < 5) {
@@ -623,6 +635,8 @@ export async function DELETE(
       logActivity: true
     });
 
+    await (await DatabaseService.getCollection('login_history')).deleteMany({ user_id: String(user.user_id) });
+
     // Delete user from database
     const result = await usersCollection.deleteOne({ _id: new ObjectId(id) });
 
@@ -632,6 +646,8 @@ export async function DELETE(
         { status: 404 }
       );
     }
+
+    await deleteKyc(user.user_id);
 
     // Close their live chat/call connection now (server.mjs exposes the socket server)
     (globalThis as { __astromateIo?: { in(room: string): { disconnectSockets(close?: boolean): void } } }).__astromateIo

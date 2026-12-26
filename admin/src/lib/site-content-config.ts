@@ -26,7 +26,7 @@ export const CONTENT_SECTIONS: ContentSection[] = [
   },
   {
     slug: 'puja-services', table: 'pooja_services', title: 'Puja Services', singular: 'Puja', icon: '🕉️', subtitle: 'Pujas customers can book; performed by pandits',
-    titleKey: 'name_en', subKey: 'category_en', imageKey: 'image_url', priceKey: 'price', statusKey: 'status', statusValues: ['active', 'inactive'], readonly: ['rating', 'bookings_count'],
+    titleKey: 'name_en', subKey: 'category_en', imageKey: 'image_url', priceKey: 'price', statusKey: 'status', statusValues: ['active', 'inactive'],
     fields: [...bi('name', 'Name', 'text', true), ...bi('category', 'Category'), { key: 'category_color', label: 'Category colour', type: 'color' },
       ...bi('duration', 'Duration'), { key: 'price', label: 'Price (₹)', type: 'number', required: true },
       { key: 'original_price', label: 'Original price (₹, for strike-through)', type: 'number' }, { key: 'platform_fee', label: 'Platform fee (₹)', type: 'number' },
@@ -35,7 +35,7 @@ export const CONTENT_SECTIONS: ContentSection[] = [
   },
   {
     slug: 'ved-mantra', table: 'mantra_services', title: 'Ved Mantra', singular: 'Mantra jaap', icon: '🙏', subtitle: 'Mantra jaap services customers can book',
-    titleKey: 'name_en', subKey: 'deity_en', imageKey: 'image_url', priceKey: 'price', statusKey: 'status', statusValues: ['active', 'inactive'], readonly: ['rating', 'bookings_count'],
+    titleKey: 'name_en', subKey: 'deity_en', imageKey: 'image_url', priceKey: 'price', statusKey: 'status', statusValues: ['active', 'inactive'],
     fields: [...bi('name', 'Name', 'text', true), ...bi('subtitle', 'Subtitle'), ...bi('deity', 'Deity'), { key: 'deity_color', label: 'Deity colour', type: 'color' },
       { key: 'chants', label: 'Number of chants', type: 'text', hint: 'e.g. 11,000' }, { key: 'price', label: 'Price (₹)', type: 'number', required: true },
       { key: 'original_price', label: 'Original price (₹)', type: 'number' }, { key: 'platform_fee', label: 'Platform fee (₹)', type: 'number' },
@@ -47,13 +47,18 @@ export const CONTENT_SECTIONS: ContentSection[] = [
     titleKey: 'name_en', subKey: 'category_en', imageKey: 'image_url', priceKey: 'price', statusKey: 'status', statusValues: ['active', 'inactive'],
     fields: [...bi('name', 'Plan name', 'text', true), ...bi('category', 'Category'), { key: 'category_color', label: 'Category colour', type: 'color' },
       ...bi('duration', 'Duration', 'text'), { key: 'price', label: 'Price (₹)', type: 'number', required: true },
-      { key: 'original_price', label: 'Original price (₹)', type: 'number' }, { key: 'platform_fee', label: 'Platform fee (%)', type: 'number' },
+      { key: 'original_price', label: 'Original price (₹)', type: 'number' }, { key: 'platform_fee', label: 'Platform fee (₹)', type: 'number', hint: 'Amount in rupees kept by Astromate; the astrologer gets the rest' },
       ...bi('description', 'Description', 'textarea'), { key: 'image_url', label: 'Image', type: 'image', full: true }, { key: 'status', label: 'Status', type: 'status' }],
   },
   {
     slug: 'home-steps', table: 'homepage_steps', title: 'Home Steps', singular: 'Step', icon: '🪜', subtitle: '"How it works" steps on the website homepage',
     titleKey: 'title_en', sortKey: 'sort_order', statusKey: 'status', statusValues: ['active', 'inactive'],
     fields: [...bi('title', 'Title', 'text', true), ...bi('description', 'Description', 'textarea'), { key: 'sort_order', label: 'Order', type: 'number' }, { key: 'status', label: 'Status', type: 'status' }],
+  },
+  {
+    slug: 'about-us', table: 'about_sections', title: 'About Us', singular: 'Section', icon: 'ℹ️', subtitle: 'Sections of the website About Us page, shown in order',
+    titleKey: 'title_en', sortKey: 'sort_order', statusKey: 'status', statusValues: ['active', 'inactive'],
+    fields: [...bi('title', 'Heading', 'text', true), ...bi('body', 'Text', 'textarea', true), { key: 'sort_order', label: 'Order', type: 'number' }, { key: 'status', label: 'Status', type: 'status' }],
   },
   {
     slug: 'testimonials', table: 'testimonials', title: 'Testimonials', singular: 'Testimonial', icon: '💬', subtitle: 'Customer stories on the website homepage',

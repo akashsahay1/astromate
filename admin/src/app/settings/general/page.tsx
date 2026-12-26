@@ -9,12 +9,12 @@ import { api } from '@/lib/admin-api';
 type Config = {
   razorpay: { keyId: string; keySecret: string; webhookSecret?: string; environment: 'test' | 'live' };
   app: { name: string; version: string; minSupportedVersion: string };
-  commission: { defaultRate: number; gstRate: number; minimumPayout: number };
+  commission: { defaultRate: number; panditRate: number; sellerRate: number; gstRate: number; minimumPayout: number };
 };
 const DEFAULTS: Config = {
   razorpay: { keyId: '', keySecret: '', webhookSecret: '', environment: 'test' },
   app: { name: 'Astromate', version: '1.0.0', minSupportedVersion: '1.0.0' },
-  commission: { defaultRate: 25, gstRate: 18, minimumPayout: 1000 },
+  commission: { defaultRate: 25, panditRate: 10, sellerRate: 15, gstRate: 18, minimumPayout: 1000 },
 };
 
 export default function GeneralSettingsPage() {
@@ -29,7 +29,7 @@ export default function GeneralSettingsPage() {
     setLoading(true);
     try {
       const r = await api<{ config?: Config }>('/api/admin/settings/general');
-      if (r.config) { setConfig(r.config); setSaved(r.config); }
+      if (r.config) { const c = { ...r.config, commission: { ...DEFAULTS.commission, ...r.config.commission } }; setConfig(c); setSaved(c); } // older saves lack the pandit/seller rates
     } catch (e) { toast.err(`Could not load settings: ${(e as Error).message}`); } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -108,15 +108,21 @@ export default function GeneralSettingsPage() {
               </div>
             </Card>
 
-            <Card title="💼 Business" subtitle="Platform cut on sessions (astrologers without their own rate), tax and payouts.">
+            <Card title="💼 Business" subtitle="Astromate's cut, tax and payouts. A rate set on a person's own profile wins over these.">
               <div className="ds-form">
-                <Field label="Default commission rate (%)" htmlFor="b-rate" hint="Platform's share of each session">
+                <Field label="Astrologer commission (%)" htmlFor="b-rate" hint="Platform's share of each session and price-plan booking">
                   <Input id="b-rate" type="number" min={0} max={100} value={config.commission.defaultRate} onChange={e => set('commission', 'defaultRate', num(e.target.value))} />
                 </Field>
-                <Field label="GST (%)" htmlFor="b-gst">
+                <Field label="Pandit platform fee (%)" htmlFor="b-pandit" hint="Taken from puja and mantra bookings that have no ₹ platform fee of their own">
+                  <Input id="b-pandit" type="number" min={0} max={100} value={config.commission.panditRate} onChange={e => set('commission', 'panditRate', num(e.target.value))} />
+                </Field>
+                <Field label="Seller commission (%)" htmlFor="b-seller" hint="Taken from the item price without GST, on delivered orders (GST and delivery are not the seller's)">
+                  <Input id="b-seller" type="number" min={0} max={100} value={config.commission.sellerRate} onChange={e => set('commission', 'sellerRate', num(e.target.value))} />
+                </Field>
+                <Field label="GST (%)" htmlFor="b-gst" hint="Already inside every price you enter; it is shown on bills, never added on top">
                   <Input id="b-gst" type="number" min={0} max={50} value={config.commission.gstRate} onChange={e => set('commission', 'gstRate', num(e.target.value))} />
                 </Field>
-                <Field label="Minimum payout (₹)" htmlFor="b-payout">
+                <Field label="Minimum payout (₹)" htmlFor="b-payout" hint="Smallest withdrawal for astrologers, pandits and sellers">
                   <Input id="b-payout" type="number" min={0} value={config.commission.minimumPayout} onChange={e => set('commission', 'minimumPayout', num(e.target.value))} />
                 </Field>
               </div>

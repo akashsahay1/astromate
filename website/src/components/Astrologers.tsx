@@ -1,11 +1,15 @@
+import SectionHeading from "@/components/SectionHeading";
+import { FilterChip, SlideArrows, SlideRow } from "@/components/SlideRow";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { specialtyLabels, matchesAstrologySpecialty } from "@/data/astrologySpecialties";
-import { Star, Clock, MessageSquare, Phone, X, Search } from "lucide-react";
+import { Star, Clock, MessageSquare, Phone, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useAstrologers, type Astrologer } from "@/hooks/useAstrologers";
+import { useSlideRow } from "@/hooks/useSlideRow";
 import { useT } from "@/hooks/useLang";
 
 
@@ -49,41 +53,40 @@ const Astrologers = () => {
       a.languages.some((l) => l.toLowerCase().includes(q));
     return catOk && searchOk;
   });
+  // The homepage shows one astrologer: someone online first, else the first in the server's order. The rest are on /astrologers.
+  const shown = filtered.filter((a) => a === (filtered.find((x) => x.available) ?? filtered[0]));
+
+  const row = useSlideRow();
 
   return (
     <section id="astrologers" className="py-10 lg:py-14 bg-secondary/30">
       <div className="container mx-auto px-4">
         {/* Header row: title + filters + search */}
         <div className="flex flex-col gap-4 mb-8">
-          <div>
-            <h2 className="text-2xl lg:text-3xl font-bold">
-              {t("Our", "हमारे")} <span className="text-primary">{t("Expert Astrologers", "विशेषज्ञ ज्योतिषी")}</span>
-            </h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              {t("Consult experienced, verified astrologers", "अनुभवी और प्रमाणित ज्योतिषियों से परामर्श लें")}
-            </p>
-          </div>
+          <SectionHeading
+            className=""
+            text={t("Our|Expert Astrologers", "हमारे|विशेषज्ञ ज्योतिषी")}
+            subtitle={t("Consult experienced, verified astrologers", "अनुभवी और प्रमाणित ज्योतिषियों से परामर्श लें")}
+          >
+            <SlideArrows row={row} />
+          </SectionHeading>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {categories.map((cat) => (
-              <Button
-                key={cat}
-                variant={activeCat === cat ? "default" : "outline"}
-                size="sm"
-                aria-pressed={activeCat === cat}
-                className="rounded-full"
-                onClick={() => setActiveCat(cat)}
-              >
-                {cat === "सभी" ? t("All", "सभी") : cat}
-              </Button>
-            ))}
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+              <SlideRow row={row}>
+                {categories.map((cat) => (
+                  <FilterChip key={cat} active={activeCat === cat} onClick={() => setActiveCat(cat)}>
+                    {cat === "सभी" ? t("All", "सभी") : cat}
+                  </FilterChip>
+                ))}
+              </SlideRow>
+            <div className="relative w-full md:w-64 md:shrink-0">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
+                aria-label={t("Search astrologers", "ज्योतिषी खोजें")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("Search astrologers...", "ज्योतिषी खोजें...")}
-                className="pl-9 w-full sm:w-64 rounded-full bg-card"
+                className="w-full rounded-full bg-card pl-9"
               />
             </div>
           </div>
@@ -93,7 +96,7 @@ const Astrologers = () => {
         {!isLoading && filtered.length === 0 && <p role="status" className="py-10 text-center text-muted-foreground">{t("No astrologers found for this selection.", "इस चयन में कोई ज्योतिषी नहीं मिले।")}</p>}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
 
-          {filtered.map((astrologer) => (
+          {shown.map((astrologer) => (
             <div
               key={astrologer.id}
               className="bg-card rounded-2xl overflow-hidden card-shadow hover:card-shadow-hover transition-shadow duration-300"
@@ -149,7 +152,7 @@ const Astrologers = () => {
                 </div>
 
                 {/* Rates */}
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3 py-2 text-xs whitespace-nowrap">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-secondary/60 px-3 py-2 text-xs whitespace-nowrap">
                   <span className="flex items-center gap-1 text-muted-foreground">
                     <MessageSquare className="h-3.5 w-3.5" />
                     {t("Chat", "चैट")} <span className="font-semibold text-foreground">₹{astrologer.chatPrice}/{t("min", "मिनट")}</span>

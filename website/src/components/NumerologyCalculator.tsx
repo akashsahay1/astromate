@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Calculator, Sparkles, AlertCircle, Lightbulb, CheckCircle, XCircle, Star, Phone, Briefcase, DollarSign, AlertTriangle, History, Trash2, ArrowLeft } from 'lucide-react';
 import { getComboInfo, type ComboInfo } from '@/data/numerologyCombos';
+import { DatePicker } from "@/components/BirthInputs";
+import { dmyToIso, isoToDmy } from "@/lib/birth";
 import { useT, useLang } from '@/hooks/useLang';
 
 
@@ -1021,7 +1023,7 @@ export default function NumerologyCalculator() {
     const paramDob = searchParams.get('dob');
     const paramMobile = searchParams.get('mobile');
     if (paramName) setName((v) => v || paramName);
-    if (paramDob) setDob((v) => v || paramDob);
+    if (paramDob) setDob((v) => v || isoToDmy(dmyToIso(paramDob)));
     if (paramMobile) setMobile((v) => v || paramMobile);
 
     if (paramName && paramDob && paramMobile && !autoCalculated.current) {
@@ -1226,26 +1228,14 @@ export default function NumerologyCalculator() {
                   <label className="text-sm font-semibold flex items-center text-gray-700">
                     <span className="mr-2">📅</span> {t("Date of birth:", "जन्म तिथि:")}
                   </label>
-                  <input
-                    type="text"
-                    value={dob}
-                    onChange={(e) => {
-                      let val = e.target.value.replace(/[^\d]/g, '');
-                      if (val.length > 8) val = val.slice(0, 8);
-                      if (val.length >= 5) {
-                        val = val.slice(0, 2) + '/' + val.slice(2, 4) + '/' + val.slice(4);
-                      } else if (val.length >= 3) {
-                        val = val.slice(0, 2) + '/' + val.slice(2);
-                      }
-                      setDob(val);
+                  <DatePicker
+                    value={dmyToIso(dob)}
+                    onChange={(v) => {
+                      setDob(isoToDmy(v));
                       setErrors(prev => ({ ...prev, dob: '' }));
                     }}
-                    placeholder="dd/mm/yyyy"
-                    maxLength={10}
-                    className={`w-full px-4 py-3 rounded-lg border-2 transition-colors ${errors.dob
-                      ? 'border-red-300 focus:border-red-500'
-                      : 'border-red-200 focus:border-red-500'
-                      } focus:outline-none`}
+                    label={t("Choose date", "तिथि चुनें")}
+                    className={`h-[52px] rounded-lg border-2 px-4 text-base ${errors.dob ? 'border-red-300' : 'border-red-200'}`}
                   />
                   {errors.dob && (
                     <p className="text-red-500 text-xs mt-1">{errors.dob}</p>
@@ -1257,9 +1247,9 @@ export default function NumerologyCalculator() {
                 id="numerology-calculate-btn"
                 onClick={handleCalculate}
                 disabled={isCalculating}
-                className="w-full bg-red-900 text-white py-4 px-6 rounded-xl text-lg font-bold hover:bg-red-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition-all shadow-lg flex items-center justify-center"
+                className="w-full whitespace-nowrap bg-red-900 text-white py-4 px-4 sm:px-6 rounded-xl text-base sm:text-lg font-bold hover:bg-red-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition-all shadow-lg flex items-center justify-center"
               >
-                <Sparkles className="w-6 h-6 mr-2" />
+                <Sparkles className="w-5 h-5 sm:w-6 sm:h-6 mr-2 shrink-0" />
                 {isCalculating ? t("Calculating...", 'गणना हो रही है...') : t("🔮 Calculate Full Report", '🔮 संपूर्ण गणना करें')}
               </button>
             </div>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { deleteKyc } from '@/lib/pandit-kyc';
 import DatabaseService from '@/lib/database';
 import { getAuthUser, unauthorized } from '@/lib/security';
 
@@ -32,7 +33,7 @@ export async function DELETE(request: NextRequest) {
       phone_number: '', country_code: '', password: '', google_id: '', google_access_token: '', apple_id: '', firebase_uid: '',
       profile_image: '', profile_image_id: '', social_auth_profile_image: '', gender: '', date_of_birth: '',
       birth_time: '', birth_place: '', address: '', city: '', state: '', zip: '', bio: '', bank_details: '',
-      pan_card_id: '', fcm_token: '', fcm_token_updated_at: '', voip_token: '', refresh_token: '', refresh_tokens: '',
+      pan_card_id: '', pandit_profile: '', fcm_token: '', fcm_token_updated_at: '', voip_token: '', refresh_token: '', refresh_tokens: '',
     },
   });
 
@@ -41,6 +42,7 @@ export async function DELETE(request: NextRequest) {
     (await DatabaseService.getCollection('addresses')).deleteMany({ user_id: auth.userId }),
     (await DatabaseService.getCollection('carts')).deleteMany({ user_id: auth.userId }),
     (await DatabaseService.getCollection('cart_items')).deleteMany({ user_id: auth.userId }),
+    deleteKyc(auth.userId),
   ]).catch(e => console.error('delete-account cleanup:', e));
 
   return NextResponse.json({ success: true, message: 'Your account has been deleted.' });

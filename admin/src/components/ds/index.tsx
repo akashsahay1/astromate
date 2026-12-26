@@ -109,7 +109,7 @@ type BtnProps = {
 export function Button({ variant = 'primary', size = 'md', block, loading, icon, href, children, className, ...rest }: BtnProps) {
   const cls = cx('ds-btn', `ds-btn-${variant}`, size === 'sm' && 'is-sm', size === 'lg' && 'is-lg', block && 'is-block', className);
   const content = <>{loading ? <span className="ds-spin" aria-hidden /> : icon}{children}</>;
-  if (href) return <Link href={href} className={cls}>{content}</Link>;
+  if (href) return <Link href={href} className={cls} title={rest.title} aria-label={rest['aria-label']}>{content}</Link>;
   return <button type="button" className={cls} disabled={loading || rest.disabled} {...rest}>{content}</button>;
 }
 

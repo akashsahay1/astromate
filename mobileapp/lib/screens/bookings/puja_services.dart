@@ -15,11 +15,13 @@ import '../../services/wallet/wallet_service.dart';
 import '../wallet/wallet.dart';
 import 'my_bookings.dart';
 
-/// Network image with the design's placeholder art when missing or failing.
+/// Network image with the design's placeholder art when missing or failing. [fit] contain shows the whole
+/// photo (detail screen); cover fills small thumbnails.
 class ServiceImage extends StatelessWidget {
   final PujaService s;
   final double? height;
-  const ServiceImage(this.s, {super.key, this.height});
+  final BoxFit fit;
+  const ServiceImage(this.s, {super.key, this.height, this.fit = BoxFit.cover});
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +37,7 @@ class ServiceImage extends StatelessWidget {
     );
     final url = s.imageUrl;
     if (url == null) return fallback;
-    return netImage(url, height: height, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback);
+    return netImage(url, height: height, width: double.infinity, fit: fit, errorBuilder: (_, _, _) => fallback);
   }
 }
 
@@ -243,7 +245,7 @@ class PujaDetailScreen extends StatelessWidget {
                       gradient: const RadialGradient(colors: [B.yellow100, B.yellow50], radius: 0.7),
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: ServiceImage(s, height: 210),
+                    child: ServiceImage(s, height: 210, fit: BoxFit.contain),
                   ),
                   const SizedBox(height: 16),
                   Text(

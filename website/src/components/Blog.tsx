@@ -1,3 +1,4 @@
+import SectionHeading from "@/components/SectionHeading";
 import { useState } from "react";
 import { Clock, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,22 +15,20 @@ const Blog = () => {
   if (loading) {
     return (
       <section id="blog" className="py-8 lg:py-12 bg-[#FDF6E3]">
-        <div className="max-w-[1280px] mx-auto px-6 text-center text-muted-foreground">Loading...</div>
+        <div className="container mx-auto px-4 text-center text-muted-foreground">Loading...</div>
       </section>
     );
   }
 
   return (
     <section id="blog" className="py-8 lg:py-12 bg-[#FDF6E3]">
-      <div className="max-w-[1280px] mx-auto px-6">
-        <h2 className="font-serif text-3xl lg:text-4xl font-bold text-[#1A1A1A] mb-1.5">
-          {t("Blog & Articles", "ब्लॉग एवं लेख")}
-        </h2>
-        <p className="text-[0.95rem] text-muted-foreground mb-8">
-          {t("In-depth articles on astrology, Vastu and spirituality to grow your knowledge", "ज्योतिष, वास्तु और आध्यात्मिकता पर विस्तृत लेख पढ़ें और ज्ञान बढ़ाएं")}
-        </p>
+      <div className="container mx-auto px-4">
+        <SectionHeading
+          text={t("Blog|& Articles", "ब्लॉग|एवं लेख")}
+          subtitle={t("In-depth articles on astrology, Vastu and spirituality to grow your knowledge", "ज्योतिष, वास्तु और आध्यात्मिकता पर विस्तृत लेख पढ़ें और ज्ञान बढ़ाएं")}
+        />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-5">
           {blogPosts.map((post) => (
             <article
               key={post.id}
@@ -37,9 +36,6 @@ const Blog = () => {
               className="bg-[#FFFDF5] rounded-[14px] overflow-hidden border border-[hsl(40,50%,85%)] shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col"
             >
               <div className="relative h-[150px] overflow-hidden">
-                <span className="absolute top-2 left-2 bg-black/60 text-white text-[9px] px-2 py-0.5 rounded font-semibold z-10">
-                  Astromate
-                </span>
                 <Badge className="absolute top-2 right-2 bg-white/90 text-foreground hover:bg-white z-10 text-[10px]">
                   {pick(post, "tag")}
                 </Badge>
@@ -51,7 +47,7 @@ const Blog = () => {
                   </div>
                 )}
                 <div className="absolute bottom-0 left-0 right-0 px-3 py-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10">
-                  <p className="text-white text-[0.82rem] font-bold font-serif leading-tight">{pick(post, "title")}</p>
+                  <p className="text-white text-[0.82rem] font-bold leading-tight">{pick(post, "title")}</p>
                   <span className="text-white/80 text-[0.62rem] flex items-center gap-1 mt-0.5">
                     <Clock className="h-3 w-3" />
                     {t(`${post.read_time} min`, `${post.read_time} मिनट`)}

@@ -13,12 +13,14 @@ export type BlogPost = {
 };
 export type ServiceRow = {
   id: string; slug?: string; name: string; name_en?: string; description?: string; description_en?: string;
-  price: number; original_price?: number; platform_fee?: number; rating?: number; bookings_count?: number;
+  price: number; original_price?: number; platform_fee?: number;
   image_url?: string; status?: string;
 };
 export type PoojaService = ServiceRow & { category?: string; category_en?: string; duration?: string; duration_en?: string };
 export type MantraService = ServiceRow & { subtitle?: string; subtitle_en?: string; deity?: string; deity_en?: string; chants?: string };
+export type PlanService = ServiceRow & { category?: string; category_en?: string; duration?: string; duration_en?: string };
 export type HomepageStep = { id?: string; title: string; title_en?: string; description?: string; description_en?: string; sort_order?: number };
+export type AboutSection = { id?: string; title: string; title_en?: string; body: string; body_en?: string; sort_order?: number };
 export type Testimonial = { id?: string; name: string; name_en?: string; location?: string; location_en?: string; text: string; text_en?: string; sort_order?: number };
 export type BeliefPoint = { heading: string; text: string };
 export type ManoBelief = { id?: string; title: string; title_en?: string; points?: BeliefPoint[]; points_en?: BeliefPoint[]; sort_order?: number };
@@ -55,9 +57,11 @@ const useSite = <T>(table: string) => {
 
 export const usePoojaServices = () => useSite<PoojaService>("pooja_services");
 export const useMantraServices = () => useSite<MantraService>("mantra_services");
+export const usePlans = () => useSite<PlanService>("mool_yojana");
 export const useBlogPosts = () => useSite<BlogPost>("blog_posts");
 export const useHomepageSteps = () => useSite<HomepageStep>("homepage_steps");
 export const useTestimonials = () => useSite<Testimonial>("testimonials");
+export const useAboutSections = () => useSite<AboutSection>("about_sections");
 export const useHoroscopes = () => useSite<Horoscope>("horoscopes");
 export const useNakshatras = () => useSite<Nakshatra>("nakshatras");
 export const useAstrologyArticles = () => useSite<AstrologyArticle>("astrology_articles");

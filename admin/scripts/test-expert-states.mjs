@@ -19,7 +19,7 @@ const call = async (method, path, t, body) => { const r = await fetch(BASE + pat
   const c = await MongoClient.connect(process.env.MONGODB_URL || 'mongodb://127.0.0.1:27017');
   const db = c.db(process.env.DB_NAME || 'astromateDB'); const users = db.collection('users');
   const A = 'test_state_astro', ADM = 'test_state_admin', EMAIL = 'test.state.astro@example.com', PW = 'Test@12345x';
-  const cleanup = async () => { await users.deleteMany({ user_id: { $in: [A, ADM] } }); await db.collection('deleted_accounts').deleteMany({ user_id: A }); await db.collection('rate_change_requests').deleteMany({ astrologer_id: A }); };
+  const cleanup = async () => { await users.deleteMany({ user_id: { $in: [A, ADM] } }); await db.collection('login_history').deleteMany({ user_id: { $nin: await users.distinct('user_id') } }); await db.collection('deleted_accounts').deleteMany({ user_id: A }); await db.collection('rate_change_requests').deleteMany({ astrologer_id: A }); };
   await cleanup();
   const base = { user_id: A, user_type: 'astrologer', full_name: 'State Astro', email_address: EMAIL, email_verified: true, password: await bcrypt.hash(PW, 10),
     bio: 'Vedic astrologer with many years of practice and happy clients.', experience_years: 5, languages: ['Hindi'], skills: ['Vedic', 'Tarot'], qualifications: ['MA Jyotish'], call_rate: 20, phone_number: '+919876500011', address: '1 MG Road', city: 'Ranchi', state: 'Jharkhand', zip: '834001',

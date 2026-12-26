@@ -9,6 +9,7 @@ export interface AuthenticatedUser {
   email: string;
   user_type: 'administrator' | 'manager' | 'customer' | 'astrologer';
   name?: string;
+  full_name?: string;
   phone?: string;
   iat?: number;
   exp?: number;
@@ -284,10 +285,11 @@ export const SecurityPresets = {
     },
   },
   
-  // Admin-only endpoints
+  // Admin panel endpoints. Managers get through only for pages assigned to them: middleware.ts
+  // (lib/manager-access.ts) refuses every other API before it reaches the route.
   admin: {
     requireAuth: true,
-    allowedRoles: ['administrator'],
+    allowedRoles: ['administrator', 'manager'],
     requireCSRF: true,
     rateLimit: {
       requests: 100,

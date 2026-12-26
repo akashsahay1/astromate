@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '@/lib/database';
 import { getAuthUser } from '@/lib/security';
+import { denyAccountAccess } from '@/lib/staff-access';
 import { expertMissing } from '@/lib/expert-profile';
 import { emailService } from '@/lib/email-service';
 import { alertUser } from '@/lib/alerts';
@@ -18,6 +19,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const users = await DatabaseService.getCollection('users');
   const u = await users.findOne({ _id: new ObjectId(id), user_type: { $in: ['astrologer', 'pandit'] } });
   if (!u) return NextResponse.json({ success: false, message: 'Application not found' }, { status: 404 });
+  const denied = await denyAccountAccess(request, [u.user_type]);
+  if (denied) return denied;
 
   const why = String(reason ?? '').trim();
   if (decision === 'reject' && why.length < 5) {
@@ -44,7 +47,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     emailService.sendAstrologerStatusNotification(person, status, why || undefined).catch(e => console.error('applicant decision email failed:', e));
   }
   alertUser(String(u.user_id), approved ? 'Your profile is approved' : 'Your profile needs changes',
-    approved ? 'Welcome to Astromate! You can now go online and take consultations.' : `${why || 'Please update your profile'}. Open the app to fix it and resubmit.`,
+    approved ? (u.user_type === 'pandit' ? 'Welcome to Astromate! Puja and mantra bookings assigned to you will show in the app.' : 'Welcome to Astromate! You can now go online and take consultations.') : `${why || 'Please update your profile'}. Open the app to fix it and resubmit.`,
     { status }, approved ? NotificationType.ASTROLOGER_APPROVED : NotificationType.ASTROLOGER_REJECTED);
   emailService.sendAdminAstrologerDecision(person, status, why || undefined).catch(e => console.error('admin decision email failed:', e));
   return NextResponse.json({ success: true, verification_status: status });

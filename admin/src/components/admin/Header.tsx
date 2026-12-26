@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { navTitle } from './nav';
+import { signOut, useMe } from './use-me';
+import { managerCanOpenPage } from '@/lib/manager-access';
 import { useEffect, useRef, useState } from 'react';
 
 // Client design top bar: page title left; search, notifications and profile chip right.
@@ -11,20 +13,20 @@ export default function Header({ title, onMenu }: { title?: string; onMenu?: () 
   const heading = title ?? navTitle(pathname);
   const openMenu = onMenu ?? (() => window.dispatchEvent(new Event('am-menu-open')));
   const router = useRouter();
-  const [me, setMe] = useState<{ fullName?: string; userType?: string; profileImage?: string }>({});
+  const me = useMe();
+  const can = (href: string) => !!me.userType && (!me.access || managerCanOpenPage(me.access, href));
   const [menu, setMenu] = useState(false);
   const [q, setQ] = useState('');
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch('/api/auth/check').then(r => (r.ok ? r.json() : {})).then(setMe).catch(() => {});
     const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setMenu(false); };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
 
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    await signOut();
     router.push('/login');
   };
   // Search users by name/email/phone (customers list supports ?search=)
@@ -38,11 +40,13 @@ export default function Header({ title, onMenu }: { title?: string; onMenu?: () 
     <header className="am-topbar">
       <button type="button" className="am-burger" onClick={openMenu} aria-label="Open menu">☰</button>
       <h1 className="am-title">{heading}</h1>
-      <form className="am-search" onSubmit={search} role="search">
-        <span aria-hidden>🔍</span>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search users by name, email, phone" aria-label="Search users" />
-      </form>
-      <Link href="/notifications/history" className="am-iconbtn" title="Notifications" aria-label="Notifications">🔔</Link>
+      {can('/accounts/customers') ? (
+        <form className="am-search" onSubmit={search} role="search">
+          <span aria-hidden>🔍</span>
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search users by name, email, phone" aria-label="Search users" />
+        </form>
+      ) : <span className="ds-spacer" />}
+      {can('/notifications/history') && <Link href="/notifications/history" className="am-iconbtn" title="Notifications" aria-label="Notifications">🔔</Link>}
       <div className="am-profile" ref={box}>
         <button type="button" className="am-chip" onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu}>
           <span className="am-avatar">{(me.fullName || 'A').charAt(0).toUpperCase()}</span>

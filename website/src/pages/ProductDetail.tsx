@@ -1,8 +1,10 @@
+import { GstNote } from "@/lib/gst";
 import { SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Phone, MessageCircle, Check, Star, ShoppingCart, Plus } from "lucide-react";
+import { ArrowLeft, Phone, MessageCircle, Star, ShoppingCart, Plus } from "lucide-react";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
+import { usePageMeta } from "@/hooks/usePageMeta";
 import { cart, useCart, useShopProduct, useProductText } from "@/lib/cart";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -15,6 +17,7 @@ const ProductDetail = () => {
   const text = useProductText();
   const { data: product, isLoading: loading } = useShopProduct(id);
   const inCart = useCart().find((l) => l.id === product?.product_id)?.qty || 0;
+  usePageMeta(product && `${product.name} | Astromate`, product?.description, `/shop/${product?.product_id}`);
 
   if (loading) {
     return (
@@ -70,12 +73,8 @@ const ProductDetail = () => {
             ) : (
               <div className="absolute inset-0 flex items-center justify-center"><span className="text-7xl opacity-30">🛍️</span></div>
             )}
-            <div className="absolute top-3.5 left-3.5 z-10">
-              <span className="bg-white/15 backdrop-blur-sm border border-white/30 rounded-lg px-3 py-1 text-white text-sm font-bold">
-                Astro<span className="text-[#F5D78E]">mate</span>
-              </span>
-            </div>
-            <div className="relative z-10 p-6 lg:p-7 bg-gradient-to-t from-black/85 via-black/30 to-transparent w-full">
+            {/* dark band under the title so the yellow stays readable on light photos */}
+            <div className="relative z-10 px-6 pb-6 pt-14 lg:px-7 lg:pb-7 bg-gradient-to-t from-black/90 via-black/70 to-transparent w-full">
               <h1 className="text-2xl lg:text-3xl font-bold text-[#FFD700] leading-tight drop-shadow-lg">{text(product, "name")}</h1>
               <p className="text-white/90 text-sm mt-1.5">{product.tags?.[0] || product.category}</p>
             </div>
@@ -108,22 +107,6 @@ const ProductDetail = () => {
                 </div>
               </div>
             </div>
-
-            <div className="bg-white rounded-[14px] p-5 border border-[hsl(40,50%,90%)] shadow-sm">
-              <h3 className="text-[1.05rem] font-bold text-[#1A1A1A] mb-3">{t("What you get", "आपको क्या मिलेगा")}</h3>
-              <div className="space-y-2">
-                {[
-                  t("Certified and energised product", "प्रमाणित एवं अभिमंत्रित उत्पाद"),
-                  t("Prana-pratishtha by Panditji", "पंडितजी द्वारा प्राण-प्रतिष्ठा"),
-                  t("Safely packed, delivered to your door", "सुरक्षित पैकिंग के साथ घर तक डिलीवरी"),
-                  t("Usage guide", "उपयोग विधि गाइड"),
-                ].map((item, i) => (
-                  <div key={i} className="flex items-start gap-2.5 text-sm text-muted-foreground">
-                    <Check className="h-4 w-4 text-green-600 flex-shrink-0 mt-0.5" /> {item}
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
 
@@ -131,17 +114,6 @@ const ProductDetail = () => {
         <div className="space-y-4">
           <div className="bg-white rounded-[14px] p-5 border border-[hsl(40,50%,85%)] shadow-md sticky top-5">
             <h3 className="text-lg font-bold text-[#2C1010] mb-3.5">{t("Buy now", "अभी खरीदें")}</h3>
-
-            <div className="bg-[#FFF8E7] rounded-[10px] p-3.5 mb-4">
-              <h4 className="text-[0.82rem] font-bold text-[#2C1010] mb-2">{t("Your order includes:", "ऑर्डर में शामिल:")}</h4>
-              <div className="space-y-1.5">
-                {[t("Energised product", "अभिमंत्रित उत्पाद"), t("Certificate", "प्रमाणपत्र"), t("Free delivery on orders above ₹500", "₹500 से ऊपर के ऑर्डर पर फ्री डिलीवरी")].map((item, i) => (
-                  <div key={i} className="flex items-center gap-2 text-[0.8rem] text-muted-foreground">
-                    <Check className="h-3 w-3 text-green-600 flex-shrink-0" /> {item}
-                  </div>
-                ))}
-              </div>
-            </div>
 
             <div className="border-2 border-[#1A1A1A] bg-[#FFF5F5] rounded-xl p-4 mb-4">
               {discount && (
@@ -154,6 +126,7 @@ const ProductDetail = () => {
               {original > product.price && (
                 <span className="text-[0.78rem] text-muted-foreground mt-0.5 block line-through">₹{original.toLocaleString()}</span>
               )}
+              <GstNote />
             </div>
 
             {soldOut ? (

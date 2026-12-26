@@ -74,7 +74,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         astrologer,
       },
       transactions: transactions.map(t => ({
-        _id: t._id.toString(), transaction_id: t.transaction_id, transaction_type: t.transaction_type, amount: t.amount,
+        _id: t._id.toString(), transaction_id: t.transaction_id, transaction_type: t.transaction_type, amount: t.amount, gst_amount: t.gst_amount, gst_mode: t.gst_mode,
         status: t.status, description: t.description, created_at: iso(t.created_at),
       })),
       messages: messages.map(m => ({

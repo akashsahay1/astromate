@@ -22,7 +22,7 @@ const DAY = 864e5, iso = (ms) => new Date(Date.now() + ms).toISOString();
   const EMAILS = ['test.bnr.reg1@example.com', 'test.bnr.reg2@example.com'];
   const savedBanners = await banners.find({}).toArray();
   const savedSettings = await settings.findOne({ type: 'home_banner' });
-  const cleanup = async () => { await users.deleteMany({ $or: [{ user_id: { $in: [ADM, CUS, AST] } }, { email_address: { $in: EMAILS } }] }); };
+  const cleanup = async () => { await users.deleteMany({ $or: [{ user_id: { $in: [ADM, CUS, AST] } }, { email_address: { $in: EMAILS } }] }); await db.collection('login_history').deleteMany({ user_id: { $nin: await users.distinct('user_id') } }); };
   await cleanup(); await banners.deleteMany({}); await settings.deleteMany({ type: 'home_banner' });
   await users.insertMany([
     { user_id: ADM, user_type: 'administrator', full_name: 'Banner Admin', account_status: 'active', created_at: new Date() },

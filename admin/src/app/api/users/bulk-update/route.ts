@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import DatabaseService from '@/lib/database';
 import { ObjectId } from 'mongodb';
+import { denyAccountAccess } from '@/lib/staff-access';
 import { withSecurity, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 
 export const PATCH = withSecurity(async (request: AuthenticatedNextRequest) => {
@@ -57,6 +58,11 @@ export const PATCH = withSecurity(async (request: AuthenticatedNextRequest) => {
     // MongoDB ObjectIds are 24 hex characters, custom IDs are different
     const isObjectId = userIds[0].length === 24 && /^[0-9a-fA-F]{24}$/.test(userIds[0]);
 
+    const targets = await usersCollection.find(
+      isObjectId ? { _id: { $in: userIds.map((id: string) => new ObjectId(id)) } } : { user_id: { $in: userIds } }, { projection: { user_type: 1 } }).toArray();
+    const denied = await denyAccountAccess(request, targets.map(t => t.user_type));
+    if (denied) return denied;
+
     // Only one featured expert at a time (Home's featured card)
     if (updates.is_featured === true && userIds.length > 1) {
       return NextResponse.json({ error: 'Only one expert can be featured at a time. Select just one.' }, { status: 400 });
@@ -103,7 +109,7 @@ export const PATCH = withSecurity(async (request: AuthenticatedNextRequest) => {
   }
 }, {
   requireAuth: true,
-  allowedRoles: ['administrator'],
+  allowedRoles: ['administrator', 'manager'],
   requireCSRF: true,
   rateLimit: {
     requests: 10,

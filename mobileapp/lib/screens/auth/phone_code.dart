@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../common/design/am_widgets.dart';
@@ -31,50 +30,32 @@ void routeAfterLogin(BuildContext context, app_user.User user, {required bool is
   }
 }
 
-/// Firebase phone login with a typed code or an Android auto-read [credential], then on to the user's home.
-/// Throws with a message to show when it fails.
-Future<void> phoneLogin(BuildContext context,
-    {String? verificationId, String? code, fb.PhoneAuthCredential? credential, String userType = 'customer', String? fullName, String? username}) async {
-  final auth = getIt<AuthService>();
-  final r = await auth.confirmFirebasePhone(
-      verificationId: verificationId, code: code, credential: credential, userType: userType, fullName: fullName);
-  if (!appRoles.contains(r.user.role)) {
-    await auth.signOut();
-    throw Exception('This account type cannot use the mobile app.');
-  }
-  if (r.isNew && (username ?? '').isNotEmpty) {
-    try {
-      await auth.updateUserProfile({'username': username});
-    } catch (_) {/* keeps the automatic username; editable later in the profile */}
-  }
-  if (context.mounted) routeAfterLogin(context, r.user, isNew: r.isNew);
-}
-
-/// 6-digit SMS code from Firebase phone auth.
-class PhoneCodeScreen extends StatefulWidget {
-  final String phone; // E.164
-  final String verificationId;
-  final int? resendToken;
+/// Phone / Email code login: [value] is an E.164 phone or an email. Opens after the code was sent;
+/// [fixedCode] shows the "Testing: 000000" line (phones, until real SMS exists).
+class LoginCodeScreen extends StatefulWidget {
+  final String channel; // 'phone' | 'email'
+  final String value;
+  final bool fixedCode;
   final String userType; // 'customer' | 'astrologer' | 'pandit' | 'merch'
   final String? fullName;
   final String? username; // expert sign-up: public username to save on the new account
-  final bool changeNumber; // logged in already: verify this new number and move the account to it (pops true)
-  const PhoneCodeScreen({super.key, required this.phone, required this.verificationId, this.resendToken, this.userType = 'customer', this.fullName, this.username, this.changeNumber = false});
+  const LoginCodeScreen({super.key, required this.channel, required this.value, this.fixedCode = false, this.userType = 'customer', this.fullName, this.username});
 
   @override
-  State<PhoneCodeScreen> createState() => _PhoneCodeScreenState();
+  State<LoginCodeScreen> createState() => _LoginCodeScreenState();
 }
 
-class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
+class _LoginCodeScreenState extends State<LoginCodeScreen> {
   final _auth = getIt<AuthService>();
   final _code = TextEditingController();
-  late String _verificationId = widget.verificationId;
-  late int? _resendToken = widget.resendToken;
+  late bool _fixed = widget.fixedCode;
   bool _busy = false;
   bool _resending = false;
   String? _error;
   int _wait = 30;
   Timer? _timer;
+
+  bool get _email => widget.channel == 'email';
 
   @override
   void initState() {
@@ -99,22 +80,24 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
     super.dispose();
   }
 
-  /// Typed code, or [auto] when Android reads the SMS itself (after a resend).
-  Future<void> _verify([fb.PhoneAuthCredential? auto]) async {
-    if (_busy || (auto == null && _code.text.length != OtpBoxes.length)) return;
+  Future<void> _verify() async {
+    if (_busy || _code.text.length != OtpBoxes.length) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      if (widget.changeNumber) {
-        await _auth.changePhoneNumber(verificationId: _verificationId, code: _code.text, credential: auto);
-        if (mounted) Navigator.pop(context, true);
-      } else {
-        await phoneLogin(context,
-            verificationId: _verificationId, code: _code.text, credential: auto,
-            userType: widget.userType, fullName: widget.fullName, username: widget.username);
+      final r = await _auth.verifyLoginCode(widget.channel, widget.value, _code.text, userType: widget.userType, fullName: widget.fullName);
+      if (!appRoles.contains(r.user.role)) {
+        await _auth.signOut();
+        throw Exception('This account type cannot use the mobile app.');
       }
+      if (r.isNew && (widget.username ?? '').isNotEmpty) {
+        try {
+          await _auth.updateUserProfile({'username': widget.username});
+        } catch (_) {/* keeps the automatic username; editable later in the profile */}
+      }
+      if (mounted) routeAfterLogin(context, r.user, isNew: r.isNew);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = errorText(e));
@@ -131,8 +114,7 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
       _error = null;
     });
     try {
-      _verificationId = await _auth.startFirebasePhone(widget.phone,
-          resendToken: _resendToken, onResendToken: (t) => _resendToken = t, onAutoVerified: _verify);
+      _fixed = await _auth.sendLoginCode(widget.channel, widget.value);
       if (!mounted) return;
       _tick();
       showAmToast(context, 'A new code has been sent');
@@ -143,8 +125,8 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
     }
   }
 
-  String get _prettyPhone {
-    final p = widget.phone;
+  String get _pretty {
+    final p = widget.value;
     if (p.startsWith('+91') && p.length == 13) return '+91 ${p.substring(3, 8)} ${p.substring(8)}';
     return p;
   }
@@ -160,7 +142,7 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
           'Enter the code',
           subtitle: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
             const Text('We sent a ${OtpBoxes.length}-digit code to '),
-            Text(_prettyPhone, style: const TextStyle(fontWeight: FontWeight.w700, color: B.ink)),
+            Text(_pretty, style: const TextStyle(fontWeight: FontWeight.w700, color: B.ink)),
             const SizedBox(width: 6),
             GestureDetector(
               onTap: () => Navigator.pop(context),
@@ -187,6 +169,15 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
                   child: const Text('Resend code', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: B.red)),
                 ),
         ),
+        if (_fixed || _email) ...[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: B.yellow50, borderRadius: BorderRadius.circular(10), border: Border.all(color: B.yellow100)),
+            child: Text(_fixed ? 'Testing: phone codes are 000000 for now.' : 'Check your inbox (and spam) for the code.',
+                style: const TextStyle(fontSize: 12.5, color: B.warnInk)),
+          ),
+        ],
       ]),
       bottomNavigationBar: keyboardDock(context, [
         AmButton('Verify', loading: _busy, onPressed: n == OtpBoxes.length ? _verify : null),
@@ -195,96 +186,112 @@ class _PhoneCodeScreenState extends State<PhoneCodeScreen> {
   }
 }
 
-/// "Change" next to the locked mobile number: ask for the new number, send it a Firebase SMS code and
-/// verify it on [PhoneCodeScreen]. Returns true when the account now uses the new number.
-Future<bool> changeMobileNumber(BuildContext context) async {
-  final changed = await showAmSheet<bool>(context, title: 'Change mobile number', child: (_) => const _NewNumberForm());
+/// "Add" / "Change" next to the profile's mobile number or email ([channel] 'phone' | 'email'): asks for the
+/// new one, sends it the same 6-digit code as login and saves it once the code is right. A number or email of
+/// another account is refused by the API with a clear message. Returns true when the account was updated.
+Future<bool> changeContact(BuildContext context, String channel) async {
+  final changed = await showAmSheet<bool>(context,
+      title: channel == 'email' ? 'Change email' : 'Change mobile number', child: (_) => _ContactForm(channel: channel));
   return changed == true;
 }
 
-class _NewNumberForm extends StatefulWidget {
-  const _NewNumberForm();
+class _ContactForm extends StatefulWidget {
+  final String channel;
+  const _ContactForm({required this.channel});
   @override
-  State<_NewNumberForm> createState() => _NewNumberFormState();
+  State<_ContactForm> createState() => _ContactFormState();
 }
 
-class _NewNumberFormState extends State<_NewNumberForm> {
+class _ContactFormState extends State<_ContactForm> {
   final _auth = getIt<AuthService>();
-  final _phone = TextEditingController();
+  final _value = TextEditingController();
+  final _code = TextEditingController();
+  String? _sentTo; // set once the code is sent (second step)
+  bool _fixed = false;
   bool _busy = false;
   String? _error;
 
+  bool get _email => widget.channel == 'email';
+
   @override
   void dispose() {
-    _phone.dispose();
+    _value.dispose();
+    _code.dispose();
     super.dispose();
   }
 
-  Future<void> _send() async {
+  Future<void> _run(Future<void> Function() fn) async {
     if (_busy) return;
-    final digits = _phone.text.trim();
-    final problem = phoneProblem(digits);
-    if (problem != null) return setState(() => _error = problem);
-    final e164 = '+91$digits';
-    if (e164 == _auth.currentUser?.phone || digits == _auth.currentUser?.phone) {
-      return setState(() => _error = 'This is already your number');
-    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      int? resend;
-      final id = await _auth.startFirebasePhone(e164, onResendToken: (t) => resend = t, onAutoVerified: _onAutoVerified);
-      if (!mounted) return;
-      final ok = await Navigator.push<bool>(context,
-          MaterialPageRoute(builder: (_) => PhoneCodeScreen(phone: e164, verificationId: id, resendToken: resend, changeNumber: true)));
-      if (mounted) Navigator.pop(context, ok == true);
+      await fn();
     } catch (e) {
-      // after an instant verification the send itself times out; that error is not news
-      if (mounted && !_autoVerified) setState(() => _error = errorText(e));
+      if (mounted) setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  bool _autoVerified = false;
-
-  /// Android read the SMS itself: move the account to the number without the code screen.
-  Future<void> _onAutoVerified(fb.PhoneAuthCredential credential) async {
-    _autoVerified = true;
-    try {
-      await _auth.changePhoneNumber(credential: credential);
-      // Pops the code screen if it is open (its push above then closes this sheet), else this sheet
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = errorText(e);
-        });
-      }
-    }
+  Future<void> _send() async {
+    final v = _value.text.trim();
+    final problem = _email ? (RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v) ? null : 'Please enter a valid email address') : phoneProblem(v);
+    if (problem != null) return setState(() => _error = problem);
+    final target = _email ? v.toLowerCase() : '+91$v';
+    await _run(() async {
+      _fixed = await _auth.sendContactCode(widget.channel, target);
+      setState(() => _sentTo = target);
+    });
   }
+
+  Future<void> _verify() => _run(() async {
+        await _auth.verifyContactCode(widget.channel, _sentTo!, _code.text);
+        if (mounted) Navigator.pop(context, true);
+      });
 
   @override
   Widget build(BuildContext context) {
+    final sent = _sentTo != null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      const Text('We will send a ${OtpBoxes.length}-digit code to the new number. Your account moves to it once the code is verified; '
-          'the old number will no longer log in.', style: TextStyle(fontSize: 13, color: B.mute, height: 1.4)),
+      Text(
+          sent
+              ? 'Enter the ${OtpBoxes.length}-digit code sent to $_sentTo.'
+              : _email
+                  ? 'We will send a ${OtpBoxes.length}-digit code to the new email. Your account moves to it once the code is verified.'
+                  : 'We will send a ${OtpBoxes.length}-digit code to the new number. Your account moves to it once the code is verified; '
+                      'the old number will no longer log in.',
+          style: const TextStyle(fontSize: 13, color: B.mute, height: 1.4)),
       const SizedBox(height: 16),
-      AmField(
-        label: 'New mobile number',
-        controller: _phone,
-        keyboardType: TextInputType.phone,
-        prefix: const AmPrefixText('+91'),
-        hint: '10-digit number',
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-        onSubmitted: (_) => _send(),
-      ),
+      if (!sent)
+        AmField(
+          label: _email ? 'New email' : 'New mobile number',
+          controller: _value,
+          keyboardType: _email ? TextInputType.emailAddress : TextInputType.phone,
+          prefix: _email ? null : const AmPrefixText('+91'),
+          hint: _email ? 'you@example.com' : '10-digit number',
+          inputFormatters: _email ? null : [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+          onSubmitted: (_) => _send(),
+        )
+      else ...[
+        OtpBoxes(
+          controller: _code,
+          enabled: !_busy,
+          onChanged: (v) {
+            setState(() {});
+            if (v.length == OtpBoxes.length) _verify();
+          },
+        ),
+        const SizedBox(height: 10),
+        Text(_fixed ? 'Testing: phone codes are 000000 for now.' : 'Check your inbox (and spam) for the code.',
+            style: const TextStyle(fontSize: 12.5, color: B.warnInk)),
+      ],
       AuthError(_error),
       const SizedBox(height: 16),
-      AmButton('Send code', loading: _busy, onPressed: _send),
+      sent
+          ? AmButton('Verify', loading: _busy, onPressed: _code.text.length == OtpBoxes.length ? _verify : null)
+          : AmButton('Send code', loading: _busy, onPressed: _send),
     ]);
   }
 }

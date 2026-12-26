@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { recordLogin } from '@/lib/login-history';
 import { ensureUserIdentity, isUsernameTaken, validateUsername } from '@/lib/user-identity';
 import { ObjectId } from 'mongodb';
 import { writeFile, mkdir } from 'fs/promises';
@@ -759,6 +760,7 @@ export async function POST(request: NextRequest) {
     };
 
     const accessToken = JWTSecurity.generateAccessToken(tokenPayload);
+    await recordLogin(request, userData.user_id, 'signup');
     const refreshToken = JWTSecurity.generateRefreshToken({
       userId: userData.user_id,
       session_id: tokenPayload.session_id

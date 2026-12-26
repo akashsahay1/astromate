@@ -72,7 +72,7 @@ export async function cancelOrderByCustomer(order: WithId<Document>, reason?: st
       await orders.updateOne({ _id: order._id }, { $set: { payment_status: 'refunded', refund_status: 'completed' } });
       await (await DatabaseService.getCollection('transactions')).insertOne({
         transaction_id: `txn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        user_id: order.user_id, user_type: 'customer', transaction_type: 'refund', amount: refundedToWallet,
+        user_id: order.user_id, user_type: 'customer', transaction_type: 'refund', amount: refundedToWallet, ...(order.gst_mode ? { gst_mode: order.gst_mode } : { gst_rate: order.gst_rate, gst_amount: order.tax_amount }),
         description: `Refund for cancelled order ${order.order_number}`, order_id: String(order._id),
         payment_method: 'wallet', status: 'completed', created_at: new Date(), updated_at: new Date(),
       });

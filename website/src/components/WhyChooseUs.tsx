@@ -1,3 +1,4 @@
+import SectionHeading from "@/components/SectionHeading";
 import { Shield, Users, Clock, Target } from "lucide-react";
 import vineetPortrait from "@/assets/dr-vineet-awasthi.webp";
 import { useT } from "@/hooks/useLang";
@@ -36,14 +37,12 @@ const features = [
 const WhyChooseUs = () => {
   const t = useT();
   return (
-    <section className="py-10 lg:py-14 bg-card">
+    <section id="about" className="py-10 lg:py-14 bg-card">
       <div className="container mx-auto px-4">
         <div className="grid lg:grid-cols-2 gap-12 items-center">
           {/* Left Content */}
           <div className="space-y-8">
-            <h2 className="text-3xl lg:text-4xl font-bold">
-              {t("Why Choose Us?", "हमें क्यों चुनें?")}
-            </h2>
+            <SectionHeading className="" text={t("Why|Choose Us?", "हमें|क्यों चुनें?")} />
             
             <div className="space-y-6">
               {features.map((feature, index) => (

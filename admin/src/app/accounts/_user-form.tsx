@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import MediaLibrary from '@/components/admin/MediaLibrary';
 import { Field, Input, Select, Textarea, Toggle, ChipSelect, ChipInput, Button, Avatar } from '@/components/ds';
 import { api } from '@/lib/admin-api';
+import { canManageType } from '@/lib/manager-access';
 
 export type UserForm = {
   user_id: string; username: string; profile_image_id: string; social_profile_image_url: string; pan_card_id: string;
@@ -16,11 +17,13 @@ export type UserForm = {
   commission_percentage: { call: number; chat: number; video: number };
   bank_details: { account_holder_name: string; account_number: string; bank_name: string; ifsc_code: string };
   business_name: string; gst_number: string; // merch sellers
+  upi_id: string;
+  platform_fee_pct: string; // pandits & sellers: their own cut, '' = the default in Settings → General
 };
 export type Errors = Record<string, string>;
 export type FormProps = { f: UserForm; set: (p: Partial<UserForm>) => void; errors: Errors };
 
-export const USER_TYPES = ['customer', 'astrologer', 'pandit', 'merch', 'manager', 'administrator'] as const;
+export const USER_TYPES = ['customer', 'astrologer', 'pandit', 'merch', 'administrator'] as const; // managers have their own page (accounts/managers)
 export const TYPE_LABEL: Record<string, string> = { customer: 'Customer', astrologer: 'Astrologer', pandit: 'Pandit', merch: 'Seller', manager: 'Manager', administrator: 'Administrator' };
 /** Astrologers and pandits share the practice / KYC / review flow (pandit rates are optional). */
 export const isExpert = (t?: string) => t === 'astrologer' || t === 'pandit';
@@ -48,17 +51,17 @@ export const blankForm = (user_type: string, commission = 25): UserForm => ({
   experience_years: 0, bio: '', languages: [], qualifications: [], skills: [], call_rate: 0, chat_rate: 0, video_rate: 0,
   commission_percentage: { call: commission, chat: commission, video: commission },
   bank_details: { account_holder_name: '', account_number: '', bank_name: '', ifsc_code: '' },
-  business_name: '', gst_number: '',
+  business_name: '', gst_number: '', upi_id: '', platform_fee_pct: '',
 });
 
-/** Logged-in admin's role (managers may not create/assign administrators) and the default commission from settings. */
+/** A manager's assigned modules (undefined for administrators) and the default commission from settings. */
 export function useAdminContext() {
-  const [ctx, setCtx] = useState<{ isManager: boolean; commission: number | null }>({ isManager: false, commission: null });
+  const [ctx, setCtx] = useState<{ access?: string[]; commission: number | null }>({ commission: null });
   useEffect(() => {
     Promise.all([
-      api<{ userType?: string }>('/api/auth/check').catch(() => ({ userType: '' })),
+      api<{ access?: string[] }>('/api/auth/check').catch(() => ({ access: [] as string[] })),
       api<{ config?: { commission?: { defaultRate?: number } } }>('/api/admin/settings/general').catch(() => ({ config: undefined })),
-    ]).then(([a, s]) => setCtx({ isManager: a.userType === 'manager', commission: s.config?.commission?.defaultRate || 25 }));
+    ]).then(([a, s]) => setCtx({ access: a.access, commission: s.config?.commission?.defaultRate || 25 }));
   }, []);
   return ctx;
 }
@@ -75,13 +78,13 @@ export function useAstroOptions(enabled: boolean) {
   return opts;
 }
 
-/** Same rules as the old pages. `create`: password required for admin/manager; `edit`: password optional but min 6. */
+/** Same rules as the old pages. `create`: password required for administrators; `edit`: password optional but min 6. */
 export function validateUser(f: UserForm, mode: 'create' | 'edit'): Errors {
   const e: Errors = {};
   const blank = (v: string) => !v.trim();
   if (blank(f.full_name)) e.full_name = 'Full name is required';
   if (blank(f.email_address)) e.email_address = 'Email address is required';
-  if (mode === 'create' && (f.user_type === 'administrator' || f.user_type === 'manager') && f.password.length < 6) e.password = 'Password is required (minimum 6 characters)';
+  if (mode === 'create' && f.user_type === 'administrator' && f.password.length < 6) e.password = 'Password is required (minimum 6 characters)';
   if (mode === 'edit' && f.password && f.password.length < 6) e.password = 'Password must be at least 6 characters';
   // the API rejects these without a phone number (create: customers/astrologers/pandits/sellers, update: everyone)
   if (blank(f.phone_number) && (mode === 'edit' || f.user_type === 'customer' || isReviewed(f.user_type))) e.phone_number = 'Phone number is required';
@@ -123,15 +126,19 @@ export function validateUser(f: UserForm, mode: 'create' | 'edit'): Errors {
     if (required && blank(b.bank_name)) e.bank_name = 'Bank name is required';
     if (blank(b.ifsc_code)) { if (required) e.ifsc_code = 'IFSC code is required'; }
     else if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(b.ifsc_code.trim())) e.ifsc_code = 'Please enter a valid IFSC code (e.g., SBIN0123456)';
+    if (f.upi_id.trim() && !UPI_RE.test(f.upi_id.trim())) e.upi_id = 'Enter a UPI ID like name@bank';
+    const fee = f.platform_fee_pct.trim();
+    if (fee && !(Number(fee) >= 0 && Number(fee) <= 100)) e.platform_fee_pct = 'Between 0 and 100';
   }
   return e;
 }
+export const UPI_RE = /^[\w.-]{2,256}@[a-zA-Z]{2,64}$/;
 const GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
 
 /** Which section/tab holds a field (to jump to the first error). */
 export const sectionOf = (key: string) =>
   ['call_rate', 'chat_rate', 'video_rate'].includes(key) ? 'practice'
-    : ['pan_card', 'account_holder_name', 'account_number', 'bank_name', 'ifsc_code'].includes(key) ? 'kyc' : 'profile';
+    : ['pan_card', 'account_holder_name', 'account_number', 'bank_name', 'ifsc_code', 'upi_id', 'platform_fee_pct'].includes(key) ? 'kyc' : 'profile';
 
 /* ---------- field helpers ---------- */
 type TxtProps = { id: string; label: string; value: string | number; onValue: (v: string) => void; error?: string; required?: boolean; full?: boolean; hint?: string }
@@ -147,13 +154,13 @@ const merge = (a: string[], b: string[]) => [...a, ...b.filter(x => !a.includes(
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /* ---------- sections ---------- */
-export function IdentityFields({ f, set, errors, mode, isManager }: FormProps & { mode: 'create' | 'edit'; isManager: boolean }) {
-  const showPassword = mode === 'edit' || f.user_type === 'administrator' || f.user_type === 'manager';
+export function IdentityFields({ f, set, errors, mode, access }: FormProps & { mode: 'create' | 'edit'; access?: string[] }) {
+  const showPassword = mode === 'edit' || f.user_type === 'administrator';
   return (
     <div className="ds-form">
-      <Field label="User type" htmlFor="u-type" required error={isManager && f.user_type === 'administrator' ? 'You cannot set user type to Administrator' : undefined}>
+      <Field label="User type" htmlFor="u-type" required>
         <Select id="u-type" value={f.user_type} onChange={e => set({ user_type: e.target.value })}>
-          {USER_TYPES.filter(t => t !== 'administrator' || !isManager || f.user_type === 'administrator').map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+          {USER_TYPES.filter(t => !access || canManageType(access, t) || t === f.user_type).map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
         </Select>
       </Field>
       <Txt id="u-name" label="Full name" required value={f.full_name} onValue={v => set({ full_name: v })} error={errors.full_name} autoComplete="off" />
@@ -280,6 +287,12 @@ export function BankFields({ f, set, errors }: FormProps) {
       {bank('account_number', 'Account number', 'Bank account number')}
       {bank('bank_name', 'Bank name', 'Bank name')}
       {bank('ifsc_code', 'IFSC code', 'e.g. SBIN0123456', '11-character IFSC code for fund transfers')}
+      <Txt id="u-upi" label="UPI ID" value={f.upi_id} placeholder="name@bank" hint="Optional · payouts can go here instead of the bank" error={errors.upi_id} onValue={v => set({ upi_id: v.trim() })} />
+      {(f.user_type === 'pandit' || f.user_type === 'merch') && (
+        <Txt id="u-fee-pct" label="Platform fee (%)" type="number" min={0} max={100} value={f.platform_fee_pct} error={errors.platform_fee_pct}
+          placeholder="Default" hint={`Astromate's cut of ${f.user_type === 'pandit' ? 'bookings without a ₹ fee' : 'each delivered item'}. Leave empty for the default in Settings.`}
+          onValue={v => set({ platform_fee_pct: v })} />
+      )}
     </div>
   );
 }

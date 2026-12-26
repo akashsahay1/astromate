@@ -81,8 +81,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     super.dispose();
   }
 
-  double get _total => _cartService.getCartSummary()['total'] as double;
-  bool get _walletEnough => _walletService.currentBalance >= _total;
+  // Wallet pays the price before GST (GST was paid at recharge); UPI/card pays price + GST
+  double get _total => _cartService.getCartSummary(wallet: _method == PaymentMethod.wallet)['total'] as double;
+  bool get _walletEnough => _walletService.currentBalance >= (_cartService.getCartSummary(wallet: true)['total'] as double);
   // Wallet is the default, but not when it cannot cover the order
   PaymentMethod get _method => _selectedPaymentMethod == PaymentMethod.wallet && !_walletEnough ? PaymentMethod.razorpay : _selectedPaymentMethod;
 
@@ -309,7 +310,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget build(BuildContext context) => ListenableBuilder(listenable: _walletService, builder: (context, _) => _build(context));
 
   Widget _build(BuildContext context) {
-    final summary = _cartService.getCartSummary();
+    final summary = _cartService.getCartSummary(wallet: _method == PaymentMethod.wallet);
 
     return Scaffold(
       backgroundColor: B.bg,

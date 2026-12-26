@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../../common/design/am_widgets.dart';
 import '../../common/design/brand.dart';
 import '../../common/utils/format.dart';
+import '../../services/api/app_config_service.dart';
+import '../../services/service_locator.dart';
 
 /// Add money sheet body (shown via showAmSheet from the wallet). Returns the chosen amount via Navigator.pop;
 /// the wallet screen runs the Razorpay payment.
@@ -22,6 +24,15 @@ class _AddFundSheetState extends State<AddFundSheet> {
   late final _amount = TextEditingController(
       text: '${(widget.initialAmount ?? 500).ceil().clamp(AddFundSheet.min.toInt(), AddFundSheet.max.toInt())}');
   String? _error;
+  double? _gstRate; // admin rate; the server adds the same GST to the Razorpay order
+
+  @override
+  void initState() {
+    super.initState();
+    getIt<AppConfigService>().getGSTRate().then((r) {
+      if (mounted) setState(() => _gstRate = r);
+    });
+  }
 
   @override
   void dispose() {
@@ -48,6 +59,7 @@ class _AddFundSheetState extends State<AddFundSheet> {
   Widget build(BuildContext context) {
     final b = widget.currentBalance;
     final v = double.tryParse(_amount.text) ?? 0;
+    final gst = _gstRate == null ? 0.0 : (v * _gstRate!).round() / 100;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Text('Current balance ${rupees(b)}', style: const TextStyle(fontSize: 12.5, color: B.mute)),
       const SizedBox(height: 12),
@@ -77,10 +89,12 @@ class _AddFundSheetState extends State<AddFundSheet> {
           ),
       ]),
       const SizedBox(height: 12),
-      // ponytail: no GST line — the Razorpay order is for exactly this amount (no tax is added server-side).
-      AmKv(rows: [('Added to wallet', rupees(v))], total: ('You pay', rupees(v))),
+      // GST is added on top of the recharge; what the wallet then pays for adds none (admin/src/lib/gst.ts)
+      AmKv(rows: [('Added to wallet', rupees(v)), ('GST (${(_gstRate ?? 0).toStringAsFixed(0)}%)', _gstRate == null ? '…' : rupees(gst))], total: ('You pay', rupees(v + gst))),
+      const SizedBox(height: 6),
+      const Text('Calls, chats, bookings and shop orders paid from the wallet add no more GST.', style: TextStyle(fontSize: 11.5, color: B.mute)),
       const SizedBox(height: 14),
-      AmButton('Pay ${rupees(v)}', onPressed: _submit),
+      AmButton('Pay ${rupees(v + gst)}', onPressed: _gstRate == null ? null : _submit),
       const SizedBox(height: 10),
       const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(Icons.shield_outlined, size: 14, color: B.mute),

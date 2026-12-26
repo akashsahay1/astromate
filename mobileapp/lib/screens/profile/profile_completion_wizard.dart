@@ -11,11 +11,13 @@ import 'edit_session_rates.dart';
 import 'edit_bank_details.dart';
 import 'edit_address.dart';
 import 'edit_business_info.dart';
+import 'edit_profile_photo.dart';
 
 /// Step-by-step wizard to guide astrologers through profile completion after signup.
 ///
 /// Steps:
 /// 1. Email Verification (via EditPersonalInfoScreen)
+/// 1b. Profile photo (astrologers)
 /// 2. Professional Info (Bio, Skills, Languages)
 /// 3. Session Rates
 /// 4. Bank Details
@@ -55,10 +57,11 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
           _WizardStep(id: 'address', title: 'Pickup address', description: 'Where you ship orders from'),
           _WizardStep(id: 'bank', title: 'Bank & PAN', description: 'For payouts'),
         ]
-      : _allSteps.where((s) => !(_isPandit && s.id == 'rates')).toList(); // address is needed for every expert
+      : _allSteps.where((s) => !(_isPandit && (s.id == 'rates' || s.id == 'photo'))).toList(); // address is needed for every expert
 
   static const List<_WizardStep> _allSteps = [
     _WizardStep(id: 'email', title: 'Contact details', description: 'Email verified, phone added'),
+    _WizardStep(id: 'photo', title: 'Profile photo', description: 'The photo customers see'),
     _WizardStep(id: 'professional', title: 'Professional details', description: 'Bio, skills, languages'),
     _WizardStep(id: 'address', title: 'Address', description: 'Where you are based'),
     _WizardStep(id: 'rates', title: 'Rates', description: 'Chat, call and video'),
@@ -67,6 +70,7 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
 
   static const _screens = <String, Widget>{
     'email': EditPersonalInfoScreen(),
+    'photo': EditProfilePhotoScreen(),
     'professional': EditProfessionalInfoScreen(),
     'rates': EditSessionRatesScreen(),
     'bank': EditBankDetailsScreen(),
@@ -212,6 +216,8 @@ class _ProfileCompletionWizardState extends State<ProfileCompletionWizard> {
     switch (stepId) {
       case 'email':
         return _profileCompletionService.isEmailVerified;
+      case 'photo':
+        return _profileCompletionService.isPhotoComplete;
       case 'professional':
         return _profileCompletionService.isProfessionalInfoComplete;
       case 'rates':

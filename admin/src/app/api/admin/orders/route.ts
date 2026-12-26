@@ -5,6 +5,7 @@ import { emailService } from '../../../../lib/email-service';
 import '../../../../lib/security';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import { orderStatusAlert } from '@/lib/orders';
+import { syncSellerEarnings } from '@/lib/earnings';
 
 // Type definitions
 interface OrderItem {
@@ -268,6 +269,9 @@ async function handleGET(request: NextRequest) {
         subtotal: order.subtotal,
         shipping_cost: order.shipping_cost,
         tax_amount: order.tax_amount,
+        gst_rate: order.gst_rate,
+        gst_mode: order.gst_mode,
+        base_amount: order.base_amount,
         items: itemsWithDetails,
         shipping_address: order.shipping_address,
         tracking_number: order.tracking_number,
@@ -383,6 +387,8 @@ async function handlePUT(request: AuthenticatedNextRequest) {
         message: 'Order not found'
       }, { status: 404 });
     }
+
+    await syncSellerEarnings(new ObjectId(order_id as string));
 
     // Send email notifications if status changed
     if (status && status !== oldStatus && currentOrder.user_id) {

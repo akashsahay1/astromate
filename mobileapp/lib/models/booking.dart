@@ -69,7 +69,7 @@ class Booking {
   final String bookingId; // BK001
   final String type; // puja | mantra | consultation
   final String serviceName;
-  final String customerName, customerPhone;
+  final String customerName;
   final DateTime scheduledAt;
   final String? address, notes;
   final double amount, platformFee;
@@ -81,7 +81,7 @@ class Booking {
   final DateTime? startedAt;
   /// 15 min past the time and not started: the customer can call the expert and report it.
   final bool canReport;
-  final String expertPhone;
+  final bool isLate; // 15 min past its time and not started (server sets it)
   /// open | refunded | dismissed: the customer's report, if any.
   final String? issueStatus;
 
@@ -90,7 +90,6 @@ class Booking {
     required this.type,
     required this.serviceName,
     required this.customerName,
-    required this.customerPhone,
     required this.scheduledAt,
     this.address,
     this.notes,
@@ -102,7 +101,7 @@ class Booking {
     this.cancelReason,
     this.startedAt,
     this.canReport = false,
-    this.expertPhone = '',
+    this.isLate = false,
     this.issueStatus,
   });
 
@@ -111,7 +110,6 @@ class Booking {
         type: '${j['booking_type'] ?? 'puja'}',
         serviceName: _str(j['service_name']) ?? 'Service',
         customerName: _str(j['customer_name']) ?? 'Customer',
-        customerPhone: _str(j['customer_phone']) ?? '',
         scheduledAt: (DateTime.tryParse('${j['scheduled_at']}') ?? DateTime.now()).toLocal(),
         address: _str(j['address']),
         notes: _str(j['notes']),
@@ -123,7 +121,7 @@ class Booking {
         cancelReason: _str(j['cancel_reason']),
         startedAt: DateTime.tryParse('${j['started_at']}')?.toLocal(),
         canReport: j['can_report'] == true,
-        expertPhone: _str(j['expert_phone']) ?? '',
+        isLate: j['is_late'] == true,
         issueStatus: j['issue'] is Map ? _str(j['issue']['status']) : null,
       );
 
@@ -132,6 +130,5 @@ class Booking {
   bool get canPay => paymentStatus == 'pending' && (status == 'pending' || status == 'assigned');
   /// Start opens 30 min before the time (server rule in lib/bookings.ts).
   bool get canStart => status == 'confirmed' && startedAt == null && !scheduledAt.subtract(const Duration(minutes: 30)).isAfter(DateTime.now());
-  bool get isLate => status == 'confirmed' && startedAt == null && expertPhone.isNotEmpty;
   double get panditEarning => (amount - platformFee).clamp(0, double.infinity).toDouble();
 }

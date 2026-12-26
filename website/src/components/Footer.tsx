@@ -1,4 +1,4 @@
-import { Mail, Phone, MapPin, Youtube, Facebook, Twitter } from "lucide-react";
+import { Mail, Phone, MapPin, Youtube, Instagram, Facebook } from "lucide-react";
 import { Link } from "react-router-dom";
 import { CONTACT_EMAIL, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
 import { useT } from "@/hooks/useLang";
@@ -7,19 +7,19 @@ import logoTextWhite from "@/assets/logo-text-white.png";
 
 const quickLinks = [
   { name: "होम", nameEn: "Home", href: "/" },
-  { name: "पूजा सेवाएं", nameEn: "Pooja Services", href: "/#pooja" },
-  { name: "मंत्र जाप", nameEn: "Mantra Jaap", href: "/#mantra-jaap" },
-  { name: "उत्पाद", nameEn: "Products", href: "/#products" },
-  { name: "राशिफल", nameEn: "Horoscope", href: "/#zodiac" },
-  { name: "हमारे बारे में", nameEn: "About Us", href: "/#about" },
+  { name: "पूजा सेवाएं", nameEn: "Pooja Services", href: "/pooja-services" },
+  { name: "मंत्र जाप", nameEn: "Mantra Jaap", href: "/ved-mantra" },
+  { name: "उत्पाद", nameEn: "Products", href: "/shop" },
+  { name: "राशिफल", nameEn: "Horoscope", href: "/horoscope" },
+  { name: "हमारे बारे में", nameEn: "About Us", href: "/about-us" },
 ];
 
 const serviceLinks = [
   { name: "कुंडली विश्लेषण", nameEn: "Kundli Analysis", href: "/free-kundli" },
   { name: "न्यूमेरोलॉजी", nameEn: "Numerology", href: "/numerology" },
   { name: "Lo Shu Grid Calculator", nameEn: "Lo Shu Grid Calculator", href: "/loshu-grid" },
-  { name: "सेवाएं", nameEn: "Services", href: "/#services" },
-  { name: "वास्तु शास्त्र", nameEn: "Vastu Shastra", href: "/#services" },
+  { name: "सेवाएं", nameEn: "Services", href: "/pricing" },
+  { name: "वास्तु शास्त्र", nameEn: "Vastu Shastra", href: "/pricing/1fb18471-5420-462f-90c2-2928ad21d231" },
 ];
 
 const legalLinks = [
@@ -33,17 +33,25 @@ const legalLinks = [
   { name: "संपर्क करें", nameEn: "Contact Us", href: "/contact" },
 ];
 
+// X's own logo (lucide's Twitter icon is the old bird)
+const XLogo = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+  </svg>
+);
+
 const socialLinks = [
-  { name: "YouTube", icon: Youtube, href: "https://youtube.com/@astromate", color: "hover:text-rating" },
-  { name: "Facebook", icon: Facebook, href: "https://facebook.com/astromate", color: "hover:text-rating" },
-  { name: "X (Twitter)", icon: Twitter, href: "https://x.com/astromate", color: "hover:text-rating" },
+  { name: "YouTube", icon: Youtube, href: "https://www.youtube.com/@astromatein" },
+  { name: "Instagram", icon: Instagram, href: "https://www.instagram.com/astromatein/" },
+  { name: "Facebook", icon: Facebook, href: "https://www.facebook.com/people/Astromate/61597059502879/" },
+  { name: "X", icon: XLogo, href: "https://x.com/astromatein" },
 ];
 
 const Footer = () => {
   const t = useT();
   return (
     <footer id="contact" className="bg-navy text-white">
-      <div className="container mx-auto px-4 py-16">
+      <div className="container mx-auto px-4 pb-6 pt-16">
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand */}
           <div className="space-y-4">
@@ -66,7 +74,7 @@ const Footer = () => {
                   href={social.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`text-white/70 ${social.color} transition-colors`}
+                  className="text-white/70 hover:text-rating transition-colors"
                   aria-label={social.name}
                 >
                   <social.icon className="h-6 w-6" />
@@ -136,23 +144,21 @@ const Footer = () => {
           </div>
         </div>
 
-        {/* Bottom Bar */}
-        <div className="border-t border-white/10 mt-12 pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
-          <p className="text-white/60 text-sm text-center md:text-left">
-            © {new Date().getFullYear()} Astromate (Powered by NAAMRE SERVICES (OPC) PRIVATE LIMITED). All Rights Reserved
-          </p>
-          <div className="flex flex-wrap justify-center gap-4 md:gap-6">
-            {legalLinks.map((link) => (
-              <Link 
-                key={link.name} 
-                to={link.href} 
-                className="text-white/60 hover:text-rating text-sm transition-colors"
-              >
-                {t(link.nameEn, link.name)}
-              </Link>
-            ))}
-          </div>
-        </div>
+        {/* Policy links */}
+        <nav aria-label={t("Policies", "नीतियां")} className="mt-12 flex flex-wrap justify-center gap-x-8 gap-y-3 border-t border-white/10 pt-6">
+          {legalLinks.map((link) => (
+            <Link key={link.name} to={link.href} className="text-sm text-white/60 transition-colors hover:text-rating">
+              {t(link.nameEn, link.name)}
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      {/* Copyright */}
+      <div className="border-t border-white/10 bg-black/30">
+        <p className="container mx-auto px-4 py-5 text-center text-sm text-white/60">
+          © {new Date().getFullYear()} Astromate. {t("Powered by", "संचालक:")} NAAMRE SERVICES (OPC) PRIVATE LIMITED. {t("All rights reserved.", "सर्वाधिकार सुरक्षित।")}
+        </p>
       </div>
     </footer>
   );

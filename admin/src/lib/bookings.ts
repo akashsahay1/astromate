@@ -1,5 +1,7 @@
 import type { ObjectId } from 'mongodb';
 import DatabaseService from './database';
+import { GST_PAID_AT_RECHARGE } from './gst';
+import { creditBooking } from './earnings';
 
 // Puja / mantra-jaap / consultation bookings made by customers in the app. Shared by the
 // admin API (/api/admin/bookings) and the customer API (/api/bookings).
@@ -25,8 +27,14 @@ export type Booking = {
   location?: string;
   notes?: string;
   amount: number;
+  /** 'wallet' = GST paid at recharge (from 2026-12-26). Older bookings: gst_rate/gst_amount = GST contained in amount. */
+  gst_mode?: 'wallet';
+  gst_rate?: number;
+  gst_amount?: number;
   /** Platform's cut in ₹, snapshotted from the service at booking time (pandit earns amount - platform_fee). */
   platform_fee?: number;
+  /** Set once when the completed booking was credited to the expert's wallet (earnings.ts). */
+  earning?: { gross: number; fee: number; net: number; at: Date };
   payment_status: PaymentStatus;
   paid_at?: Date;
   refunded_at?: Date;
@@ -80,6 +88,7 @@ export async function createBooking(input: NewBooking, paid = false): Promise<Bo
   const now = new Date();
   const doc: Booking = {
     ...input,
+    ...GST_PAID_AT_RECHARGE, // paid from the wallet, whose GST was paid at recharge
     booking_id: await nextBookingId(),
     payment_status: paid ? 'paid' : 'pending',
     ...(paid && { paid_at: now }),
@@ -114,7 +123,7 @@ const creditWallet = async (userId: string, amount: number) =>
 async function recordTxn(b: Booking, type: 'debit' | 'refund') {
   const now = new Date();
   await (await DatabaseService.getCollection('transactions')).insertOne({
-    transaction_id: txnId(), user_id: b.customer_id, user_type: 'customer', transaction_type: type, amount: b.amount,
+    transaction_id: txnId(), user_id: b.customer_id, user_type: 'customer', transaction_type: type, amount: b.amount, ...(b.gst_mode ? { gst_mode: b.gst_mode } : { gst_rate: b.gst_rate, gst_amount: b.gst_amount }),
     description: `${type === 'debit' ? 'Payment' : 'Refund'} for ${b.booking_type} booking ${b.booking_id} (${b.service_name})`,
     booking_id: b.booking_id, reference_id: b.booking_id, purpose: 'booking', service_type: b.booking_type,
     payment_method: 'wallet', status: 'completed', created_at: now, updated_at: now,
@@ -232,7 +241,10 @@ export async function expertUpdateBooking(bookingId: string, pandit: { user_id: 
       return { ok: false, status: 400, message: 'action must be accept, start, complete or decline' };
   }
   const b = await col.findOneAndUpdate(filter, update, { returnDocument: 'after' });
-  if (b) return { ok: true, booking: b };
+  if (b) {
+    if (action === 'complete') await creditBooking(b);
+    return { ok: true, booking: b };
+  }
   const cur = await col.findOne(mine, { projection: { status: 1, scheduled_at: 1, started_at: 1 } });
   if (!cur) return { ok: false, status: 404, message: 'Booking not found' };
   if (action === 'start' && cur.started_at) return { ok: false, status: 409, message: 'Already started' };

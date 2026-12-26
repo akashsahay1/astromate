@@ -7,6 +7,9 @@ import { emailService } from '@/lib/email-service';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import { generateUserId } from '@/lib/custom-id';
 import { PasswordSecurity } from '@/lib/security';
+import { denyAccountAccess } from '@/lib/staff-access';
+import { cleanAccess } from '@/lib/manager-access';
+import { payoutFields } from '@/lib/earnings';
 
 interface CreateUserRequest {
   full_name: string;
@@ -38,6 +41,8 @@ interface CreateUserRequest {
   skills?: string[];
   pan_card_id?: string;
   business_name?: string;
+  department?: string; // managers
+  manager_access?: string[]; // managers: lib/manager-access.ts module ids
   gst_number?: string;
   bank_details?: {
     account_holder_name: string;
@@ -109,12 +114,13 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
       );
     }
 
-    // Prevent managers from creating administrator accounts
-    if (request.user?.user_type === 'manager' && user_type === 'administrator') {
-      return NextResponse.json(
-        { error: 'Managers cannot create Administrator accounts' },
-        { status: 403 }
-      );
+    const denied = await denyAccountAccess(request, [user_type]);
+    if (denied) return denied;
+
+    const manager_access = cleanAccess(body.manager_access);
+    if (user_type === 'manager') {
+      if (password!.length < 8) return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 });
+      if (!manager_access.length) return NextResponse.json({ error: 'Choose at least one page this manager can open' }, { status: 400 });
     }
 
     // Additional validation for astrologers and pandits (pandit rates are optional)
@@ -230,6 +236,7 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
       skills: body.skills || [],
       pan_card_id: body.pan_card_id || '',
       ...(user_type === 'merch' && { business_name: body.business_name!.trim(), gst_number: (body.gst_number || '').trim().toUpperCase() }),
+      ...(user_type === 'manager' && { manager_access, department: String(body.department ?? '').trim(), created_by_name: String(request.user?.full_name || 'Administrator') }),
       bank_details: body.bank_details || {
         account_holder_name: '',
         account_number: '',
@@ -261,6 +268,9 @@ export const POST = withSecurity(async (request: AuthenticatedNextRequest) => {
       // only one featured expert at a time
       await usersCollection.updateMany({ is_featured: true }, { $set: { is_featured: false, updated_at: new Date() } });
     }
+    const payout = payoutFields(body as unknown as Record<string, unknown>, user_type);
+    if ('error' in payout) return NextResponse.json({ error: payout.error }, { status: 400 });
+    Object.assign(userData, payout.set);
     const result = await usersCollection.insertOne(userData);
 
     if (result.insertedId) {

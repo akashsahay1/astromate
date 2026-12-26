@@ -1,18 +1,20 @@
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import ScrollToTop from "@/components/ScrollToTop";
 import { AuthProvider } from "@/components/AuthProvider";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
-import { ForgotPassword, ResetPassword } from "./pages/PasswordReset";
 import Account from "./pages/account/Account";
 import AstrologerHome from "./pages/astrologer/AstrologerHome";
 import Cart from "./pages/shop/Cart";
 import Checkout from "./pages/shop/Checkout";
+import AboutUs from "./pages/AboutUs";
 import { RefundPolicy, ShippingPolicy, CookiePolicy, ContactPage } from "./pages/Policies";
 import { LangProvider } from "@/components/LangProvider";
 import Numerology from "./pages/Numerology";
 import LoShuGrid from "./pages/LoShuGrid";
+import ChaldeanNumerology from "./pages/ChaldeanNumerology";
 import FreeKundli from "./pages/FreeKundli";
 import TermsOfService from "./pages/TermsOfService";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
@@ -46,12 +48,14 @@ const App = () => (
     <AuthProvider>
       <TooltipProvider>
         <BrowserRouter>
+          <ScrollToTop />
           <BookingFlowProvider>
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/auth" element={<Auth />} />
-            <Route path="/forgot-password" element={<ForgotPassword />} />
-            <Route path="/reset-password" element={<ResetPassword />} />
+            {/* passwords are gone (Phone / Email code login); old reset links land on login */}
+            <Route path="/forgot-password" element={<Navigate to="/auth" replace />} />
+            <Route path="/reset-password" element={<Navigate to="/auth" replace />} />
             <Route path="/complete-profile" element={<Navigate to="/astrologer" replace />} />
             <Route path="/account/*" element={<Account />} />
             <Route path="/astrologer" element={<AstrologerHome />} />
@@ -59,6 +63,7 @@ const App = () => (
             <Route path="/checkout" element={<Checkout />} />
             <Route path="/numerology" element={<Numerology />} />
             <Route path="/loshu-grid" element={<LoShuGrid />} />
+            <Route path="/chaldean-numerology" element={<ChaldeanNumerology />} />
             <Route path="/free-kundli" element={<FreeKundli />} />
             <Route path="/horoscope" element={<Horoscope />} />
             <Route path="/nakshatra" element={<Nakshatra />} />
@@ -76,6 +81,7 @@ const App = () => (
 
 
             <Route path="/pricing/:slug" element={<ServiceDetail />} />
+            <Route path="/shop/category/:slug" element={<ShopPage />} />
             <Route path="/shop/:id" element={<ProductDetail />} />
             <Route path="/pooja/:id" element={<PoojaDetail />} />
             <Route path="/mantra-jaap/:id" element={<MantraJaapDetail />} />
@@ -87,6 +93,7 @@ const App = () => (
             <Route path="/shipping-policy" element={<ShippingPolicy />} />
             <Route path="/cookie-policy" element={<CookiePolicy />} />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/about-us" element={<AboutUs />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

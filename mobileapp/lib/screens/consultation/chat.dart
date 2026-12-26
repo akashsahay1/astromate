@@ -1001,12 +1001,7 @@ class ChatPhoto extends StatelessWidget {
               child: netImage(
                 imageUrl,
                 fit: BoxFit.contain,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return const Center(
-                    child: CircularProgressIndicator(color: Colors.white),
-                  );
-                },
+                loading: const Center(child: CircularProgressIndicator(color: Colors.white)),
                 errorBuilder: (context, error, stackTrace) {
                   return const Center(
                     child: Column(

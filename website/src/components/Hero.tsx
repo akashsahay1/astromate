@@ -26,9 +26,9 @@ const Hero = () => {
   const [active, setActive] = useState(0);
   const live = useLiveStats();
   const stats = [
-    { value: "09", label: "भाषाओं+", labelEn: "Languages+" },
+    { value: "09+", label: "भाषाओं+", labelEn: "Languages+" },
     { value: "100%", label: "Private consultation", labelEn: "Private consultation" },
-    ...(live.total ? [{ value: String(live.total), label: "प्रमाणित ज्योतिषी", labelEn: "Verified astrologers" }] : []),
+    ...(live.total ? [{ value: `${String(live.total).padStart(2, "0")}+`, label: "प्रमाणित ज्योतिषी", labelEn: "Verified astrologers" }] : []),
     ...(live.rating ? [{ value: `${live.rating.toFixed(1)}★`, label: "रेटिंग", labelEn: "Rating" }] : []),
   ];
 

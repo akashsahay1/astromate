@@ -154,7 +154,7 @@ class _CartScreenState extends State<CartScreen> {
             borderRadius: BorderRadius.circular(14),
             gradient: const RadialGradient(center: Alignment(0, -0.2), radius: 0.8, colors: [B.yellow100, B.yellow50]),
           ),
-          child: cartItemImage(item, fit: BoxFit.contain, iconSize: 26),
+          child: cartItemImage(item, iconSize: 26),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -216,12 +216,18 @@ class _CartScreenState extends State<CartScreen> {
   Widget _buildSummaryTicket() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         decoration: B.card(B.rCard),
-        child: Column(children: cartSummaryRows(_cartService.getCartSummary(), firstLine: false)),
+        child: Column(children: [
+          ...cartSummaryRows(_cartService.getCartSummary(), firstLine: false),
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('Paying from your wallet? No GST is added: it was paid when you recharged.', style: TextStyle(fontSize: 11.5, color: B.mute)),
+          ),
+        ]),
       );
 }
 
 /// A cart line's product photo, or the bag placeholder when it has none or fails (cart and checkout).
-Widget cartItemImage(CartItem item, {BoxFit fit = BoxFit.cover, double iconSize = 20}) {
+Widget cartItemImage(CartItem item, {BoxFit fit = BoxFit.contain, double iconSize = 20}) {
   final placeholder = Center(child: Icon(Icons.shopping_bag_outlined, size: iconSize, color: B.warnInk));
   final url = item.productImage;
   if (url == null || url.isEmpty) return placeholder;
@@ -245,7 +251,9 @@ List<Widget> cartSummaryRows(Map<String, dynamic> summary, {bool firstLine = tru
   return [
     row('Items', summary['formatted_subtotal'], line: firstLine),
     row('Delivery', summary['formatted_shipping']),
-    row('GST (${(summary['gst_rate'] as double).toStringAsFixed(0)}%)', summary['formatted_tax']),
+    summary['wallet'] == true
+        ? row('GST', 'Paid at wallet recharge')
+        : row('GST (${(summary['gst_rate'] as double).toStringAsFixed(0)}%)', summary['formatted_tax']),
     row('Total', summary['formatted_total'], isTotal: true),
   ];
 }

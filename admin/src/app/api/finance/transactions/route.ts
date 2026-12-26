@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Only administrators can view all transactions
-    if (authenticatedUser.user_type !== 'administrator') {
+    if (!['administrator', 'manager'].includes(String(authenticatedUser.user_type))) { // managers: middleware checks their access
       return NextResponse.json({
         success: false,
         error: 'ACCESS_DENIED',

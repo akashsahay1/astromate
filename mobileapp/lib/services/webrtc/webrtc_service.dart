@@ -49,6 +49,7 @@ class WebRTCService extends ChangeNotifier {
   String? _remoteUserName;
   bool _isInitiator = false;
   bool _isMuted = false;
+  bool _isOnHold = false;
   bool _isCameraOn = true;
   bool _isSpeakerOn = false;
 
@@ -82,6 +83,7 @@ class WebRTCService extends ChangeNotifier {
   bool get isMuted => _isMuted;
   bool get isCameraOn => _isCameraOn;
   bool get isSpeakerOn => _isSpeakerOn;
+  bool get isOnHold => _isOnHold;
   RTCVideoRenderer get localRenderer => _localRenderer;
   RTCVideoRenderer get remoteRenderer => _remoteRenderer;
 
@@ -298,12 +300,25 @@ class WebRTCService extends ChangeNotifier {
 
       final audioTrack = _localStream!.getAudioTracks().first;
       _isMuted = !_isMuted;
-      audioTrack.enabled = !_isMuted;
+      audioTrack.enabled = !_isMuted && !_isOnHold;
       
       notifyListeners();
     } catch (e) {
       debugPrint('Failed to toggle mute: $e');
     }
+  }
+
+  /// Hold: neither side hears the other until it is taken off hold (the call and its timer keep running).
+  // ponytail: local only, the other side isn't told it is on hold; add a socket event if they need to see it
+  void toggleHold() {
+    _isOnHold = !_isOnHold;
+    for (final t in _localStream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+      t.enabled = !_isMuted && !_isOnHold;
+    }
+    for (final t in _remoteRenderer.srcObject?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+      t.enabled = !_isOnHold;
+    }
+    notifyListeners();
   }
 
   /// Toggle camera on/off (video calls only)
@@ -352,10 +367,10 @@ class WebRTCService extends ChangeNotifier {
     }
   }
 
-  /// The route can be reset while the call connects (seen on iPhone): apply the speaker again
+  /// The route can be reset while the call connects (seen on iPhone): apply the chosen route again
   void _ensureSpeakerOnConnection() {
     Future.delayed(const Duration(milliseconds: 500), () async {
-      if (_isSpeakerOn && _callState == CallState.connected) await _setAudioRoute(true);
+      if (_callState == CallState.connected) await _setAudioRoute(_isSpeakerOn);
     });
   }
 
@@ -460,8 +475,8 @@ class WebRTCService extends ChangeNotifier {
         await _peerConnection?.addTrack(track, _localStream!);
       }
 
-      // Speaker on by default for every call (the app's existing behaviour)
-      _isSpeakerOn = true;
+      // Voice calls start on the earpiece like a phone call; video calls on the speaker
+      _isSpeakerOn = _callType == CallType.video;
       await _setAudioRoute(_isSpeakerOn);
       notifyListeners();
     } catch (e) {
@@ -660,6 +675,7 @@ class WebRTCService extends ChangeNotifier {
       _remoteUserName = null;
       _isInitiator = false;
       _isMuted = false;
+      _isOnHold = false;
       _isCameraOn = true;
       // _isSpeakerOn is not reset: the audio route stays where it is, and the flag must match it
 

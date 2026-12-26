@@ -1,3 +1,4 @@
+import SectionHeading from "@/components/SectionHeading";
 import {
   Accordion,
   AccordionContent,
@@ -26,12 +27,11 @@ const faqItems = [
 const WhatIsAstrology = () => {
   return (
     <section className="py-10 bg-background">
-      <div className="container mx-auto px-4 lg:px-8">
+      {/* What is Astrology and the FAQ side by side, half each, on wide screens; stacked on phones */}
+      <div className="container mx-auto px-4 grid lg:grid-cols-2 gap-10 lg:gap-12 items-start">
         {/* Main Content */}
-        <div className="max-w-4xl mx-auto mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-[hsl(var(--hero-deep-red))] mb-6 text-center">
-            What is Astrology By Astromate?
-          </h2>
+        <div className="min-w-0">
+          <SectionHeading text="What is Astrology|By Astromate?" className="mb-6" />
 
           <div className="prose prose-lg max-w-none text-foreground/80 space-y-5 text-[0.95rem] leading-relaxed">
             <p>
@@ -86,11 +86,9 @@ const WhatIsAstrology = () => {
         </div>
 
         {/* FAQ Accordion */}
-        <div className="max-w-5xl mx-auto">
-          <h3 className="text-2xl sm:text-3xl font-bold text-[hsl(var(--hero-deep-red))] mb-8 text-center">
-            Frequently Asked Questions
-          </h3>
-          <div className="grid md:grid-cols-2 gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <SectionHeading as="h3" text="Frequently Asked|Questions" />
+          <div className="grid gap-3">
             {faqItems.map((item, i) => (
               <Accordion key={i} type="single" collapsible>
                 <AccordionItem value={`faq-${i}`} className="border border-[hsl(var(--hero-saffron)/0.4)] rounded-lg px-4 bg-background">

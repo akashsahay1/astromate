@@ -1,9 +1,9 @@
+import { GstNote } from "@/lib/gst";
 import { SUPPORT_PHONE, SUPPORT_TEL } from "@/components/LegalPage";
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Phone, MessageCircle, Check, Shield, Award, Star } from "lucide-react";
+import { ArrowLeft, Phone, MessageCircle, Shield, Award, Star } from "lucide-react";
 import { fetchSite, type PoojaService } from "@/hooks/useSupabaseData";
-import { poojaImages } from "@/data/poojaImages";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
@@ -62,7 +62,7 @@ const PoojaDetail = () => {
     });
   };
 
-  const imgSrc = poojaImages[pooja.slug] || pooja.image_url;
+  const imgSrc = pooja.image_url;
 
   return (
     <div className="min-h-screen bg-[#FDF6E3]">
@@ -86,14 +86,9 @@ const PoojaDetail = () => {
                 <span className="text-7xl opacity-30">🪔</span>
               </div>
             )}
-            <div className="absolute top-3.5 left-3.5 z-10">
-              <span className="bg-white/15 backdrop-blur-sm border border-white/30 rounded-lg px-3 py-1 text-white text-sm font-bold">
-                Astro<span className="text-[#F5D78E]">mate</span>
-              </span>
-            </div>
-            <div className="relative z-10 p-6 lg:p-7 bg-gradient-to-t from-black/85 via-black/30 to-transparent w-full">
+            <div className="relative z-10 px-6 pb-6 pt-14 lg:px-7 lg:pb-7 bg-gradient-to-t from-black/90 via-black/70 to-transparent w-full">
               <span className="text-3xl block mb-2">🪔</span>
-              <h1 className="font-serif text-2xl lg:text-3xl text-[#FFD700] leading-tight drop-shadow-lg">{pick(pooja, "name")}</h1>
+              <h1 className="text-2xl font-bold lg:text-3xl text-[#FFD700] leading-tight drop-shadow-lg">{pick(pooja, "name")}</h1>
               <p className="text-white/90 text-sm mt-1.5">{pick(pooja, "category")}</p>
             </div>
           </div>
@@ -102,7 +97,7 @@ const PoojaDetail = () => {
           <div className="mt-5 space-y-4">
             <div className="bg-white rounded-[14px] p-5 border border-[hsl(40,50%,90%)] shadow-sm">
               <h3 className="text-[1.05rem] font-bold text-[#1A1A1A] mb-3">{t("About This Pooja", "इस पूजा के बारे में")}</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">{pick(pooja, "description")}</p>
+              <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">{pick(pooja, "description")}</p>
             </div>
 
             <div className="bg-white rounded-[14px] p-5 border border-[hsl(40,50%,90%)] shadow-sm">
@@ -118,25 +113,6 @@ const PoojaDetail = () => {
                     <p className="font-bold text-sm text-[#2C1010]">{pick(pooja, "duration")}</p>
                   </div>
                 )}
-                <div className="bg-[#FFF8E7] rounded-[10px] p-3.5">
-                  <p className="text-[0.75rem] text-muted-foreground">{t("Rating", "रेटिंग")}</p>
-                  <p className="font-bold text-sm text-[#2C1010]">⭐ {pooja.rating}</p>
-                </div>
-                <div className="bg-[#FFF8E7] rounded-[10px] p-3.5">
-                  <p className="text-[0.75rem] text-muted-foreground">{t("Bookings", "बुकिंग")}</p>
-                  <p className="font-bold text-sm text-[#2C1010]">{pooja.bookings_count}+ {t("bookings", "बुकिंग")}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-[14px] p-5 border border-[hsl(40,50%,90%)] shadow-sm">
-              <h3 className="text-[1.05rem] font-bold text-[#1A1A1A] mb-3">{t("What You Will Receive", "आपको क्या मिलेगा")}</h3>
-              <div className="space-y-2">
-                {[t("Pooja performed by Panditji in your name and gotra", "आपके नाम और गोत्र के साथ पंडितजी द्वारा पूजा"), t("Pooja video on WhatsApp", "WhatsApp पर पूजा वीडियो"), t("Divine Aashirwad (blessings) Box delivered to your home", "दिव्य आशीर्वाद बॉक्स आपके घर"), t("Energised Yantra and Prasad", "ऊर्जावान यंत्र और प्रसाद")].map((item, i) => (
-                  <div key={i} className="flex items-start gap-2.5 text-sm text-muted-foreground">
-                    <Check className="h-4 w-4 text-green-600 flex-shrink-0 mt-0.5" /> {item}
-                  </div>
-                ))}
               </div>
             </div>
           </div>
@@ -147,17 +123,6 @@ const PoojaDetail = () => {
           <div className="bg-white rounded-[14px] p-5 border border-[hsl(40,50%,85%)] shadow-md sticky top-5">
             <h3 className="text-lg font-bold text-[#2C1010] mb-3.5">{t("Book Pooja", "पूजा बुक करें")}</h3>
 
-            <div className="bg-[#FFF8E7] rounded-[10px] p-3.5 mb-4">
-              <h4 className="text-[0.82rem] font-bold text-[#2C1010] mb-2">{t("Included in all packages:", "सभी पैकेज में शामिल:")}</h4>
-              <div className="space-y-1.5">
-                {[t("Panditji performs the pooja in your name and gotra", "आपके नाम और गोत्र से पंडितजी पूजा करेंगे"), t("Pooja video sent on WhatsApp", "WhatsApp पर पूजा वीडियो मिलेगा"), t("Divine Aashirwad Box delivered to your home", "दिव्य आशीर्वाद बॉक्स आपके घर")].map((item, i) => (
-                  <div key={i} className="flex items-center gap-2 text-[0.8rem] text-muted-foreground">
-                    <Check className="h-3 w-3 text-green-600 flex-shrink-0" /> {item}
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <div className="border-2 border-[#1A1A1A] bg-[#FFF5F5] rounded-xl p-4 mb-4">
               <span className="inline-block bg-orange-50 text-[#FF6B1A] text-[0.72rem] font-bold px-2 py-0.5 rounded-[10px] border border-orange-200 mb-1.5">
                 Standard Package
@@ -165,6 +130,7 @@ const PoojaDetail = () => {
               <span className="float-right font-bold text-lg text-[#2C1010]">₹{Number(pooja.price).toLocaleString()}</span>
               <span className="font-bold text-sm text-[#1A1A1A] block clear-both">{pick(pooja, "name")}</span>
               <span className="text-[0.78rem] text-muted-foreground mt-0.5 block">{pick(pooja, "category")}</span>
+              <GstNote wallet />
             </div>
 
             <button

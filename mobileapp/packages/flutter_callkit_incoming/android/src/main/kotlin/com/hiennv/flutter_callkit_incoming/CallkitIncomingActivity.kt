@@ -26,7 +26,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
-import android.view.animation.AnimationUtils
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -37,6 +36,9 @@ import android.view.ViewGroup.MarginLayoutParams
 import android.os.PowerManager
 import android.text.TextUtils
 import android.util.Log
+import android.annotation.SuppressLint
+import android.view.MotionEvent
+import android.widget.FrameLayout
 
 class CallkitIncomingActivity : Activity() {
 
@@ -176,6 +178,11 @@ class CallkitIncomingActivity : Activity() {
             window.statusBarColor = Color.TRANSPARENT
             window.navigationBarColor = Color.TRANSPARENT
         }
+        // Astromate: white ring screen, so dark status / navigation bar icons
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
     }
 
     private fun setWindowFlag(bits: Int, on: Boolean) {
@@ -204,26 +211,17 @@ class CallkitIncomingActivity : Activity() {
             }
         }
 
-        val textColor = data?.getString(CallkitConstants.EXTRA_CALLKIT_TEXT_COLOR, "#ffffff")
         val isShowCallID = data?.getBoolean(CallkitConstants.EXTRA_CALLKIT_IS_SHOW_CALL_ID, false)
         tvNameCaller.text = data?.getString(CallkitConstants.EXTRA_CALLKIT_NAME_CALLER, "")
-        // Astromate: match the in-app ring screen (top label, initials, "Incoming voice call…")
+        // Astromate (Arvind ji's design): logo, name, "Calling…", and the booking's puja on a line below
         val isVideoCall = (data?.getInt(CallkitConstants.EXTRA_CALLKIT_TYPE, 0) ?: 0) > 0
-        val name = data?.getString(CallkitConstants.EXTRA_CALLKIT_NAME_CALLER, "") ?: ""
-        findViewById<TextView>(R.id.tvTopLabel).text = if (isVideoCall) "Astromate · Video call" else "Astromate · Voice call"
-        findViewById<TextView>(R.id.tvInitials).text =
-            name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "?" }
-        tvNumber.text = if (isVideoCall) "Incoming video call…" else "Incoming voice call…"
-        tvNumber.visibility = View.VISIBLE
-
-        try {
-            tvNameCaller.setTextColor(Color.parseColor(textColor))
-            tvNumber.setTextColor(Color.parseColor("#B3FFFFFF"))
-        } catch (error: Exception) {
+        tvNumber.text = if (isVideoCall) "Video call…" else "Calling…"
+        val banner = data?.getString(CallkitConstants.EXTRA_CALLKIT_HANDLE, "") ?: ""
+        findViewById<TextView>(R.id.tvTopLabel).apply {
+            text = banner
+            visibility = if (banner.endsWith("free call")) View.VISIBLE else View.GONE
         }
-
-        val isShowLogo = data?.getBoolean(CallkitConstants.EXTRA_CALLKIT_IS_SHOW_LOGO, false)
-        ivLogo.visibility = if (isShowLogo == true) View.VISIBLE else View.INVISIBLE
+        ivLogo.visibility = View.VISIBLE
         var logoUrl = data?.getString(CallkitConstants.EXTRA_CALLKIT_LOGO_URL, "")
         if (!logoUrl.isNullOrEmpty()) {
             if (!logoUrl.startsWith("http://", true) && !logoUrl.startsWith("https://", true)) {
@@ -254,19 +252,12 @@ class CallkitIncomingActivity : Activity() {
 
         finishTimeout(data, duration)
 
-        val textAccept = data?.getString(CallkitConstants.EXTRA_CALLKIT_TEXT_ACCEPT, "")
-        tvAccept.text =
-            if (TextUtils.isEmpty(textAccept)) getString(R.string.text_accept) else textAccept
+        tvAccept.text = "Slide to Answer"
         val textDecline = data?.getString(CallkitConstants.EXTRA_CALLKIT_TEXT_DECLINE, "")
         tvDecline.text =
             if (TextUtils.isEmpty(textDecline)) getString(R.string.text_decline) else textDecline
 
-        val acceptCallColor =
-            data?.getString(CallkitConstants.EXTRA_CALLKIT_ACCEPT_COLOR, "#4CAF50")
-        try {
-            ivAcceptCall.setBackground(AppUtils.createCircleDrawable(Color.parseColor(acceptCallColor)))
-        } catch (error: Exception) {
-        }
+        ivAcceptCall.setBackground(AppUtils.createCircleDrawable(Color.parseColor("#1A73E8"))) // the design's blue knob
 
         val declineCallColor =
             data?.getString(CallkitConstants.EXTRA_CALLKIT_DECLINE_COLOR, "#DB0007")
@@ -275,16 +266,10 @@ class CallkitIncomingActivity : Activity() {
         } catch (error: Exception) {
         }
 
-        try {
-            tvAccept.setTextColor(Color.parseColor(textColor))
-            tvDecline.setTextColor(Color.parseColor(textColor))
-        } catch (error: Exception) {
-        }
-
         val backgroundColor =
             data?.getString(CallkitConstants.EXTRA_CALLKIT_BACKGROUND_COLOR, "#0955fa")
         try {
-            ivBackground.setBackgroundResource(R.drawable.bg_call_astromate) // Astromate brand glow
+            ivBackground.setBackgroundColor(Color.WHITE) // Astromate: white ring screen
         } catch (error: Exception) {
         }
         var backgroundUrl = data?.getString(CallkitConstants.EXTRA_CALLKIT_BACKGROUND_URL, "")
@@ -320,9 +305,6 @@ class CallkitIncomingActivity : Activity() {
     private fun initView() {
         ivBackground = findViewById(R.id.ivBackground)
         llBackgroundAnimation = findViewById(R.id.llBackgroundAnimation)
-        llBackgroundAnimation.layoutParams.height =
-            Utils.getScreenWidth() + Utils.getStatusBarHeight(this@CallkitIncomingActivity)
-        llBackgroundAnimation.startRippleAnimation()
 
         tvNameCaller = findViewById(R.id.tvNameCaller)
         tvNumber = findViewById(R.id.tvNumber)
@@ -339,8 +321,9 @@ class CallkitIncomingActivity : Activity() {
         tvAccept = findViewById(R.id.tvAccept)
         ivDeclineCall = findViewById(R.id.ivDeclineCall)
         tvDecline = findViewById(R.id.tvDecline)
-        animateAcceptCall()
+        setUpSlideToAnswer()
 
+        // A tap alone does not answer (touches go to the slide); screen readers still "click" it to answer
         ivAcceptCall.setOnClickListener {
             onAcceptClick()
         }
@@ -349,10 +332,35 @@ class CallkitIncomingActivity : Activity() {
         }
     }
 
-    private fun animateAcceptCall() {
-        val shakeAnimation =
-            AnimationUtils.loadAnimation(this@CallkitIncomingActivity, R.anim.shake_anim)
-        ivAcceptCall.animation = shakeAnimation
+    /** Astromate: drag the blue knob to the right end of the track to answer; let go early and it slides back. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setUpSlideToAnswer() {
+        val track = findViewById<FrameLayout>(R.id.flSlide)
+        var startX = 0f
+        var answered = false
+        ivAcceptCall.setOnTouchListener { v, e ->
+            val max = (track.width - v.width - 2 * (v.left)).toFloat().coerceAtLeast(1f)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { startX = e.rawX - v.translationX; true }
+                MotionEvent.ACTION_MOVE -> {
+                    v.translationX = (e.rawX - startX).coerceIn(0f, max)
+                    tvAccept.alpha = 1f - (v.translationX / (max * 0.7f)).coerceIn(0f, 1f)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!answered && v.translationX > max * 0.75f) {
+                        answered = true
+                        v.animate().translationX(max).setDuration(120).start()
+                        onAcceptClick()
+                    } else {
+                        v.animate().translationX(0f).setDuration(200).start()
+                        tvAccept.animate().alpha(1f).setDuration(200).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
 

@@ -6,7 +6,7 @@ import '../../common/utils/validation_patterns.dart';
 import '../../config/config.dart';
 import '../../services/auth/auth_service.dart';
 import '../auth/auth_kit.dart';
-import '../auth/phone_code.dart' show changeMobileNumber;
+import '../auth/phone_code.dart' show changeContact;
 import '../../services/service_locator.dart';
 
 class EditPersonalInfoScreen extends StatefulWidget {
@@ -174,7 +174,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
   static const _gap = SizedBox(height: 16);
 
   Future<void> _changePhone() async {
-    if (await changeMobileNumber(context) && mounted) {
+    if (await changeContact(context, 'phone') && mounted) {
       final u = getIt<AuthService>().currentUser;
       setState(() {
         _phoneController.text = _local(u?.phone);

@@ -43,9 +43,6 @@ const NakshatraCard = ({ nakshatra }: { nakshatra: typeof nakshatras[0] }) => {
     >
       {/* Image Header with Gradient */}
       <div className="relative h-[120px] bg-gradient-to-br from-red-500 to-red-600 flex items-center justify-center overflow-hidden">
-        <span className="absolute top-2 left-2 bg-black/60 text-white text-[9px] px-2 py-0.5 rounded font-semibold z-10">
-          Astromate
-        </span>
         <svg className="absolute inset-0 w-full h-full opacity-20" viewBox="0 0 400 200">
           <circle cx="200" cy="100" r="80" fill="none" stroke="white" strokeWidth="1" opacity="0.3" />
           <circle cx="200" cy="100" r="60" fill="none" stroke="white" strokeWidth="0.5" opacity="0.2" />

@@ -1,12 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
   Hero, SectionHeader, MiniStats, Card, DataTable, Button, Person, StatusTag, Tag, Empty, Spinner, inr, fmtDate, type Column,
 } from '@/components/ds';
 import { api, qs } from '@/lib/admin-api';
+import { useMe } from '@/components/admin/use-me';
+import { NAV_GROUPS } from '@/components/admin/nav';
+import { MANAGER_MODULES, managerCanOpenPage } from '@/lib/manager-access';
 
 type Stats = {
   totalCustomers: number; totalAstrologers: number; totalPandits: number; totalSessions: number; totalRevenue: number; todaySessions: number; todayRevenue: number;
@@ -24,11 +28,43 @@ const n = (v?: number) => (v ?? 0).toLocaleString('en-IN');
 const SESSION_ICON: Record<string, string> = { call: '📞', audio_call: '📞', chat: '💬', video: '🎥', video_call: '🎥' };
 
 export default function DashboardPage() {
+  const me = useMe();
+  if (!me.userType) return <AdminLayout pageTitle="Dashboard"><Spinner /></AdminLayout>;
+  return me.access ? <ManagerHome name={me.fullName} department={me.department} access={me.access} /> : <AdminHome />;
+}
+
+/** A manager's first screen: just the pages assigned to them (no company totals). */
+function ManagerHome({ name, department, access }: { name?: string; department?: string; access: string[] }) {
+  const hrefs = NAV_GROUPS.flatMap(g => g.items.flatMap(i => (i.children ? i.children.map(c => c.href) : [i.href!]))).filter(h => h !== '/dashboard');
+  const cards = MANAGER_MODULES.filter(m => access.includes(m.id)).map(m => ({ ...m, href: hrefs.find(h => managerCanOpenPage([m.id], h))! }));
+  return (
+    <AdminLayout pageTitle="Dashboard">
+      <div className="ds-stack">
+        <Hero title={`Welcome back${name ? `, ${name.split(' ')[0]}` : ''} 👋`} subtitle={department ? `${department} manager` : 'Office manager'} />
+        <SectionHeader icon="📂" title="Your pages" subtitle="An administrator chooses which pages you can open" />
+        {cards.length === 0 ? (
+          <Card><Empty icon="🔐" title="No pages assigned yet" text="Ask an administrator to give you access." /></Card>
+        ) : (
+          <div className="ds-grid-3">
+            {cards.map(m => (
+              <Link key={m.id} href={m.href} className="ds-module">
+                <span className="ds-module-icon" aria-hidden>{m.icon}</span>
+                <span><strong>{m.label}</strong><small>{m.desc}</small></span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminHome() {
   const router = useRouter();
   const [stats, setStats] = useState<Stats | null>(null);
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [applicants, setApplicants] = useState<Applicant[] | null>(null);
-  const [me, setMe] = useState('');
+  const me = (useMe().fullName || '').split(' ')[0];
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -38,7 +74,6 @@ export default function DashboardPage() {
     Promise.all(['astrologer', 'pandit', 'merch'].map(type => api<{ data: { users: Applicant[] } }>(`/api/users?${qs({ type, verificationStatus: 'review', limit: 5 })}`)))
       .then(rs => setApplicants(rs.flatMap(r => r.data.users).sort((a, b) => (b.profile_submitted_at || b.created_at).localeCompare(a.profile_submitted_at || a.created_at)).slice(0, 5)))
       .catch(() => setApplicants([]));
-    api<{ fullName?: string }>('/api/auth/check').then(d => setMe((d.fullName || '').split(' ')[0])).catch(() => {});
   }, []);
 
   const s = stats;

@@ -75,6 +75,9 @@ class Order {
   final double subtotal;
   final double shippingCost;
   final double taxAmount;
+  /// 'exclusive' = GST added on top (UPI/card), 'wallet' = paid at recharge, null = older order with GST inside the price
+  final String? gstMode;
+  final double? gstRate;
   final double totalAmount;
   final OrderStatus status;
   final PaymentStatus paymentStatus;
@@ -98,6 +101,8 @@ class Order {
     required this.subtotal,
     required this.shippingCost,
     required this.taxAmount,
+    this.gstMode,
+    this.gstRate,
     required this.totalAmount,
     required this.status,
     required this.paymentStatus,
@@ -125,6 +130,8 @@ class Order {
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
       shippingCost: (json['shipping_cost'] as num?)?.toDouble() ?? 0.0,
       taxAmount: (json['tax_amount'] as num?)?.toDouble() ?? 0.0,
+      gstMode: json['gst_mode'] as String?,
+      gstRate: (json['gst_rate'] as num?)?.toDouble(),
       totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0.0,
       status: _parseOrderStatus(json['status']),
       paymentStatus: _parsePaymentStatus(json['payment_status']),

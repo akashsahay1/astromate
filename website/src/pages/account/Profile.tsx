@@ -3,7 +3,8 @@ import { Camera, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useAuth, type AuthUser } from "@/hooks/useAuth";
 import { useT } from "@/hooks/useLang";
 import { useToast } from "@/hooks/use-toast";
@@ -113,15 +114,8 @@ const Profile = () => {
             <option value="other">{t("Other", "अन्य")}</option>
           </select>
         </div>
-        <div className="space-y-1.5">
-          <Label>{t("Phone number", "फ़ोन नंबर")}</Label>
-          <Input value={user?.phone_number || ""} disabled />
-        </div>
-        <div className="space-y-1.5">
-          {/* ponytail: email change needs the app's OTP verification flow, so it is read-only here */}
-          <Label>{t("Email", "ईमेल")}</Label>
-          <Input value={user?.email_address || ""} disabled placeholder="—" />
-        </div>
+        <ContactField channel="phone" current={user?.phone_number || ""} />
+        <ContactField channel="email" current={user?.email_address || ""} />
         {field("date_of_birth", t("Date of birth", "जन्म तिथि"), "date")}
         {field("birth_time", t("Time of birth", "जन्म समय"), "time")}
         {field("birth_place", t("Place of birth", "जन्म स्थान"))}
@@ -136,51 +130,95 @@ const Profile = () => {
         </div>
       </form>
     </Panel>
-    <ChangePassword />
     </div>
   );
 };
 
-const ChangePassword = () => {
+/**
+ * Mobile number or email on the profile: shown read-only with Add / Change. A change is proved with the same
+ * 6-digit code as login (POST users/contact send → verify); one used by another account is refused.
+ */
+const ContactField = ({ channel, current }: { channel: "phone" | "email"; current: string }) => {
   const t = useT();
   const { toast } = useToast();
-  const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
-  const [saving, setSaving] = useState(false);
+  const { refreshUser } = useAuth();
+  const [step, setStep] = useState<"view" | "enter" | "code">("view");
+  const [value, setValue] = useState("");
+  const [code, setCode] = useState("");
+  const [fixed, setFixed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const phone = channel === "phone";
+  const shown = phone ? current.replace(/^\+?91(?=\d{10}$)/, "") : current;
+  const target = phone ? `+91${value.replace(/\D/g, "")}` : value.trim().toLowerCase();
+  const valid = phone ? /^[6-9]\d{9}$/.test(value.replace(/\D/g, "")) : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pw.next.length < 8) return toast({ title: t("New password must be at least 8 characters", "नया पासवर्ड कम से कम 8 अक्षर का होना चाहिए"), variant: "destructive" });
-    if (pw.next !== pw.confirm) return toast({ title: t("Passwords do not match", "पासवर्ड मेल नहीं खाते"), variant: "destructive" });
-    setSaving(true);
-    try {
-      await api("/auth/change-password", { body: { current_password: pw.current, new_password: pw.next } });
-      setPw({ current: "", next: "", confirm: "" });
-      toast({ title: t("Password changed", "पासवर्ड बदल गया") });
-    } catch (err) {
-      toast({ title: t("Could not change password", "पासवर्ड नहीं बदल सका"), description: (err as Error).message, variant: "destructive" });
-    } finally { setSaving(false); }
+  const message = (err: unknown) => {
+    const c = err instanceof ApiError ? err.code : "";
+    return c === "IN_USE" ? (phone ? t("This number is already used by another Astromate account.", "यह नंबर किसी दूसरे Astromate खाते में पहले से है।") : t("This email is already used by another Astromate account.", "यह ईमेल किसी दूसरे Astromate खाते में पहले से है।"))
+      : c === "SAME" ? (phone ? t("This is already your number.", "यह पहले से आपका नंबर है।") : t("This is already your email.", "यह पहले से आपका ईमेल है।"))
+      : c === "WRONG" ? t("That code is not right. Please check and try again.", "यह कोड सही नहीं है। कृपया जाँचकर फिर से डालें।")
+      : c === "EXPIRED" || c === "TOO_MANY" ? t("This code can't be used any more. Please ask for a new one.", "यह कोड अब काम नहीं करेगा। कृपया नया कोड मँगाएँ।")
+      : c === "RATE_LIMITED" ? t("Too many codes requested. Please try again later.", "बहुत सारे कोड माँगे गए। कृपया बाद में प्रयास करें।")
+      : err instanceof Error ? err.message : String(err);
   };
-
-  const input = (k: keyof typeof pw, label: string, autoComplete: string) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={`pw-${k}`}>{label}</Label>
-      <Input id={`pw-${k}`} type="password" autoComplete={autoComplete} required value={pw[k]} onChange={(e) => setPw({ ...pw, [k]: e.target.value })} />
-    </div>
-  );
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setError("");
+    try { await fn(); } catch (err) { setError(message(err)); } finally { setBusy(false); }
+  };
+  const send = () => run(async () => {
+    const j = await api<{ data: { fixed_code: boolean } }>("/users/contact", { body: { action: "send", channel, value: target } });
+    setFixed(j.data.fixed_code); setCode(""); setStep("code");
+  });
+  const verify = () => run(async () => {
+    await api("/users/contact", { body: { action: "verify", channel, value: target, code } });
+    await refreshUser();
+    setStep("view"); setValue("");
+    toast({ title: phone ? t("Mobile number saved", "मोबाइल नंबर सेव हो गया") : t("Email saved", "ईमेल सेव हो गया") });
+  });
+  const cancel = () => { setStep("view"); setValue(""); setError(""); };
 
   return (
-    <Panel title={t("Change password", "पासवर्ड बदलें")}>
-      <form onSubmit={submit} className="grid sm:grid-cols-3 gap-4">
-        {input("current", t("Current password", "मौजूदा पासवर्ड"), "current-password")}
-        {input("next", t("New password", "नया पासवर्ड"), "new-password")}
-        {input("confirm", t("Confirm new password", "नया पासवर्ड दोबारा"), "new-password")}
-        <div className="sm:col-span-3">
-          <Button type="submit" disabled={saving} className="w-full sm:w-auto">
-            {saving && <Loader2 className="w-4 h-4 animate-spin" />}{t("Update password", "पासवर्ड अपडेट करें")}
-          </Button>
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={`contact-${channel}`}>{phone ? t("Phone number", "फ़ोन नंबर") : t("Email", "ईमेल")}</Label>
+        {step === "view" && (
+          <button type="button" onClick={() => setStep("enter")} className="text-sm font-medium text-primary hover:underline">
+            {current ? t("Change", "बदलें") : t("Add", "जोड़ें")}
+          </button>
+        )}
+      </div>
+      {step === "view" && <Input id={`contact-${channel}`} value={shown} readOnly disabled placeholder={t("Not added", "नहीं जोड़ा गया")} />}
+      {step !== "view" && (
+        <div className="space-y-3 rounded-lg border bg-secondary/40 p-3">
+          {step === "enter" ? (
+            <div className="flex gap-2">
+              {phone && <span className="flex items-center rounded-md border bg-background px-3 text-sm">+91</span>}
+              <Input id={`contact-${channel}`} autoFocus value={value} onChange={(e) => setValue(phone ? e.target.value.replace(/\D/g, "").slice(0, 10) : e.target.value)}
+                type={phone ? "tel" : "email"} inputMode={phone ? "numeric" : "email"} placeholder={phone ? t("New mobile number", "नया मोबाइल नंबर") : t("New email", "नया ईमेल")}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (valid && !busy) send(); } }} />
+            </div>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">{t("Code sent to ", "कोड भेजा गया: ")}<b className="text-foreground">{target}</b></p>
+              <InputOTP maxLength={6} value={code} onChange={setCode} onComplete={() => !busy && verify()} autoFocus>
+                <InputOTPGroup>{[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} className="bg-background" />)}</InputOTPGroup>
+              </InputOTP>
+              <p className="text-xs text-muted-foreground">
+                {fixed ? t("Testing: phone codes are 000000 for now.", "टेस्टिंग: अभी फ़ोन कोड 000000 है।") : t("Check your inbox (and spam) for the code.", "कोड के लिए अपना इनबॉक्स (और स्पैम) देखें।")}
+              </p>
+            </>
+          )}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            {step === "enter"
+              ? <Button type="button" size="sm" disabled={!valid || busy} onClick={send}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}{t("Send code", "कोड भेजें")}</Button>
+              : <Button type="button" size="sm" disabled={code.length !== 6 || busy} onClick={verify}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}{t("Verify", "सत्यापित करें")}</Button>}
+            <Button type="button" size="sm" variant="outline" onClick={cancel}>{t("Cancel", "रद्द करें")}</Button>
+          </div>
         </div>
-      </form>
-    </Panel>
+      )}
+    </div>
   );
 };
 

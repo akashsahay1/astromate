@@ -1,3 +1,4 @@
+import SectionHeading from "@/components/SectionHeading";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -47,15 +48,12 @@ const ZodiacSigns = () => {
   const t = useT();
 
   return (
-    <section id="zodiac" className="py-8 lg:py-12 bg-[#FDF6E3]">
-      <div className="max-w-[1280px] mx-auto px-6">
-        {/* Header */}
-        <h2 className="font-serif text-3xl lg:text-4xl font-bold text-[#1A1A1A] mb-1.5">
-          {t("Zodiac Signs", "राशि चक्र")}
-        </h2>
-        <p className="text-[0.95rem] text-muted-foreground mb-8">
-          {t("Pick your sign and read today's horoscope", "अपनी राशि चुनें और आज का राशिफल जानें")}
-        </p>
+    <section id="zodiac" className="py-8 lg:py-12 bg-background">
+      <div className="container mx-auto px-4">
+        <SectionHeading
+          text={t("Zodiac|Signs", "राशि|चक्र")}
+          subtitle={t("Pick your sign and read today's horoscope", "अपनी राशि चुनें और आज का राशिफल जानें")}
+        />
 
         {/* Zodiac Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-5">
@@ -67,16 +65,13 @@ const ZodiacSigns = () => {
             >
               {/* Image Header with Gradient */}
               <div className={`relative h-[120px] bg-gradient-to-br ${sign.gradient} flex items-center justify-center overflow-hidden`}>
-                <span className="absolute top-2 left-2 bg-black/60 text-white text-[9px] px-2 py-0.5 rounded font-semibold z-10">
-                  Astromate
-                </span>
                 {zodiacImage(sign.nameEn) ? (
                   <img src={zodiacImage(sign.nameEn)} alt={t(sign.nameEn, sign.name)} loading="lazy" className="w-20 h-20 rounded-full object-cover border-2 border-white/80 relative z-10 drop-shadow-lg" />
                 ) : (
                   <span className="text-5xl relative z-10 drop-shadow-lg">{sign.emoji}</span>
                 )}
                 <div className="absolute bottom-0 left-0 right-0 px-3 py-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10">
-                  <p className="text-white text-[0.82rem] font-bold font-serif leading-tight">{t(`${sign.nameEn} (${sign.vedic})`, sign.name)}</p>
+                  <p className="text-white text-[0.82rem] font-bold leading-tight">{t(`${sign.nameEn} (${sign.vedic})`, sign.name)}</p>
                   <span className="text-white/80 text-[0.62rem] block mt-0.5">{t(sign.datesEn, sign.dates)}</span>
                 </div>
               </div>

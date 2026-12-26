@@ -16,7 +16,7 @@ type OrderItem = { product_id: string; product_name?: string; quantity: number; 
   seller_id?: string | null; seller_name?: string; fulfilment_status?: string; tracking_number?: string | null; courier?: string | null };
 type Address = { full_name?: string; phone_number?: string; address_line_1?: string; address_line_2?: string; city?: string; state?: string; postal_code?: string; country?: string };
 export type Order = {
-  _id: string; order_number: string; items: OrderItem[]; total_amount: number; subtotal?: number; shipping_cost?: number; tax_amount?: number;
+  _id: string; order_number: string; items: OrderItem[]; total_amount: number; subtotal?: number; shipping_cost?: number; tax_amount?: number; gst_rate?: number; gst_mode?: string;
   status: string; payment_status: string; payment_method?: string; shipping_address?: Address; tracking_number?: string; notes?: string;
   razorpay_order_id?: string; payment_id?: string; refund_id?: string; refund_amount?: number; refund_status?: string; refunded_at?: string; refund_notes?: string;
   cancelled_at?: string; cancellation_reason?: string; created_at: string; updated_at?: string; shipped_at?: string; delivered_at?: string;
@@ -54,7 +54,7 @@ function printOrder(o: Order) {
 <p><b>Customer:</b> ${esc(o.user_info?.name || '')} ${esc(o.user_info?.email || '')} ${esc(o.user_info?.phone || '')}</p>
 <p><b>Ship to:</b><br>${addressLines(o.shipping_address).map(esc).join('<br>')}</p>
 <table><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr>${rows}</table>
-<p class="r">Subtotal ₹${Number(o.subtotal ?? 0).toLocaleString('en-IN')}<br>Shipping ₹${Number(o.shipping_cost ?? 0).toLocaleString('en-IN')}<br>Tax ₹${Number(o.tax_amount ?? 0).toLocaleString('en-IN')}<br><b>Total ₹${o.total_amount.toLocaleString('en-IN')}</b></p>
+<p class="r">Subtotal ₹${Number(o.subtotal ?? 0).toLocaleString('en-IN')}<br>Shipping ₹${Number(o.shipping_cost ?? 0).toLocaleString('en-IN')}<br>${o.gst_mode === 'exclusive' ? `GST (${o.gst_rate}%) ₹${Number(o.tax_amount ?? 0).toLocaleString('en-IN')}<br>` : ''}<b>Total ₹${o.total_amount.toLocaleString('en-IN')}</b>${o.gst_mode === 'wallet' ? '<br>GST paid at wallet recharge' : o.gst_mode ? '' : `<br>Includes GST (${Number(o.gst_rate ?? 18)}%) ₹${Number(o.tax_amount ?? 0).toLocaleString('en-IN')}`}</p>
 ${o.tracking_number ? `<p>Tracking: ${esc(o.tracking_number)}</p>` : ''}${o.notes ? `<p>Notes: ${esc(o.notes)}</p>` : ''}`);
   w.document.close();
   w.focus();
@@ -306,8 +306,10 @@ export default function OrdersList({ type }: { type: OrderType }) {
                 <KV rows={[
                   ['Subtotal', rs(view.subtotal)],
                   ['Shipping', rs(view.shipping_cost)],
-                  ['Tax', rs(view.tax_amount)],
+                  ...(view.gst_mode === 'exclusive' ? [[`GST (${view.gst_rate}%)`, rs(view.tax_amount)] as [string, string]] : []),
                   ['Total', <span key="t" style={{ color: 'var(--am-indigo)' }}>₹{view.total_amount.toLocaleString('en-IN')}</span>],
+                  ...(view.gst_mode === 'wallet' ? [['GST', 'Paid at wallet recharge'] as [string, string]]
+                    : view.gst_mode ? [] : [[`Includes GST (${view.gst_rate ?? 18}%)`, rs(view.tax_amount)] as [string, string]]),
                   ['Method', view.payment_method ? cap(view.payment_method) : '—'],
                   ['Razorpay order', view.razorpay_order_id || '—'],
                   ['Payment ID', view.payment_id || '—'],

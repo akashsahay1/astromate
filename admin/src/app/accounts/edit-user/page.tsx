@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
   Card, Tabs, Button, Tag, StatusTag, Field, Select, Textarea, Modal, Empty, Spinner, confirm, toast, fmtDate,
@@ -12,6 +12,7 @@ import {
   type UserForm, type Errors, TYPE_LABEL, isExpert, isReviewed, publicId, toPayload, blankForm, useAdminContext, useAstroOptions, validateUser, sectionOf,
   IdentityFields, BirthFields, AddressFields, PracticeFields, RateFields, BankFields, PanField, PhotoPicker, ShopFields,
 } from '../_user-form';
+import PanditRegistration, { PanditDetails } from '../../pandits/_registration';
 
 // Predefined rejection reasons for astrologer / pandit verification
 const OTHER = 'Other (please specify below)';
@@ -65,6 +66,7 @@ const fromUser = (u: RawUser, commission: number): UserForm => ({
     bank_name: u.bank_details?.bank_name || '', ifsc_code: u.bank_details?.ifsc_code || '',
   },
   business_name: u.business_name || '', gst_number: u.gst_number || '',
+  upi_id: u.upi_id || '', platform_fee_pct: u.platform_fee_pct === null || u.platform_fee_pct === undefined ? '' : String(u.platform_fee_pct),
 });
 // Seller: shop, contact, address, PAN and bank (mirrors the server's approval check; GST optional)
 const sellerChecklist = (f: UserForm) => [
@@ -83,7 +85,8 @@ const checklistOf = (f: UserForm, raw: RawUser) => f.user_type === 'merch' ? sel
 
 function EditUser() {
   const id = useSearchParams()?.get('id');
-  const { isManager, commission } = useAdminContext();
+  const router = useRouter();
+  const { access, commission } = useAdminContext();
   const [f, setF] = useState<UserForm | null>(null);
   const [raw, setRaw] = useState<RawUser>({}); // last saved record (email_verified etc. that the form doesn't hold)
   const [loadErr, setLoadErr] = useState('');
@@ -97,6 +100,7 @@ function EditUser() {
   const [tab, setTab] = useState<Tab>('profile');
   const [busy, setBusy] = useState<'' | 'save' | 'approve' | 'reject'>('');
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [registration, setRegistration] = useState(false); // pandits: the six-step window
   const isAstro = isExpert(f?.user_type); // astrologer or pandit: practice + rates
   const isMerch = f?.user_type === 'merch';
   const reviewed = isReviewed(f?.user_type); // experts and sellers: approve / reject, KYC, checklist
@@ -117,18 +121,20 @@ function EditUser() {
     if (isReviewed(u.user_type)) loadLogs(u.user_id || id || '');
   }, [id, loadLogs]);
 
-  useEffect(() => {
+  const loadUser = useCallback(() => {
     if (!id) { setLoadErr('User ID is required to edit a user.'); return; }
     if (commission === null) return; // wait for the default commission so blank rates fall back correctly
     api<{ user: RawUser }>(`/api/users/${id}`)
       .then(({ user }) => {
+        if (user.user_type === 'manager') { router.replace(`/accounts/managers?edit=${user._id}`); return; }
         const form = fromUser(user, commission);
         setF(form);
         if (form.verification_status === 'rejected') setReason(parseReason(form.verification_status_message, form.user_type));
         applyUser(user);
       })
       .catch(e => setLoadErr((e as Error).message || 'Failed to fetch user data'));
-  }, [id, commission, applyUser]);
+  }, [id, commission, applyUser, router]);
+  useEffect(loadUser, [loadUser]);
 
   /** Validate + PUT the whole form (optionally with overrides such as a new verification status). */
   const save = async (over: Partial<UserForm> = {}, kind: 'save' | 'approve' | 'reject' = 'save', okText = 'User updated') => {
@@ -261,7 +267,7 @@ function EditUser() {
             {current === 'profile' && <>
               <Card title="Account" subtitle="Login details and role">
                 <div className="ds-stack">
-                  <IdentityFields f={f} set={set} errors={errors} mode="edit" isManager={isManager} />
+                  <IdentityFields f={f} set={set} errors={errors} mode="edit" access={access} />
                   <div className="ds-form">
                     <Field label="Account status" htmlFor="u-status">
                       <Select id="u-status" value={f.account_status} onChange={e => set({ account_status: e.target.value })}>
@@ -290,9 +296,14 @@ function EditUser() {
             </>}
 
             {current === 'practice' && isAstro && <>
-              <Card title="Practice" subtitle={`What customers see on the ${typeLabel.toLowerCase()}'s profile`}>
-                <PracticeFields f={f} set={set} errors={errors} skills={opts.skills} languages={opts.languages} />
-              </Card>
+              {f.user_type === 'pandit' ? <>
+                <Card title="Registration" actions={<Button variant="gold" icon="✏️" onClick={() => setRegistration(true)}>Edit registration</Button>}>
+                  <p className="ds-hint" style={{ margin: 0 }}>Profile, categories, services with dakshina, cities, days and languages. Save other changes on this page first.</p>
+                </Card>
+                <PanditDetails user={raw} />
+              </> : <Card title="Practice" subtitle={`What customers see on the ${typeLabel.toLowerCase()}'s profile`}>
+                  <PracticeFields f={f} set={set} errors={errors} skills={opts.skills} languages={opts.languages} />
+                </Card>}
               <Card title="Rates & commission" subtitle={f.user_type === 'pandit' ? 'Optional · per-minute prices if this pandit also consults, and the platform share' : "Per-minute prices and the platform's share"}><RateFields f={f} set={set} errors={errors} /></Card>
             </>}
 
@@ -335,7 +346,7 @@ function EditUser() {
 
             <div className="ds-row">
               <span className="ds-spacer" />
-              <Button variant="ghost" href={f.user_type === 'pandit' ? '/pandits' : isMerch ? '/sellers' : `/accounts/${f.user_type === 'administrator' ? 'admins' : f.user_type === 'manager' ? 'managers' : f.user_type === 'astrologer' ? 'astrologers' : 'customers'}`}>Back to list</Button>
+              <Button variant="ghost" href={f.user_type === 'pandit' ? '/pandits' : isMerch ? '/sellers' : `/accounts/${f.user_type === 'administrator' ? 'admins' : f.user_type === 'astrologer' ? 'astrologers' : 'customers'}`}>Back to list</Button>
               <Button type="submit" loading={busy === 'save'} disabled={!!busy}>Save changes</Button>
             </div>
           </form>
@@ -367,6 +378,8 @@ function EditUser() {
           )}
         </div>
       </div>
+
+      {registration && id && <PanditRegistration id={id} onClose={() => setRegistration(false)} onSaved={() => { setRegistration(false); loadUser(); }} />}
 
       {rejectOpen && (
         <Modal title="Reject application" icon="⚠️" subtitle={f.full_name} onClose={closeReject}

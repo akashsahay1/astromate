@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { nextCode } from '@/lib/counters';
 import { ObjectId } from 'mongodb';
 import DatabaseService from '../../../lib/database';
+import { gstOnTop, gstRate, GST_PAID_AT_RECHARGE } from '@/lib/gst';
 import { getAuthUser, unauthorized } from '../../../lib/security';
 import { generateOrderId } from '../../../lib/custom-id';
 import { markOrderPaid } from '../../../lib/orders';
@@ -170,6 +171,9 @@ export async function GET(request: NextRequest) {
         subtotal: order.subtotal,
         shipping_cost: order.shipping_cost,
         tax_amount: order.tax_amount,
+        gst_rate: order.gst_rate,
+        gst_mode: order.gst_mode,
+        base_amount: order.base_amount,
         items: itemsWithDetails,
         shipping_address: order.shipping_address,
         tracking_number: order.tracking_number,
@@ -285,19 +289,18 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Calculate shipping and tax
+    // Prices are before GST (lib/gst.ts). Card/UPI: GST is added on top. Wallet: none, it was paid at recharge.
     const shippingCost = apply_shipping && subtotal < 500 ? 50 : 0; // Free shipping above ₹500
-    const settings = await (await DatabaseService.getCollection('app_settings')).findOne({ type: 'general' });
-    const taxRate = Number(settings?.commission?.gstRate ?? 18) / 100; // same source the app shows (/app-config)
-    const taxAmount = subtotal * taxRate;
-    const totalAmount = subtotal + shippingCost + taxAmount;
+    const baseAmount = Math.round((subtotal + shippingCost) * 100) / 100;
 
     if (!['wallet', 'razorpay'].includes(payment_method)) {
       return NextResponse.json({ success: false, error: 'Invalid payment method', message: 'Payment method must be wallet or razorpay' }, { status: 400 });
     }
     // Razorpay orders become paid only via /payments/razorpay/verify or the webhook
     const paymentStatus = 'awaiting_payment';
-    const roundedTotal = Math.round(totalAmount * 100) / 100;
+    // ponytail: one admin rate for goods and delivery; per-category rates (gemstones, books…) once the CA confirms them
+    const gst = payment_method === 'razorpay' ? gstOnTop(baseAmount, await gstRate()) : { ...GST_PAID_AT_RECHARGE, gst_amount: 0 };
+    const roundedTotal = payment_method === 'razorpay' ? (gst as ReturnType<typeof gstOnTop>).total_amount : baseAmount;
     const usersCollection = await DatabaseService.getCollection('users');
 
     // Generate order
@@ -310,7 +313,10 @@ export async function POST(request: NextRequest) {
       payment_method: payment_method,
       subtotal: Math.round(subtotal * 100) / 100,
       shipping_cost: shippingCost,
-      tax_amount: Math.round(taxAmount * 100) / 100,
+      tax_amount: gst.gst_amount, // added on top of base_amount (0 when paid from the wallet)
+      ...('gst_rate' in gst && { gst_rate: gst.gst_rate }),
+      gst_mode: gst.gst_mode,
+      base_amount: baseAmount,
       total_amount: roundedTotal,
       items: validatedItems,
       shipping_address: {
@@ -357,7 +363,7 @@ export async function POST(request: NextRequest) {
       const walletPaymentId = `wallet_${orderId}`;
       await (await DatabaseService.getCollection('transactions')).insertOne({
         transaction_id: `txn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        user_id, user_type: 'customer', transaction_type: 'debit', amount: roundedTotal,
+        user_id, user_type: 'customer', transaction_type: 'debit', amount: roundedTotal, ...GST_PAID_AT_RECHARGE,
         description: `Payment for order ${orderData.order_number}`, order_id: orderId, purpose: 'product_purchase',
         payment_method: 'wallet', payment_id: walletPaymentId, status: 'completed', created_at: new Date(), updated_at: new Date(),
       });

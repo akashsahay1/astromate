@@ -6,11 +6,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AdminLayout from '@/components/admin/AdminLayout';
 import {
-  Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, StatusTag, Person, Avatar,
-  Drawer, Modal, Field, Select, Input, KV, askReason, confirm, toast, fmtDate, downloadCsv, type Column,
+  Hero, SectionHeader, MiniStats, Card, Toolbar, SearchBox, Pills, DataTable, Pager, Button, Tag, StatusTag, Person,
+  Modal, Field, Select, Input, askReason, confirm, toast, fmtDate, downloadCsv, inr, type Column,
 } from '@/components/ds';
 import { api, qs } from '@/lib/admin-api';
 import { expertMissing } from '@/lib/expert-profile';
+import { PERIODS } from '@/lib/periods';
+import PanditRegistration from '../pandits/_registration';
+import ExpertProfile from './_ExpertProfile';
 
 type Expert = {
   _id: string; user_id?: string; display_id?: string; username?: string; full_name: string; email_address: string; phone_number?: string; profile_image?: string;
@@ -18,12 +21,17 @@ type Expert = {
   city?: string; state?: string; skills?: string[] | string; languages?: string[] | string; experience_years?: number;
   chat_rate?: number; call_rate?: number; video_rate?: number; bio?: string; created_at: string; profile_submitted_at?: string;
 };
+type RowStats = { jobs: number; earned: number; rating: number | null; reviews: number; pending: number };
+type Stats = {
+  banner: { label: string; value: number; money?: boolean; note: string; icon: string }[];
+  totals: { jobs: number; earned: number; avgRating: number | null }; rows: Record<string, RowStats>;
+};
 type ListRes = { data: { users: Expert[]; pagination: { currentPage: number; totalPages: number; totalCount: number } } };
 type Filters = { verificationStatus: string; accountStatus: string; featuredStatus: string; skills: string; city: string; state: string; fromDate: string; toDate: string };
 const NO_FILTERS: Filters = { verificationStatus: '', accountStatus: '', featuredStatus: '', skills: '', city: '', state: '', fromDate: '', toDate: '' };
-type Quick = 'all' | 'active' | 'review' | 'rejected';
+type Quick = 'all' | 'active' | 'inactive' | 'review' | 'rejected';
 const QUICK: Record<Quick, Partial<Filters>> = {
-  all: {}, active: { accountStatus: 'active' }, review: { verificationStatus: 'review' }, rejected: { verificationStatus: 'rejected' },
+  all: {}, active: { accountStatus: 'active' }, inactive: { accountStatus: 'inactive' }, review: { verificationStatus: 'review' }, rejected: { verificationStatus: 'rejected' },
 };
 const list = (v?: string[] | string) => (Array.isArray(v) ? v : (v || '').split(',')).map(s => s.trim()).filter(Boolean);
 
@@ -37,7 +45,7 @@ const ROLE = {
   pandit: {
     one: 'Pandit', many: 'pandits', icon: '🪔', skill: 'Puja specialties', skillFilter: 'Puja specialty',
     subtitle: 'Priests who perform pujas and mantra jaap — approve applications and manage profiles.',
-    empty: 'Pandits appear here when they register in the app or are added from the admin panel.',
+    empty: 'Pandits appear here when they register in the app or you add them.',
   },
 } as const;
 
@@ -63,6 +71,13 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
   const [view, setView] = useState<Expert | null>(null);
   // Full record of the open application (bank, PAN, address…) to show what's missing before approving
   const [full, setFull] = useState<Record<string, unknown> | null>(null);
+  // Pandits: the six-step window (undefined = closed, '' = new, an account id = edit)
+  const [registration, setRegistration] = useState<string>();
+  useEffect(() => {
+    if (!isPandit || !new URLSearchParams(window.location.search).has('add')) return;
+    setRegistration('');
+    window.history.replaceState(null, '', '/pandits'); // a refresh shouldn't open it again
+  }, [isPandit]);
   const [deciding, setDeciding] = useState(false);
   useEffect(() => {
     setFull(null);
@@ -76,7 +91,7 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
       reason = await askReason({ title: `Reject ${view.full_name}?`, text: 'They can fix their profile in the app and it comes back for review.',
         reasonLabel: 'What should they fix? (sent to them by email)', confirmLabel: 'Reject', danger: true });
       if (!reason) return;
-    } else if (!(await confirm({ title: `Approve ${view.full_name}?`, text: 'Their account becomes active and they can go online for consultations.', confirmLabel: 'Approve' }))) return;
+    } else if (!(await confirm({ title: `Approve ${view.full_name}?`, text: isPandit ? 'Their account becomes active and you can assign puja and mantra bookings to them.' : 'Their account becomes active and they can go online for consultations.', confirmLabel: 'Approve' }))) return;
     setDeciding(true);
     try {
       await api(`/api/admin/experts/${view._id}/review`, { method: 'POST', body: { decision, reason } });
@@ -85,7 +100,15 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
     } catch (e) { toast.err((e as Error).message); }
     setDeciding(false);
   };
-  const [counts, setCounts] = useState({ total: 0, active: 0, review: 0, rejected: 0 });
+  const [counts, setCounts] = useState({ total: 0, active: 0, inactive: 0, review: 0, rejected: 0 });
+  // His period banner + per-row jobs / earnings / rating / pending payout (api/admin/experts/stats)
+  const [period, setPeriod] = useState<string>(PERIODS[0]);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const rowIds = rows.map(r => r.user_id).filter(Boolean).join(',');
+  useEffect(() => {
+    api<Stats>(`/api/admin/experts/stats?${qs({ role, period, ids: rowIds })}`).then(setStats).catch(() => {});
+  }, [role, period, rowIds]);
+  const row = (a: Expert) => (a.user_id && stats?.rows[a.user_id]) || null;
   const [skills, setSkills] = useState<string[]>([]);
 
   const params = useCallback((p: number, l: number) => qs({
@@ -110,10 +133,10 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
     const count = async (extra: Record<string, string>) =>
       (await api<ListRes>(`/api/users?${qs({ type: role, limit: 1, ...extra })}`)).data.pagination.totalCount;
     try {
-      const [total, active, review, rejected] = await Promise.all([
-        count({}), count({ accountStatus: 'active' }), count({ verificationStatus: 'review' }), count({ verificationStatus: 'rejected' }),
+      const [total, active, inactive, review, rejected] = await Promise.all([
+        count({}), count({ accountStatus: 'active' }), count({ accountStatus: 'inactive' }), count({ verificationStatus: 'review' }), count({ verificationStatus: 'rejected' }),
       ]);
-      setCounts({ total, active, review, rejected });
+      setCounts({ total, active, inactive, review, rejected });
     } catch { /* cards show zeros */ }
   }, [role]);
 
@@ -139,6 +162,18 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
     const failed = res.filter(r => r.status === 'rejected').length;
     if (failed) toast.err(`${ids.length - failed} deleted, ${failed} failed`); else toast.ok(ids.length > 1 ? `${ids.length} ${R.many} deleted` : `${R.one} deleted`);
     setSelected([]); setView(null); setBusy(false); load(); loadCounts();
+  };
+
+  const toggleActive = async () => {
+    if (!view || !full) return;
+    const next = full.account_status === 'active' ? 'inactive' : 'active';
+    if (next === 'inactive' && !(await confirm({ title: `Suspend ${view.full_name}?`, text: isPandit ? 'They are signed out of bookings and no new ones can be assigned.' : 'They go offline and customers cannot reach them.', confirmLabel: 'Suspend', danger: true }))) return;
+    try {
+      await api('/api/users/bulk-update', { method: 'PATCH', body: { userIds: [view._id], updates: { account_status: next, ...(next === 'inactive' && { is_online: false }) } } });
+      setFull({ ...full, account_status: next });
+      toast.ok(next === 'active' ? `${view.full_name} activated` : `${view.full_name} suspended`);
+      load(page); loadCounts();
+    } catch (e) { toast.err((e as Error).message); }
   };
 
   const applyBulk = async () => {
@@ -169,51 +204,71 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
   };
 
   const verification = (a: Expert) => <StatusTag status={a.verification_status === 'unverified' && a.profile_submitted_at ? 'pending' : a.verification_status} />;
+  const status = (a: Expert) => (a.verification_status === 'verified' ? <StatusTag status={a.account_status} /> : verification(a));
+  const rating = (a: Expert) => { const r = row(a); return r?.rating ? <span>⭐ {r.rating.toFixed(1)}{r.reviews ? <span className="ds-muted"> ({r.reviews})</span> : null}</span> : <span className="ds-muted">—</span>; };
+  const actions = (a: Expert) => (
+    <span className="ds-row" style={{ gap: 6, flexWrap: 'nowrap' }} onClick={e => e.stopPropagation()}>
+      {!!row(a)?.pending && <Button variant="gold" size="sm" title="Open their payout request" href={`/finance/payouts?search=${encodeURIComponent(a.display_id || a.full_name)}`}>💰 Pay</Button>}
+      {isPandit ? <Button variant="soft" size="sm" title="Edit" aria-label="Edit" onClick={() => setRegistration(a._id)}>✏️</Button>
+        : <Button variant="soft" size="sm" title="Edit" aria-label="Edit" href={`/accounts/edit-user?id=${a._id}`}>✏️</Button>}
+      <Button variant="ghost" size="sm" title="View profile" aria-label="View profile" onClick={() => setView(a)}>👁</Button>
+    </span>
+  );
+  // Columns follow Arvind's tables: Pandits — Pujas / Kamai / Rating / Pending Payout; Astrologers — Exp / Rating / Sessions / Earnings
   const columns: Column<Expert>[] = isPandit ? [
-    { key: 'name', header: 'Pandit', render: a => <Person name={a.full_name} sub={a.username ? `@${a.username}` : a.email_address || a.phone_number} src={a.profile_image} status={a.is_online ? 'online' : 'offline'} /> },
-    { key: 'id', header: 'ID', render: a => <span className="ds-mono">{a.display_id || '—'}</span> },
-    { key: 'skills', header: R.skill, render: a => <span className="ds-muted">{list(a.skills).slice(0, 2).join(', ') || '—'}</span> },
-    { key: 'exp', header: 'Exp', render: a => (a.experience_years ? `${a.experience_years} yr` : '—') },
-    { key: 'loc', header: 'Location', render: a => [a.city, a.state].filter(Boolean).join(', ') || '—' },
-    { key: 'ver', header: 'Verification', render: verification },
-    { key: 'status', header: 'Status', render: a => <StatusTag status={a.account_status} /> },
-    { key: 'joined', header: 'Joined', render: a => fmtDate(a.created_at) },
+    { key: 'name', header: 'Pandit', render: a => <Person name={a.full_name} sub={a.display_id || (a.username ? `@${a.username}` : a.phone_number)} src={a.profile_image} status={a.is_online ? 'online' : 'offline'} /> },
+    { key: 'skills', header: 'Specialty', render: a => { const k = list(a.skills); return <span className="ds-muted" style={{ whiteSpace: 'nowrap' }}>{k[0] || '—'}{k.length > 1 && <Tag tone="neutral">+{k.length - 1}</Tag>}</span>; } },
+    { key: 'city', header: 'City', render: a => a.city || '—' },
+    { key: 'jobs', header: 'Pujas', render: a => (row(a)?.jobs ?? '—') },
+    { key: 'earned', header: 'Kamai', render: a => <strong>{row(a) ? inr(row(a)!.earned) : '—'}</strong> },
+    { key: 'rating', header: 'Rating', render: rating },
+    { key: 'pending', header: 'Pending Payout', render: a => (row(a)?.pending ? <Tag tone="warning">{inr(row(a)!.pending)}</Tag> : <span className="ds-muted">—</span>) },
+    { key: 'status', header: 'Status', render: status },
+    { key: 'act', header: 'Action', render: actions },
   ] : [
-    { key: 'name', header: 'Astrologer', render: a => <Person name={a.full_name} sub={a.email_address || a.phone_number} src={a.profile_image} status={a.is_online ? 'online' : 'offline'} /> },
-    { key: 'skills', header: R.skill, render: a => <span className="ds-muted">{list(a.skills).slice(0, 2).join(', ') || '—'}</span> },
-    { key: 'exp', header: 'Exp', render: a => (a.experience_years ? `${a.experience_years} yr` : '—') },
-    { key: 'loc', header: 'Location', render: a => [a.city, a.state].filter(Boolean).join(', ') || '—' },
-    { key: 'rates', header: 'Rates /min', render: a => <span className="ds-mono">💬 ₹{a.chat_rate ?? 0} · 📞 ₹{a.call_rate ?? 0}</span> },
-    { key: 'ver', header: 'Verification', render: verification },
-    { key: 'status', header: 'Status', render: a => <StatusTag status={a.account_status} /> },
-    { key: 'joined', header: 'Joined', render: a => fmtDate(a.created_at) },
+    { key: 'name', header: 'Name', render: a => <Person name={a.full_name} sub={a.city || a.email_address || a.phone_number} src={a.profile_image} status={a.is_online ? 'online' : 'offline'} /> },
+    { key: 'skills', header: 'Specialty', render: a => { const k = list(a.skills); return <span className="ds-muted" style={{ whiteSpace: 'nowrap' }}>{k[0] || '—'}{k.length > 1 && <Tag tone="neutral">+{k.length - 1}</Tag>}</span>; } },
+    { key: 'exp', header: 'Exp', render: a => <span style={{ whiteSpace: 'nowrap' }}>{a.experience_years ? `${a.experience_years} yr` : '—'}</span> },
+    { key: 'rating', header: 'Rating', render: rating },
+    { key: 'jobs', header: 'Sessions', render: a => (row(a)?.jobs ?? '—') },
+    { key: 'earned', header: 'Earnings (All-time)', render: a => <strong>{row(a) ? inr(row(a)!.earned) : '—'}</strong> },
+    { key: 'status', header: 'Status', render: status },
+    { key: 'act', header: '', render: actions },
   ];
-
-  const rates = view && (!isPandit || !!(view.chat_rate || view.call_rate || view.video_rate)) // pandit rates are optional
-    ? [['Chat rate', `₹${view.chat_rate ?? 0}/min`], ['Call rate', `₹${view.call_rate ?? 0}/min`], ['Video rate', `₹${view.video_rate ?? 0}/min`]] as [string, string][] : [];
 
   return (
     <AdminLayout pageTitle={Many}>
       <div className="ds-stack">
-        <Hero title={Many} subtitle={R.subtitle} />
+        <Hero title={Many} subtitle={R.subtitle} periods={[...PERIODS]} period={period} onPeriod={setPeriod}
+          stats={(stats?.banner || []).map(b => ({ label: b.label, icon: b.icon, value: b.money ? inr(b.value) : b.value.toLocaleString('en-IN'), note: b.note }))} />
 
         <SectionHeader icon={R.icon} title={`${Many} Management`} subtitle={`${meta.totalCount} shown with the current filters`}
           actions={<>
             <Button variant="ghost" icon="⬇" onClick={exportCsv}>Excel</Button>
-            <Button variant="gold" icon="+" href={`/accounts/add-user?type=${role}`}>Add {R.one}</Button>
+            {isPandit ? <Button variant="gold" icon="+" onClick={() => setRegistration('')}>Add Pandit</Button>
+              : <Button variant="gold" icon="+" href={`/accounts/add-user?type=${role}`}>Add {R.one}</Button>}
           </>} />
 
-        <MiniStats active={quick} onSelect={k => setQuick(k as Quick)} items={[
-          { key: 'all', label: 'All', value: counts.total, icon: R.icon },
-          { key: 'active', label: 'Active', value: counts.active, icon: '✅' },
-          { key: 'review', label: 'Awaiting approval', value: counts.review, icon: '⏳' },
-          { key: 'rejected', label: 'Rejected', value: counts.rejected, icon: '⛔' },
+        <MiniStats items={isPandit ? [
+          { label: 'Total Pandits', value: counts.total, icon: '🕉️' },
+          { label: 'Active', value: counts.active, icon: '✅' },
+          { label: 'Kul Pujas Done', value: (stats?.totals.jobs ?? 0).toLocaleString('en-IN'), icon: '📿' },
+          { label: 'Kul Kamai', value: inr(stats?.totals.earned), icon: '💰' },
+        ] : [
+          { label: 'Total', value: counts.total, icon: '♉' },
+          { label: 'Active', value: counts.active, icon: '✅' },
+          { label: 'Inactive', value: counts.inactive, icon: '⏸' },
+          { label: 'Avg Rating', value: stats?.totals.avgRating ? `${stats.totals.avgRating}★` : '—', icon: '⭐' },
         ]} />
 
         <Card flush>
           <Toolbar>
-            <SearchBox value={search} onChange={setSearch} placeholder="Search name, email or phone" />
-            <Pills value={online} onChange={setOnline} options={[{ value: 'all', label: 'All' }, { value: 'true', label: 'Online' }, { value: 'false', label: 'Offline' }]} />
+            <SearchBox value={search} onChange={setSearch} placeholder={isPandit ? 'Search pandit, specialty, city…' : 'Search name, email or phone'} />
+            <Pills value={quick} onChange={v => setQuick(v as Quick)} options={[
+              { value: 'all', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' },
+              { value: 'review', label: `Awaiting approval${counts.review ? ` (${counts.review})` : ''}` }, { value: 'rejected', label: 'Rejected' },
+            ]} />
+            {!isPandit && <Pills value={online} onChange={setOnline} options={[{ value: 'all', label: 'Anyone' }, { value: 'true', label: 'Online' }, { value: 'false', label: 'Offline' }]} />}
             <Button variant="ghost" icon="⚙" onClick={() => { setDraft(filters); setShowFilters(true); }}>
               Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
             </Button>
@@ -235,52 +290,14 @@ export default function ExpertsList({ role }: { role: ExpertRole }) {
         </Card>
       </div>
 
-      {view && (
-        <Drawer title={R.one} subtitle={isPandit ? view.display_id || view.user_id : view.user_id} onClose={() => setView(null)}
-          headerExtra={<StatusTag status={view.account_status} />}
-          footer={<>
-            <Button variant="danger" onClick={() => remove([view._id])}>Delete</Button>
-            <span className="ds-spacer" />
-            {view.verification_status !== 'verified' && <>
-              <Button variant="ghost" loading={deciding} onClick={() => decide('reject')}>Reject…</Button>
-              <Button loading={deciding} disabled={!full || missing.length > 0} title={missing.length ? 'The application is incomplete' : undefined} onClick={() => decide('approve')}>Approve</Button>
-            </>}
-            <Button onClick={() => router.push(`/accounts/edit-user?id=${view._id}`)}>Open full profile & review</Button>
-          </>}>
-          <div className="ds-stack">
-            <Card>
-              <div className="ds-row" style={{ gap: 16 }}>
-                <Avatar name={view.full_name} src={view.profile_image} size={72} status={view.is_online ? 'online' : 'offline'} />
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: 'var(--am-indigo)' }}>{view.full_name}</h3>
-                  {isPandit && view.username && <div className="ds-muted" style={{ fontSize: 13 }}>@{view.username}</div>}
-                  <div className="ds-muted" style={{ fontSize: 13 }}>{list(view.skills).join(', ') || (isPandit ? 'No puja specialties yet' : 'No specialty yet')}</div>
-                  <div className="ds-row" style={{ marginTop: 8 }}>
-                    <StatusTag status={view.verification_status} />
-                    {view.is_featured && <Tag tone="gold">★ Featured</Tag>}
-                    <Tag tone={view.is_online ? 'success' : 'neutral'} dot>{view.is_online ? 'Online' : 'Offline'}</Tag>
-                  </div>
-                </div>
-              </div>
-            </Card>
-            {view.verification_status !== 'verified' && full && (
-              <Card title={missing.length ? 'Application incomplete' : 'Ready for review'}>
-                {missing.length
-                  ? <><p style={{ margin: '0 0 8px', fontSize: 13.5 }}>The applicant still has to add these in the app. You can reject with a note, but not approve yet:</p>
-                      <div className="ds-row" style={{ flexWrap: 'wrap', gap: 6 }}>{missing.map(m => <Tag key={m} tone="danger">{m}</Tag>)}</div></>
-                  : <p style={{ margin: 0, fontSize: 13.5 }}>Everything needed is filled in, including bank details and PAN card. Check the details, then approve or reject.</p>}
-              </Card>
-            )}
-            <Card title="Contact">
-              <KV rows={[['Email', view.email_address || '—'], ['Phone', view.phone_number || '—'], ['Location', [view.city, view.state].filter(Boolean).join(', ') || '—'], ['Joined', fmtDate(view.created_at)], ['Profile submitted', fmtDate(view.profile_submitted_at)]]} />
-            </Card>
-            <Card title="Practice">
-              <KV rows={[['Experience', view.experience_years ? `${view.experience_years} years` : '—'], ['Languages', list(view.languages).join(', ') || '—'], ...rates]} />
-              {view.bio && <p style={{ marginTop: 12, fontSize: 13.5, color: 'var(--am-ink-2)', whiteSpace: 'pre-wrap' }}>{view.bio}</p>}
-            </Card>
-          </div>
-        </Drawer>
+      {view && full && (
+        <ExpertProfile user={full} role={role} missing={missing} deciding={deciding} onClose={() => setView(null)}
+          onEdit={() => { if (isPandit) { setRegistration(view._id); setView(null); } else router.push(`/accounts/edit-user?id=${view._id}`); }}
+          onDecide={decide} onDelete={() => remove([view._id])} onToggleActive={toggleActive} />
       )}
+
+      {registration !== undefined && <PanditRegistration id={registration || undefined} onClose={() => setRegistration(undefined)}
+        onSaved={() => { setRegistration(undefined); load(page); loadCounts(); }} />}
 
       {showFilters && (
         <Modal title={`Filter ${R.many}`} icon="⚙" onClose={() => setShowFilters(false)}

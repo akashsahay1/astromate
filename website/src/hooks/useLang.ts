@@ -22,6 +22,9 @@ export const usePick = () => {
   const { lang } = useLang();
   return <R extends object, K extends keyof R & string>(row: R | null | undefined, field: K): R[K] => {
     const r = row as Record<string, R[K]> | null | undefined;
-    return lang === "en" && r?.[`${field}_en`] != null ? r[`${field}_en`] : r?.[field];
+    const en = r?.[`${field}_en`];
+    // Empty English in the admin falls back to Hindi (same as the app); an empty list counts as empty too
+    const hasEn = en != null && (typeof en === "string" ? en.trim() !== "" : !Array.isArray(en) || en.length > 0);
+    return lang === "en" && hasEn ? en : r?.[field];
   };
 };

@@ -176,9 +176,12 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       ],
       _kv('Subtotal', o.formattedSubtotal),
       _kv('Shipping', o.formattedShipping),
-      // the rate the server charged (admin-set), not a fixed 18%
-      _kv(o.subtotal > 0 ? 'GST (${(o.taxAmount / o.subtotal * 100).round()}%)' : 'GST', o.formattedTax),
+      if (o.gstMode == 'exclusive') _kv('GST (${(o.gstRate ?? 18).round()}%)', o.formattedTax),
+      if (o.gstMode == 'wallet') _kv('GST', 'Paid at wallet recharge'),
       _kv('Total', o.formattedTotal, bold: true),
+      // older orders: GST inside the total, at the rate saved with the order
+      if (o.gstMode == null)
+        _kv(o.totalAmount > o.taxAmount ? 'Includes GST (${(o.taxAmount / (o.totalAmount - o.taxAmount) * 100).round()}%)' : 'Includes GST', o.formattedTax),
     ]);
   }
 

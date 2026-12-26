@@ -23,6 +23,10 @@ class GooglePlacesAddressField extends StatefulWidget {
   final VoidCallback? onAddressSelected;
   final bool restrictToCountry;
   final String countryCode;
+  /// Suggest cities/towns only (birth place, panchang city) instead of street addresses.
+  final bool citiesOnly;
+  /// Called with the picked place's coordinates.
+  final void Function(double lat, double lng)? onLocation;
 
   const GooglePlacesAddressField({
     super.key,
@@ -40,6 +44,8 @@ class GooglePlacesAddressField extends StatefulWidget {
     this.onAddressSelected,
     this.restrictToCountry = true,
     this.countryCode = 'in',
+    this.citiesOnly = false,
+    this.onLocation,
   });
 
   @override
@@ -121,6 +127,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
           'input': query,
           'sessionToken': _session,
           if (widget.restrictToCountry) 'includedRegionCodes': [widget.countryCode],
+          if (widget.citiesOnly) 'includedPrimaryTypes': ['(cities)'],
         }),
       );
       debugPrint('📍 Places API response status: ${response.statusCode}');
@@ -283,7 +290,7 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
     try {
       final response = await http.get(
         Uri.parse('https://places.googleapis.com/v1/places/$placeId?sessionToken=$_session'),
-        headers: {'X-Goog-Api-Key': Config.googleMapsApiKey, 'X-Goog-FieldMask': 'addressComponents'},
+        headers: {'X-Goog-Api-Key': Config.googleMapsApiKey, 'X-Goog-FieldMask': widget.onLocation == null ? 'addressComponents' : 'addressComponents,location'},
       );
 
       if (response.statusCode == 200) {
@@ -295,6 +302,10 @@ class _GooglePlacesAddressFieldState extends State<GooglePlacesAddressField> {
               {'long_name': c['longText'], 'short_name': c['shortText'], 'types': c['types']},
           ],
         });
+        final loc = data['location'];
+        if (loc is Map && loc['latitude'] is num && loc['longitude'] is num) {
+          widget.onLocation?.call((loc['latitude'] as num).toDouble(), (loc['longitude'] as num).toDouble());
+        }
         widget.onAddressSelected?.call();
       }
     } catch (e) {

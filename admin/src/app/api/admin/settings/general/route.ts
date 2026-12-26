@@ -66,6 +66,8 @@ async function handleGET(request: NextRequest) {
           },
           commission: {
             defaultRate: 25,
+            panditRate: 10,
+            sellerRate: 15,
             gstRate: 18,
             minimumPayout: 1000
           },
@@ -141,7 +143,7 @@ async function handlePOST(request: AuthenticatedNextRequest) {
     const body = await getRequestBody<{
       razorpay?: { keyId?: string; keySecret?: string; webhookSecret?: string; environment?: string };
       app?: { name?: string; version?: string; minSupportedVersion?: string };
-      commission?: { defaultRate?: number; gstRate?: number; minimumPayout?: number };
+      commission?: { defaultRate?: number; panditRate?: number; sellerRate?: number; gstRate?: number; minimumPayout?: number };
     }>(request);
 
     if (!body) {
@@ -180,6 +182,8 @@ async function handlePOST(request: AuthenticatedNextRequest) {
         },
         commission: {
           defaultRate: body.commission?.defaultRate ?? 25,
+          panditRate: body.commission?.panditRate ?? 10,
+          sellerRate: body.commission?.sellerRate ?? 15,
           gstRate: body.commission?.gstRate ?? 18,
           minimumPayout: body.commission?.minimumPayout ?? 1000
         },

@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Only administrators can view all wallet data
-    if (authenticatedUser.user_type !== 'administrator') {
+    if (!['administrator', 'manager'].includes(String(authenticatedUser.user_type))) { // managers: middleware checks their access
       return NextResponse.json({
         success: false,
         error: 'ACCESS_DENIED',
@@ -55,8 +55,9 @@ export async function GET(request: NextRequest) {
     }
     
     // Build user type filter for unified users collection
-    // Only customer and astrologer wallets (admins/managers have none)
-    mongoQuery.user_type = ['customer', 'astrologer'].includes(userType) ? userType : { $in: ['customer', 'astrologer'] };
+    // Customers, and everyone who earns (admins/managers have no wallet)
+    const WALLET_TYPES = ['customer', 'astrologer', 'pandit', 'merch'];
+    mongoQuery.user_type = WALLET_TYPES.includes(userType) ? userType : { $in: WALLET_TYPES };
     if (status) mongoQuery.account_status = status;
     if (minBalance || maxBalance) {
       const range: Record<string, number> = {};
@@ -83,14 +84,10 @@ export async function GET(request: NextRequest) {
         .sort({ created_at: -1 })
         .toArray();
       
-      // Calculate transaction totals
-      const totalCredit = userTransactions
-        .filter(t => ['credit', 'recharge'].includes(t.transaction_type))
-        .reduce((sum, t) => sum + (t.amount || 0), 0);
-        
-      const totalDebit = userTransactions
-        .filter(t => ['debit', 'withdrawal'].includes(t.transaction_type))
-        .reduce((sum, t) => sum + (t.amount || 0), 0);
+      // Totals of money that really moved (pending, failed and cancelled rows don't count)
+      const done = userTransactions.filter(t => !t.status || t.status === 'completed');
+      const total = (...types: string[]) => done.filter(t => types.includes(t.transaction_type)).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      const isCustomer = (user.user_type || 'customer') === 'customer';
       
       // Get sessions for session count
       const userSessions = await sessionsCollection
@@ -114,10 +111,11 @@ export async function GET(request: NextRequest) {
         email: user.email_address,
         phone: user.phone_number,
         wallet_balance: user.wallet_balance || 0,
-        total_spent: user.user_type === 'customer' ? totalDebit : 0,
-        total_earned: user.user_type === 'astrologer' ? totalCredit : 0,
-        total_recharged: user.user_type === 'customer' ? totalCredit : 0,
-        total_withdrawn: user.user_type === 'astrologer' ? totalDebit : 0,
+        reserved_balance: Number(user.reserved_balance) || 0,
+        total_spent: isCustomer ? total('debit', 'payment') - total('refund') : 0,
+        total_earned: isCustomer ? 0 : total('credit') - total('debit'),
+        total_recharged: isCustomer ? total('credit', 'recharge') : 0,
+        total_withdrawn: isCustomer ? 0 : total('withdrawal'),
         session_count: userSessions.length,
         status: user.account_status || 'active',
         last_transaction: lastTransaction,
@@ -146,10 +144,12 @@ export async function GET(request: NextRequest) {
         _id: null,
         totalBalance: { $sum: { $ifNull: ['$wallet_balance', 0] } },
         customers: { $sum: { $cond: [{ $eq: ['$user_type', 'customer'] }, 1, 0] } },
-        astrologers: { $sum: { $cond: [{ $eq: ['$user_type', 'astrologer'] }, 1, 0] } }
+        astrologers: { $sum: { $cond: [{ $eq: ['$user_type', 'astrologer'] }, 1, 0] } },
+        pandits: { $sum: { $cond: [{ $eq: ['$user_type', 'pandit'] }, 1, 0] } },
+        sellers: { $sum: { $cond: [{ $eq: ['$user_type', 'merch'] }, 1, 0] } }
       } }
     ]).toArray();
-    const summary = { totalBalance: agg?.totalBalance || 0, customers: agg?.customers || 0, astrologers: agg?.astrologers || 0 };
+    const summary = { totalBalance: agg?.totalBalance || 0, customers: agg?.customers || 0, astrologers: agg?.astrologers || 0, pandits: agg?.pandits || 0, sellers: agg?.sellers || 0 };
 
     return NextResponse.json({
       success: true,

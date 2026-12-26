@@ -27,6 +27,17 @@ export async function fetchPayment(paymentId: string, cfg: { keyId: string; keyS
   return res.ok ? res.json() : null;
 }
 
+/** The captured payment of a Razorpay order: false = not paid, null = Razorpay couldn't be asked. */
+export async function fetchCapturedPayment(orderId: string, cfg: { keyId: string; keySecret: string }): Promise<(Document & { id: string }) | false | null> {
+  const res = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}/payments`, {
+    headers: { Authorization: `Basic ${Buffer.from(`${cfg.keyId}:${cfg.keySecret}`).toString('base64')}` },
+  }).catch(() => null);
+  if (!res) return null;
+  if (!res.ok) return res.status === 400 || res.status === 404 ? false : null; // unknown order = never paid
+  const { items } = await res.json() as { items?: (Document & { id: string; status: string })[] };
+  return items?.find(p => p.status === 'captured') ?? false;
+}
+
 export type SettleResult =
   | { ok: true; transaction: WithId<Document>; alreadySettled?: boolean }
   | { ok: false; status: number; error: string; message: string };
@@ -66,8 +77,9 @@ export async function settleRazorpayPayment(opts: {
   if (!pending) return { ok: false, status: 404, error: 'PAYMENT_TRANSACTION_NOT_FOUND', message: 'Payment transaction not found' };
   if (pending.status === 'completed') return { ok: true, transaction: pending, alreadySettled: true };
 
-  const amount = Number(pending.amount);
-  if (opts.paidAmountPaise !== undefined && opts.paidAmountPaise !== Math.round(amount * 100)) {
+  const amount = Number(pending.amount); // wallet credit for a recharge (GST is on top of it)
+  const charged = Number(pending.total_amount ?? pending.amount); // what Razorpay was asked for
+  if (opts.paidAmountPaise !== undefined && opts.paidAmountPaise !== Math.round(charged * 100)) {
     await txns.updateOne({ _id: pending._id, status: 'pending' }, { $set: { status: 'failed', failure_reason: 'Amount mismatch with Razorpay', payment_id: opts.paymentId, updated_at: new Date() } });
     return { ok: false, status: 400, error: 'AMOUNT_MISMATCH', message: 'Payment amount does not match order amount' };
   }
@@ -85,7 +97,7 @@ export async function settleRazorpayPayment(opts: {
       { user_id: claimed.user_id },
       { $inc: { wallet_balance: amount }, $currentDate: { updated_at: true } },
     );
-    emailWalletReceipt(claimed.user_id, amount, opts.paymentId).catch(e => console.error('wallet receipt email failed:', e));
+    emailWalletReceipt(claimed.user_id, amount, opts.paymentId, claimed).catch(e => console.error('wallet receipt email failed:', e));
     alertUser(String(claimed.user_id), 'Money added to your wallet', `${inr(amount)} was added to your Astromate wallet.`, { amount: String(amount) }, NotificationType.WALLET_RECHARGED);
   } else if (claimed.purpose === 'product_purchase') {
     const order = await (await DatabaseService.getCollection('orders')).findOne({ razorpay_order_id: opts.razorpayOrderId, user_id: claimed.user_id });
@@ -95,7 +107,7 @@ export async function settleRazorpayPayment(opts: {
   return { ok: true, transaction: claimed };
 }
 
-async function emailWalletReceipt(userId: string, amount: number, transactionId: string) {
+async function emailWalletReceipt(userId: string, amount: number, transactionId: string, t: Document) {
   const u = await (await DatabaseService.getCollection('users')).findOne({ user_id: userId }, { projection: { full_name: 1, email_address: 1, wallet_balance: 1 } });
-  await emailService.send(u?.email_address, walletRechargedEmail({ name: String(u?.full_name || 'there'), amount, balance: Number(u?.wallet_balance), transactionId }));
+  await emailService.send(u?.email_address, walletRechargedEmail({ name: String(u?.full_name || 'there'), amount, balance: Number(u?.wallet_balance), transactionId, gst: t }));
 }

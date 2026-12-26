@@ -5,6 +5,7 @@ import { emailService } from '@/lib/email-service';
 import { bookingAssignedCustomerEmail, bookingAssignedExpertEmail } from '@/lib/email-templates';
 import { withSecurity, SecurityPresets, AuthenticatedNextRequest, getRequestBody } from '@/lib/api-security';
 import { assigneeType, CAN_ASSIGN, CAN_CANCEL, NEXT_STATUS, refundBooking, type BookingStatus, type StatusEvent } from '@/lib/bookings';
+import { creditBooking } from '@/lib/earnings';
 import { bookingAlert } from '@/lib/booking-alerts';
 import { alertUser } from '@/lib/alerts';
 import { NotificationType } from '@/lib/notifications';
@@ -101,6 +102,7 @@ async function handlePATCH(req: AuthenticatedNextRequest, ctx: Ctx) {
     { returnDocument: 'after' },
   );
   if (!updated) return fail(409, 'The booking changed meanwhile — reload and try again');
+  if (body.action === 'status') await creditBooking(updated); // completed + paid → the expert's share, once
   if (body.action === 'assign') {
     emailAssigned(updated).catch(e => console.error('booking assigned emails failed:', e));
     bookingAlert('assigned', updated as never, { previousExpert: booking.assigned_to });
